@@ -84,7 +84,7 @@ export function accountHome(root, context) {
         <h3>快捷入口</h3>
         <div class="grid" style="gap:8px;margin-top:8px">
           <a class="btn block" href="/mail">打开 Infinity Mail</a>
-          <a class="btn block" href="/ai/ai.html">打开对话</a>
+          <a class="btn block" href="/ai/chat">打开对话</a>
           <a class="btn block" href="/ai/platform/console">API 控制台</a>
           <a class="btn block" href="/account/myspace/project/new">新建项目</a>
         </div>
@@ -149,24 +149,64 @@ export function myDataEdit(root, context) {
 export function settings(root, context) {
   const user = requireUser(context);
   if (!user) return;
+  const local = {
+    get(key, fallback) {
+      try {
+        const value = localStorage.getItem(`infinity.local.${key}`);
+        return value === null ? fallback : value;
+      } catch { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(`infinity.local.${key}`, String(value)); } catch { /* 忽略 */ }
+    },
+  };
+  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const motion = local.get('motion', 'on');
+
   root.innerHTML = layout('settings', `
-    ${sectionHead('网站设置', '这些设置跟着账号走，换设备也会保留。')}
-    <form class="card stack" id="settings-form">
-      <label class="switch"><input type="checkbox" name="notifications" ${user.settings.notifications ? 'checked' : ''}><span class="track"></span><span>产品更新与安全提醒</span></label>
-      <label class="switch"><input type="checkbox" name="two_factor" ${user.settings.two_factor ? 'checked' : ''}><span class="track"></span><span>登录两步验证</span></label>
-      <hr>
+    ${sectionHead('设置', '')}
+
+    <div class="card stack" id="page-settings">
+      <h3>页面设置</h3>
+      <div class="small faint">只影响这台设备的浏览器。</div>
       <label class="field"><span>主题</span>
         <select name="theme">
-          <option value="dark" ${user.settings.theme === 'dark' ? 'selected' : ''}>深色</option>
-          <option value="light" ${user.settings.theme === 'light' ? 'selected' : ''}>浅色</option>
+          <option value="light" ${theme === 'light' ? 'selected' : ''}>浅色</option>
+          <option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色</option>
         </select>
       </label>
-      <div class="row"><button class="btn primary" type="submit">保存设置</button></div>
+      <label class="switch"><input type="checkbox" name="motion" ${motion === 'on' ? 'checked' : ''}><span class="track"></span><span>界面动效</span></label>
+    </div>
+
+    <form class="card stack" id="account-settings">
+      <h3>个人设置</h3>
+      <div class="small faint">跟着账号保存在云端，换设备也保留。</div>
+      <label class="switch"><input type="checkbox" name="notifications" ${user.settings.notifications ? 'checked' : ''}><span class="track"></span><span>产品更新与安全提醒</span></label>
+      <label class="field"><span>语言</span>
+        <select name="language">
+          <option value="zh" ${user.settings.language !== 'en' ? 'selected' : ''}>中文</option>
+          <option value="en" ${user.settings.language === 'en' ? 'selected' : ''}>English</option>
+        </select>
+      </label>
+      <div class="row"><button class="btn primary" type="submit">保存到云端</button></div>
     </form>
+
     <div class="card stack" id="security-card">
       <h3>两步验证</h3>
       <div id="totp-state"></div>
     </div>
+
+    <div class="card stack" id="local-settings">
+      <h3>本机设置</h3>
+      <div class="small faint">只保存在这台设备，不随账号同步。</div>
+      <label class="field"><span>对话默认思考档位</span>
+        <select name="thinking">
+          ${['off', 'low', 'high', 'xhigh', 'max', 'full'].map((level) => `<option value="${level}" ${local.get('thinking', 'high') === level ? 'selected' : ''}>${level}</option>`).join('')}
+        </select>
+      </label>
+      <label class="switch"><input type="checkbox" name="show_thinking" ${local.get('show_thinking', 'on') === 'on' ? 'checked' : ''}><span class="track"></span><span>对话页展示思考过程</span></label>
+    </div>
+
     ${user.role === 'developer' ? `<form class="card stack" id="dev-form">
       <h3>开发者</h3>
       <div class="grid cols-3">
@@ -184,27 +224,50 @@ export function settings(root, context) {
       <a class="btn sm" href="/signout">退出登录</a>
     </div>`);
   document.title = '设置 · Infinity.Inc';
-  const form = root.querySelector('#settings-form');
-  form.addEventListener('submit', async (event) => {
+
+  const pageForm = root.querySelector('#page-settings');
+  pageForm.querySelector('[name=theme]').addEventListener('change', (event) => {
+    const value = event.currentTarget.value;
+    document.documentElement.dataset.theme = value;
+    try { localStorage.setItem('infinity.theme', value); } catch { /* 忽略 */ }
+    toast('主题已切换', 'ok');
+  });
+  pageForm.querySelector('[name=motion]').addEventListener('change', (event) => {
+    const value = event.currentTarget.checked ? 'on' : 'off';
+    local.set('motion', value);
+    document.documentElement.dataset.motion = value === 'off' ? 'off' : 'on';
+    toast('已保存', 'ok');
+  });
+
+  const accountForm = root.querySelector('#account-settings');
+  accountForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const data = new FormData(form);
-    await busy(form.querySelector('button[type=submit]'), async () => {
+    const data = new FormData(accountForm);
+    await busy(accountForm.querySelector('button[type=submit]'), async () => {
       const response = await api('/api/account', {
         method: 'PATCH',
         body: {
           settings: {
             notifications: data.get('notifications') === 'on',
-            two_factor: data.get('two_factor') === 'on',
-            theme: data.get('theme'),
+            language: data.get('language'),
           },
         },
       });
       if (!response.ok) { toast('保存失败', 'bad'); return; }
       const { refreshSession } = await import('../core.js');
       await refreshSession();
-      document.documentElement.dataset.theme = data.get('theme');
-      toast('设置已保存', 'ok');
+      toast('已保存到云端', 'ok');
     });
+  });
+
+  const localForm = root.querySelector('#local-settings');
+  localForm.querySelector('[name=thinking]').addEventListener('change', (event) => {
+    local.set('thinking', event.currentTarget.value);
+    toast('已保存到本机', 'ok');
+  });
+  localForm.querySelector('[name=show_thinking]').addEventListener('change', (event) => {
+    local.set('show_thinking', event.currentTarget.checked ? 'on' : 'off');
+    toast('已保存到本机', 'ok');
   });
 
   const devForm = root.querySelector('#dev-form');

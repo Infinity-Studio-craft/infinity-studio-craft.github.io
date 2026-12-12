@@ -346,6 +346,8 @@ export async function boot() {
   try {
     const stored = localStorage.getItem('infinity.theme');
     if (stored === 'light' || stored === 'dark') document.documentElement.dataset.theme = stored;
+    const motion = localStorage.getItem('infinity.local.motion');
+    document.documentElement.dataset.motion = motion === 'off' ? 'off' : 'on';
   } catch { /* 忽略 */ }
 
   const [session, catalog] = await Promise.all([

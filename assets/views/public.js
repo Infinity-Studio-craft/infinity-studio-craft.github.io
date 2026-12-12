@@ -16,58 +16,45 @@ const PRODUCT_META = {
     tag: '桌面工作台',
     lead: '代码补全、对话、建议、视频粗剪与图片粗修放在同一个窗口里。模型由你手动选择，思考档位随时可调。',
     features: [
-      ['代码补全', '按当前文件与项目上下文补全，缓存命中后重复补全不重复计费。'],
-      ['对话', '长上下文对话，会话可以固定在项目侧栏里。'],
-      ['建议', '在编辑位置给出下一段实现的建议，可整段接受或逐行接受。'],
-      ['视频粗剪', '按脚本切段，先出粗剪再进精修。'],
-      ['图片粗修', '批量去背、扩图与尺寸统一。'],
-      ['资料查阅', '需要外部事实时检索公开网页，结果只作为引用进入回答。'],
+      ['代码补全', '按规格开放。'],
+      ['对话', '长上下文对话。'],
+      ['建议', '给出下一段实现的建议。'],
+      ['视频粗剪', '按脚本切段。'],
+      ['图片粗修', '批量处理。'],
+      ['资料查阅', '需要外部事实时检索。'],
     ],
     docs: [
-      ['安装', '安装包与同目录的资源一起落盘，安装后不需要 Node、不需要浏览器内核，也不需要额外的运行库。'],
-      ['登录', '首次启动输入账号与密码，凭据加密保存在本机；也可以用令牌登录，令牌只用于访问你自己的仓库。'],
-      ['模型', '订阅规格决定可选模型范围；Free 走自动路由，其余规格可以手动指定模型与思考档位。'],
-      ['更新通道', 'stable 跟随正式版，beta 提前拿到预览特性；通道在设置里切换，不影响已经打开的项目。'],
+      ['安装', '安装包与同目录资源一起落盘，安装后不需要额外运行时。'],
+      ['登录', '使用 Infinity Studio 账号或 GitHub 登录。'],
+      ['模型', '可用模型由订阅规格决定，思考档位在对话里选择。'],
     ],
-    archive: ['1.0.0-pre6', '1.0.0-pre5', '1.0.0-pre4', '1.0.0-pre2', '0.9.8'],
   },
   server: {
     name: 'Infinity Server',
     tag: '私有部署',
     lead: '同一套模型调度放进自己的机房：请求排队、优先级、缓存与配额都在你自己的控制面上。',
     features: [
-      ['私有部署', '一个进程承载调度与转发，许可证按节点登记。'],
-      ['OpenAI 兼容', '/v1/chat/completions 与 /v1/models，流式与非流式都支持。'],
-      ['Anthropic 兼容', '/anthropic/v1/messages，思考块原样返回。'],
-      ['多卡排队', '按显存与优先级排队，长请求不会挤掉短请求。'],
-      ['配额', '按项目与服务账号分别计量，超限先降档再拒绝。'],
-      ['审计', '每次调用保留请求标识与用量，日志可以只落本地。'],
+      ['私有部署', '一个进程承载调度与转发。'],
+      ['OpenAI 兼容', '/v1/chat/completions 与 /v1/models。'],
+      ['Anthropic 兼容', '/anthropic/v1/messages。'],
     ],
     docs: [
-      ['部署', '单机单进程启动，监听一个端口；反向代理由你现有的网关承担。'],
-      ['许可证', '许可证绑定节点数量，续期不中断现有服务。'],
-      ['模型同步', '控制面下发模型清单，节点只加载清单内的权重。'],
-      ['故障处理', '节点离线时调度器把请求转到同组其他节点，转发现象会写进日志。'],
+      ['部署', '单机单进程启动，监听一个端口。'],
+      ['接口', '提供 OpenAI 与 Anthropic 两种格式。'],
     ],
-    archive: ['1.0.0-pre6', '1.0.0-pre5', '1.0.0-pre4', '1.0.0-pre3'],
   },
   infinityos: {
     name: 'InfinityOS',
     tag: '系统镜像',
     lead: '把本地推理需要的运行时、驱动与模型缓存整理进一个镜像，装完就能跑。',
     features: [
-      ['镜像', '精简镜像，首次启动自动探测显卡与可用显存。'],
-      ['本地模型', '本地权重按需下载，缓存可以搬到外置盘。'],
-      ['账号', '用 Infinity 账号登录后自动拉取当前订阅可用的模型清单。'],
-      ['还原', '系统分区可以回滚到上一个稳定快照。'],
+      ['镜像', '整理好的系统镜像。'],
+      ['本地模型', '按当前订阅拉取可用模型。'],
     ],
     docs: [
-      ['安装', '写入 U 盘后从 U 盘启动，安装过程不需要联网。'],
-      ['显卡', '首次启动会跑一次探测，把结果写进本地配置，之后不再重复。'],
-      ['模型缓存', '缓存目录可以挂到外置盘，换机器时直接带走。'],
-      ['回滚', '每次系统更新前自动打一个快照，设置里可以手动回滚。'],
+      ['安装', '写入介质后从该介质启动。'],
+      ['账号', '登录后拉取当前订阅可用的模型。'],
     ],
-    archive: ['0.9.4', '0.9.2', '0.9.0', '0.8.6'],
   },
 };
 
@@ -249,24 +236,27 @@ export function docsPage(productId) {
 /* -------------------------------------------------------------------- 归档 */
 
 export function archivePage(productId) {
-  return (root) => {
-    const meta = PRODUCT_META[productId] || { name: productId, archive: [] };
+  return async (root) => {
+    const meta = PRODUCT_META[productId] || { name: productId };
+    const releases = await loadReleases(productId);
+    const archived = releases.slice(5);
     root.innerHTML = `
     <div class="mid stack">
       <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a></div>
       <div class="eyebrow">归档</div>
       <h1>历史版本</h1>
-      <p class="lede">已归档的版本保留安装包与校验值，不再更新。</p>
       <div class="card flat">
-        <table><thead><tr><th>版本</th><th>状态</th><th>归档时间</th></tr></thead><tbody>
-          ${meta.archive.map((version, index) => `<tr>
-            <td class="mono">${esc(version)}</td>
-            <td>${index === 0 ? '<span class="badge">最近归档</span>' : '<span class="badge">归档</span>'}</td>
-            <td class="muted">${esc(fmtDate(Date.now() - (index + 2) * 45 * 86400000))}</td>
-          </tr>`).join('')}
-        </tbody></table>
+        ${archived.length
+          ? `<table><thead><tr><th>版本</th><th>通道</th><th>发布时间</th><th></th></tr></thead><tbody>
+              ${archived.map((release) => `<tr>
+                <td class="mono">${esc(release.version)}</td>
+                <td>${release.channel === 'beta' ? '<span class="badge warn">beta</span>' : '<span class="badge ok">stable</span>'}</td>
+                <td class="muted">${esc(fmtDate(release.published_at))}</td>
+                <td><a class="small" href="${esc(release.url)}" target="_blank" rel="noreferrer">发布记录</a></td>
+              </tr>`).join('')}
+            </tbody></table>`
+          : '<div class="empty">暂无归档记录</div>'}
       </div>
-      <div class="notice">归档版本只用于核对版本号。</div>
     </div>`;
     document.title = `${meta.name} 归档 · Infinity.Inc`;
   };
@@ -349,36 +339,37 @@ export function downloadPage(productId) {
 }
 
 export function thankPage(productId) {
-  return (root, context) => {
+  return (root) => {
     const meta = PRODUCT_META[productId] || { name: productId };
     root.innerHTML = `
     <div class="narrow stack">
       <div class="eyebrow">下载</div>
       <h1>${esc(meta.name)}</h1>
       <div class="card stack">
-        <div class="row wrap">
-          <button class="btn primary" id="direct">下载安装包</button>
-          <a class="btn" href="/${productId}/versions">版本记录</a>
-          <a class="btn ghost" href="/${productId}/docs">安装文档</a>
-        </div>
-        <div id="direct-result"></div>
+        <div class="row"><span class="badge">正在开始下载</span><span class="small faint">下载会自动开始</span></div>
+        <div id="direct-result"><div class="small faint">请求中…</div></div>
+        <div class="row"><a class="btn sm ghost" href="/${productId}/versions">版本记录</a><a class="btn sm ghost" href="/${productId}/docs">安装文档</a></div>
       </div>
     </div>`;
     document.title = `下载 · ${meta.name}`;
+
     const result = root.querySelector('#direct-result');
-    root.querySelector('#direct').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      await busy(button, async () => {
-        const response = await api(`/api/download/${productId}`).catch((error) => ({ status: error.status || 0, data: { message: error.message } }));
+    api(`/api/download/${productId}`)
+      .then((response) => {
+        if (response.ok) {
+          result.innerHTML = '<div class="notice ok">已开始下载。</div>';
+          if (response.data && response.data.url) location.href = response.data.url;
+          return;
+        }
         if (response.status === 403) {
           result.innerHTML = '<div class="notice warn">下载暂未开放。</div>';
-        } else if (response.ok) {
-          result.innerHTML = '<div class="notice ok">已开始下载。</div>';
-        } else {
-          result.innerHTML = '<div class="notice warn">下载失败，请稍后重试。</div>';
+          return;
         }
+        result.innerHTML = `<div class="notice warn">下载失败（HTTP ${response.status}）。</div>`;
+      })
+      .catch(() => {
+        result.innerHTML = '<div class="notice warn">下载失败，请稍后重试。</div>';
       });
-    });
   };
 }
 

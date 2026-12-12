@@ -5,7 +5,8 @@ import { home, productPage, docsPage, archivePage, versionsPage, releasePage, do
 import { authEntry } from './views/auth.js';
 import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
 import { mailApp } from './views/mail.js';
-import { aiHome, chatRedirect, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
+import { aiHome, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
+import { chatView } from './views/chat.js';
 
 function registerProduct(slug) {
   route(`/${slug}`, productPage(slug));
@@ -56,7 +57,7 @@ export function registerRoutes() {
   route('/mail', mailApp);
 
   route('/ai', aiHome);
-  route('/ai/chat', chatRedirect());
+  route('/ai/chat', chatView);
   route('/ai/platform', aiPlatform);
   route('/ai/platform/console', aiConsole);
   route('/ai/platform/docs', aiDocs);

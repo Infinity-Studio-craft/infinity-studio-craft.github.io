@@ -21,7 +21,7 @@ export function aiHome(root, context) {
     <h1>对话、<span class="gradient-text">平台</span>，两种接口格式。</h1>
     <p class="lede">同一份模型目录，既能在这里对话，也能用 OpenAI 或 Anthropic 的格式接入你自己的服务。</p>
     <div class="hero-actions">
-      <a class="btn primary" href="/ai/ai.html">打开对话</a>
+      <a class="btn primary" href="/ai/chat">打开对话</a>
       <a class="btn" href="/ai/platform">API 平台</a>
       <a class="btn ghost" href="/ai/subscribe">订阅规格</a>
     </div>
@@ -69,12 +69,6 @@ export function aiHome(root, context) {
   </section>`;
 
   document.title = 'InfinityAI · Infinity.Inc';
-}
-
-export function chatRedirect() {
-  return () => {
-    location.replace('/ai/ai.html');
-  };
 }
 
 export function aiPlatform(root, context) {

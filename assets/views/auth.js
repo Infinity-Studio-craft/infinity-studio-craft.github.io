@@ -304,26 +304,10 @@ function renderProvider(root, context, flow, { token, base }) {
     flow,
     step: 2,
     title: '注册方式',
-    body: `<button class="btn primary block" id="github">GitHub</button>
-      <button class="btn block" id="microsoft">Microsoft</button>
+    body: `<button class="btn primary block" id="github">使用 GitHub 注册</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
   root.querySelector('#github').addEventListener('click', () => navigate(stepUrl(base, 3, context)));
-  root.querySelector('#microsoft').addEventListener('click', async (event) => {
-    await busy(event.currentTarget, async () => {
-      const response = await api('/api/auth/signup', { method: 'POST', body: { token, provider: 'microsoft' } }).catch((error) => ({ status: error.status || 0 }));
-      if (response.status === 239) {
-        const { modal } = await import('../core.js');
-        modal({
-          title: 'Microsoft',
-          body: '<p class="small muted" style="margin:0">该方式需要额外验证，请改用 GitHub 继续。</p>',
-          actions: [{ label: '知道了', kind: 'primary' }],
-        });
-        return;
-      }
-      toast('暂时不可用', 'bad');
-    });
-  });
 }
 
 function renderSignupForm(root, context, flow, { token, base }) {
