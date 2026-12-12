@@ -178,13 +178,15 @@ function onPointerMove(event) {
 function onRipple(event) {
   if (!appearance.ripple) return;
   const target = event.target;
-  if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (!target || !target.closest) return;
+  if (!target.closest('button, .btn, a, [role="button"], summary, label.switch')) return;
+  if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
   const node = document.createElement('span');
   node.className = 'click-ripple';
   node.style.left = `${event.clientX}px`;
   node.style.top = `${event.clientY}px`;
   document.body.appendChild(node);
-  setTimeout(() => node.remove(), 700);
+  setTimeout(() => node.remove(), 600);
 }
 
 function ensureLayers() {
@@ -696,6 +698,7 @@ function paintHeader(path) {
     ['/studio', 'Studio', '/studio'],
     ['/infinityos', 'InfinityOS', '/infinityos'],
     ['/ai', 'InfinityAI', '/ai'],
+    ['/arc', 'Arc Cloud', '/arc'],
   ];
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
   const isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
@@ -746,7 +749,7 @@ function paintFooter() {
   footer.innerHTML = `<div class="footer-inner">
     <div>
       <div class="brand" style="margin-bottom:10px"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></div>
-      <div class="small">账号、邮件、Studio、InfinityOS 与 InfinityAI。</div>
+      <div class="small">账号、邮件、Studio、InfinityOS、InfinityAI 与 Arc Cloud。</div>
     </div>
     <div class="footer-cols">
       <div><h4>产品</h4>
@@ -754,6 +757,7 @@ function paintFooter() {
         <a href="/studio">Infinity Studio</a>
         <a href="/infinityos">InfinityOS</a>
         <a href="/ai">InfinityAI</a>
+        <a href="/arc">Arc Cloud</a>
       </div>
       <div><h4>账户</h4>
         <a href="/account">账户主页</a>

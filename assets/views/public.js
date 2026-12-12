@@ -7,6 +7,7 @@ const SUITE = [
   { id: 'studio', name: 'Infinity Studio', desc: '代码补全、对话与素材处理的桌面工作台。', href: '/studio' },
   { id: 'infinityos', name: 'InfinityOS', desc: '为本地推理整理的桌面系统镜像。', href: '/infinityos' },
   { id: 'ai', name: 'InfinityAI', desc: '对话、API 平台与两种接口格式。', href: '/ai' },
+  { id: 'arc', name: 'Arc Cloud', desc: '点数、缓存、存储、CDN 与转发的按量付费云服务。', href: '/arc' },
 ];
 
 const PRODUCT_META = {
@@ -50,8 +51,8 @@ export function home(root) {
   root.innerHTML = `
   <section class="hero">
     <div class="eyebrow">Infinity.Inc</div>
-    <h1>一个账号，<span class="gradient-text">四个产品</span>。</h1>
-    <p class="lede">邮件、工作台、私有部署、系统镜像与 API 平台，共用同一个身份与订阅。</p>
+    <h1>一个账号，<span class="gradient-text">五个产品</span>。</h1>
+    <p class="lede">邮件、工作台、私有部署、系统镜像、API 平台与云服务，共用同一个身份与订阅。</p>
     <div class="hero-actions">
       <a class="btn primary" href="/signup">创建账号</a>
       <a class="btn" href="/ai/chat">打开对话</a>

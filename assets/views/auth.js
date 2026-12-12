@@ -11,6 +11,8 @@ const FLOWS = {
   infinityos: { login: '/infinityos/login', signup: '/infinityos/signup', entry: '/infinityos', label: 'InfinityOS' },
   ai: { login: '/ai/login', signup: '/ai/signup', entry: '/ai', label: 'InfinityAI' },
   platform: { login: '/ai/platform/login', signup: '/ai/platform/signup', entry: '/ai/platform/console', label: 'InfinityAI Platform' },
+  arc: { login: '/arc/login', signup: '/arc/signup', entry: '/arc/console', label: 'Arc Cloud' },
+  arcconsole: { login: '/arc/console/login', signup: '/arc/console/signup', entry: '/arc/console', label: 'Arc Cloud 控制台' },
 };
 
 function resolveFlow(path) {

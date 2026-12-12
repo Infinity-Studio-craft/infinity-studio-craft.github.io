@@ -53,7 +53,7 @@ function unb64(text) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function blankPlans(value = 'free') {
-  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value };
+  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value, arc: value };
 }
 
 function blankUsage() {

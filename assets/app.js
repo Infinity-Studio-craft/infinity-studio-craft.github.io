@@ -8,6 +8,7 @@ import { pageSettings } from './views/appearance.js';
 import { mailApp, mailSettings } from './views/mail.js';
 import { studioApp } from './views/studio.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
+import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
 import { chatView } from './views/chat.js';
 
 function registerProduct(slug) {
@@ -34,6 +35,8 @@ function registerAuth() {
     infinityos: { login: '/infinityos/login', signup: '/infinityos/signup' },
     ai: { login: '/ai/login', signup: '/ai/signup' },
     platform: { login: '/ai/platform/login', signup: '/ai/platform/signup' },
+    arc: { login: '/arc/login', signup: '/arc/signup' },
+    arcconsole: { login: '/arc/console/login', signup: '/arc/console/signup' },
   };
   for (const config of Object.values(flows)) {
     for (const base of [config.login, config.signup]) {
@@ -71,6 +74,14 @@ export function registerRoutes() {
   route('/anthropic', anthropicDocs);
   route('/ai/v1', v1Docs);
   route('/ai/anthropic', anthropicDocs);
+
+  route('/arc', arcHome);
+  route('/arc/docs', arcDocs);
+  route('/arc/subscribe', arcSubscribe);
+  route('/arc/subscribe/pay', arcPay);
+  route('/arc/subscribe/finish', arcFinish);
+  route('/arc/console', arcConsole);
+  route('/arc/console/docs', arcConsoleDocs);
 
   route('/account', accountHome);
   route('/account/mydata', myData);

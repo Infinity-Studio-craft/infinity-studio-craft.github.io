@@ -8,6 +8,7 @@ const PRODUCT_PLANS = [
   ['studio', 'Infinity Studio'],
   ['ai', 'InfinityAI'],
   ['infinityos', 'InfinityOS'],
+  ['arc', 'Arc Cloud'],
 ];
 
 const PLAN_LABEL = { free: 'Free', go: 'Go', pro: 'Pro', proplus: 'Pro+', ultra: 'Ultra', max: 'Max' };
@@ -81,7 +82,9 @@ export function accountHome(root, context) {
             ? `今日 ${ai.day || 0}/${limitOf('ai', 'day')} · 7 天 ${ai.week || 0}/${limitOf('ai', 'week')}`
             : key === 'infinityos'
               ? '镜像按发布记录提供'
-              : `补全 ${usedOf('studio', 'completion')}/${limitOf('studio', 'completion')} · credits ${usedOf('studio', 'credits')}/${limitOf('studio', 'credits')}`}</div>
+              : key === 'arc'
+                ? '按量付费 · 控制台结算'
+                : `补全 ${usedOf('studio', 'completion')}/${limitOf('studio', 'completion')} · credits ${usedOf('studio', 'credits')}/${limitOf('studio', 'credits')}`}</div>
       </div>`).join('')}
     </div>
 

@@ -5,13 +5,14 @@ import {
   toast,
   requireUser,
   sectionHead,
+  navigate,
   getAppearance,
   saveAppearance,
-  resetAppearance,
   THEME_PRESETS,
   MATERIAL_PRESETS,
   WALLPAPER_PRESETS,
   ACCENT_PRESETS,
+  DEFAULT_APPEARANCE,
 } from '../core.js';
 import { accountLayout } from './account.js';
 
@@ -56,10 +57,12 @@ function compressImage(file) {
   });
 }
 
+let pendingAppearance = null;
+
 export function pageSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
-  const appearance = getAppearance();
+  const appearance = pendingAppearance || getAppearance();
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
@@ -139,14 +142,23 @@ export function pageSettings(root, context) {
     </div>
 
     <div class="row"><button class="btn" type="button" id="reset-appearance">恢复默认</button></div>
+    <div class="settings-actions">
+      <button class="btn primary" type="button" id="appearance-save">保存</button>
+      <button class="btn" type="button" id="appearance-apply">应用</button>
+      <button class="btn ghost" type="button" id="appearance-cancel">取消</button>
+      <span class="small faint" id="appearance-hint">改动先留在这里，保存或应用后才生效。</span>
+    </div>
   `);
   document.title = '页面 · Infinity.Inc';
 
-  const update = (patch) => saveAppearance(patch);
+  const update = (patch) => {
+    pendingAppearance = { ...(pendingAppearance || getAppearance()), ...patch };
+    const hint = root.querySelector('#appearance-hint');
+    if (hint) hint.textContent = '有未保存的改动。';
+  };
 
   root.querySelector('#set-sync').addEventListener('change', (event) => {
     update({ sync: event.currentTarget.checked });
-    toast(event.currentTarget.checked ? '已开启页面同步' : '已切换到本机', 'ok');
   });
 
   root.querySelector('#set-theme').addEventListener('change', (event) => update({ theme: event.currentTarget.value }));
@@ -266,7 +278,24 @@ export function pageSettings(root, context) {
   });
 
   root.querySelector('#reset-appearance').addEventListener('click', () => {
-    resetAppearance();
+    pendingAppearance = { ...DEFAULT_APPEARANCE };
     pageSettings(root, context);
+  });
+
+  root.querySelector('#appearance-save').addEventListener('click', () => {
+    saveAppearance(pendingAppearance || {});
+    pendingAppearance = null;
+    toast('页面设置已保存', 'ok');
+    navigate('/account/settings');
+  });
+  root.querySelector('#appearance-apply').addEventListener('click', () => {
+    saveAppearance(pendingAppearance || {});
+    pendingAppearance = null;
+    toast('页面设置已应用', 'ok');
+    pageSettings(root, context);
+  });
+  root.querySelector('#appearance-cancel').addEventListener('click', () => {
+    pendingAppearance = null;
+    navigate('/account/settings');
   });
 }

@@ -41,6 +41,14 @@ export const PRODUCTS = [
     tagline: '对话、平台与兼容 OpenAI / Anthropic 的接口。',
     entry: '/ai',
   },
+  {
+    id: 'arc',
+    slug: 'arc',
+    name: 'Arc Cloud',
+    short: 'Arc',
+    tagline: '点数、缓存、存储、CDN 与转发的按量付费云服务。',
+    entry: '/arc',
+  },
 ];
 
 export const PLAN_IDS = ['free', 'go', 'pro', 'proplus', 'ultra', 'max'];
