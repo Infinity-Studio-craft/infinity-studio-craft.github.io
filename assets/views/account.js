@@ -489,7 +489,7 @@ export async function projectDetail(root, context) {
       listHost.innerHTML = `<table><thead><tr><th>路径</th><th class="num">大小</th><th>更新</th><th>说明</th><th></th></tr></thead><tbody>
         ${files.map((file) => `<tr>
           <td class="mono small">${esc(file.path)}</td>
-          <td class="num muted small">${Math.max(1, Math.round(file.size / 1024))} KB</td>
+          <td class="num muted small">${file.size < 1024 ? `${file.size} B` : `${Math.max(1, Math.round(file.size / 1024))} KB`}</td>
           <td class="muted small">${esc(fmtDate(file.updated_at))}</td>
           <td class="muted small">${esc(file.message || '—')}</td>
           <td class="num"><button class="btn sm" data-download="${esc(file.path)}">下载</button> <button class="btn sm danger" data-remove="${esc(file.path)}">删除</button></td>
