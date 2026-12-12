@@ -1,6 +1,6 @@
 // 静态站点后端：四个产品各自独立的账号与会话。
 
-import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS, QUOTAS } from './lib/catalog.mjs';
+import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS, QUOTAS, PRICING } from './lib/catalog.mjs';
 import { buildReply, splitChunks, sseEvent } from './lib/ai.mjs';
 import { searchDocs } from './lib/docs.mjs';
 import { makeRecoveryCodes, normalizeRecovery, otpauthUri, randomBase32, verifyTotp, githubIdentity } from './auth-lib.js';
@@ -64,6 +64,18 @@ function blankUsage() {
   };
 }
 
+function blankBilling() {
+  return { card: null, orders: [], payAsYouGo: false, overage: 0 };
+}
+
+function ensureBilling(user) {
+  if (!user) return;
+  if (!user.billing || typeof user.billing !== 'object') user.billing = blankBilling();
+  const base = blankBilling();
+  user.billing = { ...base, ...user.billing };
+  if (!Array.isArray(user.billing.orders)) user.billing.orders = [];
+}
+
 function ensureUsage(user) {
   if (!user) return;
   const base = blankUsage();
@@ -90,6 +102,7 @@ function makeUserRecord(ns, { username, displayName, email, role, unlimited, pas
     usage: blankUsage(),
     settings: { theme: 'dark', notifications: true, two_factor: false, language: 'zh' },
     projects: [],
+    billing: blankBilling(),
   };
 }
 
@@ -137,7 +150,10 @@ function normalize(parsed) {
   if (!parsed.aistore) parsed.aistore = {};
   if (!parsed.mail) parsed.mail = {};
   for (const bucket of Object.values(parsed.users)) {
-    for (const user of Object.values(bucket)) ensureUsage(user);
+    for (const user of Object.values(bucket)) {
+      ensureUsage(user);
+      ensureBilling(user);
+    }
   }
   return parsed;
 }
@@ -357,14 +373,48 @@ function quotaError(product, key, used, limit) {
   });
 }
 
+function overageAllowed(user, product, key) {
+  if (!user) return false;
+  ensureBilling(user);
+  if (!user.billing.payAsYouGo || !user.billing.card) return false;
+  if (product === 'ai') return ['day', 'week', 'month'].includes(key);
+  if (product === 'studio' && key === 'credits') return true;
+  return false;
+}
+
 function ensureQuota(user, product, key, cost = 1) {
   if (!user || user.unlimited) return null;
   const limits = quotaFor(user, product);
   const limit = limits[key];
   if (limit === undefined || limit === null || limit < 0) return null;
   const used = usageValue(user, product, key);
-  if (used + cost > limit) return quotaError(product, key, used, limit);
+  if (used + cost > limit) {
+    if (overageAllowed(user, product, key)) return null;
+    return quotaError(product, key, used, limit);
+  }
   return null;
+}
+
+function billAiOverage(user, credits) {
+  if (!user || user.unlimited || !credits) return;
+  ensureBilling(user);
+  if (!user.billing.payAsYouGo || !user.billing.card) return;
+  const limits = quotaFor(user, 'ai');
+  const exceeded = (limits.day > 0 && user.usage.ai.day > limits.day)
+    || (limits.week > 0 && user.usage.ai.week > limits.week)
+    || (limits.month > 0 && user.usage.ai.month > limits.month);
+  if (!exceeded) return;
+  user.billing.overage = Number((Number(user.billing.overage || 0) + Number(credits || 1)).toFixed(4));
+}
+
+function billStudioOverage(user, credits) {
+  if (!user || user.unlimited || !credits) return;
+  ensureBilling(user);
+  if (!user.billing.payAsYouGo || !user.billing.card) return;
+  const limit = quotaFor(user, 'studio').credits;
+  if (limit >= 0 && Number(user.usage.studio.credits || 0) > limit) {
+    user.billing.overage = Number((Number(user.billing.overage || 0) + Number(credits || 0)).toFixed(4));
+  }
 }
 
 function ensureAiQuota(user, cost = 1) {
@@ -407,6 +457,7 @@ function recordAi(user, entry) {
   const store = aiStore(user);
   store.log.unshift({ at: Date.now(), model: entry.model, tokens: Number(entry.tokens) || 0, credits: Number(entry.credits) || 0, source: entry.source || 'chat', status: entry.status || 200 });
   if (store.log.length > 200) store.log.length = 200;
+  billAiOverage(user, entry.credits);
   save();
 }
 
@@ -604,8 +655,59 @@ function mailView(item, full = false) {
   };
 }
 
+function luhnValid(number) {
+  const digits = String(number || '').replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let double = false;
+  for (let index = digits.length - 1; index >= 0; index -= 1) {
+    let value = Number(digits[index]);
+    if (double) {
+      value *= 2;
+      if (value > 9) value -= 9;
+    }
+    sum += value;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+function cardBrand(number) {
+  const digits = String(number || '').replace(/\D/g, '');
+  if (/^4/.test(digits)) return 'Visa';
+  if (/^5[1-5]/.test(digits)) return 'Mastercard';
+  if (/^62/.test(digits)) return 'UnionPay';
+  if (/^3[47]/.test(digits)) return 'Amex';
+  return '银行卡';
+}
+
+function readCard(body) {
+  const digits = String(body.number || '').replace(/\D/g, '');
+  if (!luhnValid(digits)) return { ok: false, error: 'invalid_card', message: '卡号无效' };
+  const expiry = String(body.expiry || '').trim();
+  const match = /^(\d{2})\s*\/?\s*(\d{2})$/.exec(expiry);
+  if (!match) return { ok: false, error: 'invalid_expiry', message: '有效期格式无效' };
+  const month = Number(match[1]);
+  const year = 2000 + Number(match[2]);
+  if (month < 1 || month > 12) return { ok: false, error: 'invalid_expiry', message: '有效期格式无效' };
+  const end = new Date(year, month, 1).getTime();
+  if (Date.now() > end) return { ok: false, error: 'expired_card', message: '银行卡已过期' };
+  if (!/^\d{3,4}$/.test(String(body.cvc || '').trim())) return { ok: false, error: 'invalid_cvc', message: '安全码无效' };
+  return {
+    ok: true,
+    card: {
+      brand: cardBrand(digits),
+      last4: digits.slice(-4),
+      expiry: `${String(month).padStart(2, '0')}/${String(year).slice(-2)}`,
+      name: String(body.name || '').trim().slice(0, 40) || '持卡人',
+      bound_at: Date.now(),
+    },
+  };
+}
+
 function publicUser(user) {
   if (!user) return null;
+  ensureBilling(user);
   return {
     username: user.username,
     display_name: user.display_name,
@@ -621,6 +723,11 @@ function publicUser(user) {
     usage: JSON.parse(JSON.stringify(user.usage)),
     quotas: quotaPayload(user),
     quota_overrides: user.quotaOverrides ? JSON.parse(JSON.stringify(user.quotaOverrides)) : null,
+    billing: {
+      card: user.billing.card ? { ...user.billing.card } : null,
+      pay_as_you_go: Boolean(user.billing.payAsYouGo),
+      overage: Number(user.billing.overage) || 0,
+    },
     settings: { ...user.settings },
 
     project_count: (user.projects || []).length,
@@ -731,6 +838,7 @@ async function streamChat(user, body, product = 'ai') {
       for (const chunk of splitChunks(reply.answer, 18)) { send(sseEvent('delta', { delta: chunk })); await sleep(12); }
       if (product === 'studio') {
         addUsage(user, 'studio', 'credits', reply.usage.credits);
+        billStudioOverage(user, reply.usage.credits);
       } else {
         recordAi(user, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'chat', status: 200 });
       }
@@ -1084,12 +1192,86 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ closed: true });
   }
+  ensureBilling(user);
+  if (route === '/api/billing' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({
+      card: user.billing.card,
+      pay_as_you_go: Boolean(user.billing.payAsYouGo),
+      overage: Number(user.billing.overage) || 0,
+      orders: user.billing.orders.slice(0, 20),
+      plans: { ...user.plans },
+    });
+  }
+  if (route === '/api/billing/card' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const parsed = readCard(body);
+    if (!parsed.ok) return bad(422, parsed.error, parsed.message);
+    user.billing.card = parsed.card;
+    save();
+    return ok({ card: parsed.card, user: publicUser(user) });
+  }
+  if (route === '/api/billing/payg' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const enabled = Boolean(body.enabled);
+    if (enabled && !user.billing.card) return bad(402, 'CARD_REQUIRED', '按量付费需要先绑定银行卡');
+    user.billing.payAsYouGo = enabled;
+    save();
+    return ok({ pay_as_you_go: enabled, user: publicUser(user) });
+  }
+  if (route === '/api/billing/checkout' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!user.billing.card) return bad(402, 'CARD_REQUIRED', '支付前需要绑定银行卡');
+    const product = ['mail', 'studio', 'ai'].includes(body.product) ? body.product : null;
+    const plan = PLAN_IDS.includes(body.plan) && body.plan !== 'free' ? body.plan : null;
+    const cycle = body.cycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!product || !plan) return bad(400, 'INVALID_PLAN', '订阅参数无效');
+    const amount = Number((PRICING[product] && PRICING[product][cycle] && PRICING[product][cycle][plan]) || 0);
+    const order = {
+      id: `ord_${hash(String(Date.now()) + Math.random()).slice(0, 10)}`,
+      product,
+      plan,
+      cycle,
+      amount,
+      status: 'pending',
+      created_at: Date.now(),
+    };
+    user.billing.orders.unshift(order);
+    if (user.billing.orders.length > 50) user.billing.orders.length = 50;
+    save();
+    return ok({ order });
+  }
+  if (route === '/api/billing/pay' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!user.billing.card) return bad(402, 'CARD_REQUIRED', '支付前需要绑定银行卡');
+    const order = user.billing.orders.find((entry) => entry.id === body.order);
+    if (!order) return bad(404, 'ORDER_NOT_FOUND', '订单不存在');
+    if (order.status === 'paid') return ok({ order });
+    order.status = 'paid';
+    order.paid_at = Date.now();
+    save();
+    return ok({ order });
+  }
   if (route === '/api/billing/subscribe' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    if (!['mail', 'studio', 'ai'].includes(body.product) || !PLAN_IDS.includes(body.plan)) return bad(400, 'INVALID_PLAN', '订阅参数无效');
-    user.plans[body.product] = body.plan;
+    const product = ['mail', 'studio', 'ai'].includes(body.product) ? body.product : null;
+    const plan = PLAN_IDS.includes(body.plan) ? body.plan : null;
+    if (!product || !plan) return bad(400, 'INVALID_PLAN', '订阅参数无效');
+    if (plan !== 'free') {
+      if (!user.billing.card) return bad(402, 'CARD_REQUIRED', '订阅前需要绑定银行卡');
+      const cycle = body.cycle === 'yearly' ? 'yearly' : 'monthly';
+      const order = user.billing.orders.find((entry) => entry.product === product
+        && entry.plan === plan
+        && entry.cycle === cycle
+        && entry.status === 'paid'
+        && !entry.consumed);
+      if (!order) return bad(402, 'PAYMENT_REQUIRED', '需要先完成支付');
+      order.consumed = true;
+      order.consumed_at = Date.now();
+    }
+    user.plans[product] = plan;
     save();
-    return ok({ subscription: { product: body.product, plan: body.plan }, user: publicUser(user) });
+    return ok({ subscription: { product, plan }, user: publicUser(user) });
   }
   if (route === '/api/dev/usage' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -1441,6 +1623,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const reply = buildReply({ model, thinking: 'high', messages, user });
     addUsage(user, 'studio', 'suggestion');
     addUsage(user, 'studio', 'credits', reply.usage.credits);
+    billStudioOverage(user, reply.usage.credits);
     return ok({
       suggestion: reply.answer,
       thinking: reply.thinking,

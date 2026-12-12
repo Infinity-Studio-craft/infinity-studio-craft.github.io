@@ -469,7 +469,7 @@ export function subscribePage(product) {
           </div>`;
         }).join('')}
       </div>
-      <div class="notice">切换规格立即生效。</div>
+      <div class="notice">付费规格需要绑定银行卡并完成支付后生效。</div>
     </div>`;
     document.title = `${productName(product)} 订阅 · Infinity.Inc`;
   };
@@ -480,7 +480,7 @@ function productName(product) {
 }
 
 export function payPage(product) {
-  return (root, context) => {
+  return async (root, context) => {
     if (!context.user) {
       root.innerHTML = `<div class="narrow stack"><div class="empty">支付前需要登录。<div style="margin-top:14px"><a class="btn primary" href="${loginPathOf(product)}?redirect=${encodeURIComponent(`/${product}/subscribe/pay?plan=${context.query.get('plan') || 'pro'}`)}">去登录</a></div></div></div>`;
       return;
@@ -497,23 +497,21 @@ export function payPage(product) {
           <dt>产品</dt><dd>${esc(productName(product))}</dd>
           <dt>规格</dt><dd>${esc(PLAN_LABEL[plan])}</dd>
           <dt>周期</dt><dd id="cycle-label">连续包月</dd>
-          <dt>生效</dt><dd>确认后立即生效</dd>
         </dl>
         <div class="row wrap">
           <button class="btn sm" data-cycle="monthly" id="c-monthly">连续包月</button>
           <button class="btn sm" data-cycle="yearly" id="c-yearly">连续包年</button>
         </div>
         <hr>
-        <div class="stack" style="gap:8px">
-          ${['支付宝', '微信支付', '银行卡'].map((name, index) => `<label class="switch" style="justify-content:space-between">
-            <span class="row"><input type="radio" name="method" value="${name}" ${index === 0 ? 'checked' : ''} style="width:auto"><span>${name}</span></span>
-            <span class="badge">可用</span>
-          </label>`).join('')}
-        </div>
-        <div class="row"><button class="btn primary" id="pay">确认支付</button><span class="small faint">测试阶段不会真实扣款</span></div>
+        <div id="card-section"><div class="small faint">读取支付方式…</div></div>
+        <div class="row"><button class="btn primary" id="pay">支付并订阅</button><span class="small faint" id="pay-state"></span></div>
       </div>
     </div>`;
     document.title = '确认订单 · Infinity.Inc';
+
+    const cardHost = root.querySelector('#card-section');
+    const payState = root.querySelector('#pay-state');
+    let card = null;
 
     const markCycle = () => {
       root.querySelectorAll('[data-cycle]').forEach((node) => {
@@ -526,17 +524,78 @@ export function payPage(product) {
     });
     markCycle();
 
+    const paintCard = () => {
+      if (card) {
+        cardHost.innerHTML = `<div class="stack" style="gap:8px">
+          <div class="row"><span class="badge ok">已绑定</span><span class="mono">${esc(card.brand)} ···· ${esc(card.last4)}</span><span class="faint small">${esc(card.expiry)}</span><span class="spacer"></span><button class="btn sm" id="change-card">更换</button></div>
+          <label class="switch"><input type="checkbox" id="payg"><span class="track"></span><span>按量付费</span></label>
+        </div>`;
+        cardHost.querySelector('#change-card').addEventListener('click', () => { card = null; paintCard(); });
+        const payg = cardHost.querySelector('#payg');
+        payg.checked = Boolean(context.user.billing && context.user.billing.pay_as_you_go);
+        payg.addEventListener('change', async () => {
+          const result = await api('/api/billing/payg', { method: 'POST', body: { enabled: payg.checked } }).catch(() => null);
+          if (!result || !result.ok) { payg.checked = !payg.checked; toast(result && result.data ? result.data.message : '设置失败', 'bad'); return; }
+          toast(payg.checked ? '已开启按量付费' : '已关闭按量付费', 'ok');
+          const { refreshSession } = await import('../core.js');
+          await refreshSession();
+        });
+        return;
+      }
+      cardHost.innerHTML = `<form class="stack" id="card-form" style="gap:8px">
+        <div class="row" style="justify-content:space-between"><strong>银行卡</strong><span class="small faint">仅保存后四位</span></div>
+        <label class="field"><span class="required">卡号</span><input name="number" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242"></label>
+        <div class="grid cols-2">
+          <label class="field"><span class="required">有效期</span><input name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="12/28"></label>
+          <label class="field"><span class="required">安全码</span><input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123"></label>
+        </div>
+        <label class="field"><span>持卡人</span><input name="name" autocomplete="cc-name"></label>
+        <div class="row"><button class="btn primary" type="submit">绑定银行卡</button></div>
+      </form>`;
+      cardHost.querySelector('#card-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        await busy(form.querySelector('button[type=submit]'), async () => {
+          const result = await api('/api/billing/card', {
+            method: 'POST',
+            body: { number: data.get('number'), expiry: data.get('expiry'), cvc: data.get('cvc'), name: data.get('name') },
+          }).catch(() => null);
+          if (!result || !result.ok) { toast(result && result.data ? result.data.message : '绑定失败', 'bad'); return; }
+          card = result.data.card;
+          context.user.billing = { card, pay_as_you_go: false, overage: 0 };
+          const { refreshSession } = await import('../core.js');
+          await refreshSession();
+          toast('银行卡已绑定', 'ok');
+          paintCard();
+        });
+      });
+    };
+
+    const billing = await api('/api/billing').catch(() => null);
+    card = billing && billing.ok ? billing.data.card : null;
+    paintCard();
+
     root.querySelector('#pay').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      await busy(button, async () => {
-        const result = await api('/api/billing/subscribe', { method: 'POST', body: { product, plan, cycle } });
-        if (!result.ok) { toast(result.data.message || '订阅失败', 'bad'); return; }
+      await busy(event.currentTarget, async () => {
+        if (plan !== 'free' && !card) { toast('先绑定银行卡', 'bad'); return; }
+        if (plan !== 'free') {
+          payState.textContent = '创建订单…';
+          const checkout = await api('/api/billing/checkout', { method: 'POST', body: { product, plan, cycle } }).catch(() => null);
+          if (!checkout || !checkout.ok) { toast(checkout && checkout.data ? checkout.data.message : '下单失败', 'bad'); payState.textContent = ''; return; }
+          payState.textContent = '支付中…';
+          const paid = await api('/api/billing/pay', { method: 'POST', body: { order: checkout.data.order.id } }).catch(() => null);
+          if (!paid || !paid.ok) { toast(paid && paid.data ? paid.data.message : '支付失败', 'bad'); payState.textContent = ''; return; }
+        }
+        const result = await api('/api/billing/subscribe', { method: 'POST', body: { product, plan, cycle } }).catch(() => null);
+        if (!result || !result.ok) { toast(result && result.data ? result.data.message : '订阅失败', 'bad'); payState.textContent = ''; return; }
+        const { refreshSession } = await import('../core.js');
+        await refreshSession();
         navigate(`/${product}/subscribe/finish?plan=${plan}`);
       });
     });
   };
 }
-
 export function subscribeFinishPage(product) {
   return (root, context) => {
     const plan = context.query.get('plan') || 'pro';
