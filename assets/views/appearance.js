@@ -72,11 +72,11 @@ export function pageSettings(root, context) {
       <div class="row"><h3 style="margin:0">页面版本</h3><span class="spacer"></span><span class="badge accent">v${esc(appearance.pageVersion)}</span></div>
       <div class="row wrap">
         <select id="set-page-version" style="max-width:220px">
-          ${PAGE_VERSIONS.slice().reverse().map((item) => `<option value="${item.id}" ${appearance.pageVersion === item.id ? 'selected' : ''}>v${esc(item.id)} · ${esc(item.date)}</option>`).join('')}
+          ${PAGE_VERSIONS.slice().reverse().map((item) => `<option value="${item.id}" ${appearance.pageVersion === item.id ? 'selected' : ''}>v${esc(item.id)}</option>`).join('')}
         </select>
         <span class="small faint">${esc(currentVersion.note)}</span>
       </div>
-      <div class="small faint">默认打开最新版本；版本只记录页面标识，不改变页面内容与功能，保存在这台设备的 localStorage。</div>
+      <div class="small faint">切换版本会立即生效并保存在这台设备的 localStorage。</div>
     </div>
 
     <div class="card stack">
@@ -171,8 +171,11 @@ export function pageSettings(root, context) {
   };
 
   root.querySelector('#set-page-version').addEventListener('change', (event) => {
-    update({ pageVersion: event.currentTarget.value });
-    pageSettings(root, context);
+    const value = event.currentTarget.value;
+    pendingAppearance = null;
+    saveAppearance({ pageVersion: value });
+    toast(`已切换到 v${value}`, 'ok');
+    navigate('/account/settings/page');
   });
 
   root.querySelector('#set-sync').addEventListener('change', (event) => {

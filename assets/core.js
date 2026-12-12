@@ -1,6 +1,6 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
-import { PAGE_VERSION, PAGE_VERSIONS } from './versions.js';
+import { PAGE_VERSION, PAGE_VERSIONS, versionInfo } from './versions.js';
 
 export const state = {
   session: null,
@@ -271,6 +271,7 @@ export function applyAppearance() {
   ensureLayers();
   applyWallpaper();
   root.dataset.pageVersion = activeVersion();
+  root.dataset.pageEra = String(versionInfo(activeVersion()).era || 3);
   const badge = document.getElementById('site-version');
   if (badge) badge.textContent = `v${activeVersion()}`;
   const footer = document.getElementById('site-footer');

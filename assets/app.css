@@ -2310,3 +2310,54 @@ html[data-motion="off"] * { animation-duration: 0.001ms !important; transition-d
   .repo-body { grid-template-columns: 1fr; }
   .repo-side { order: -1; }
 }
+
+/* 页面版本时代外观 */
+html[data-page-era="1"] {
+  --radius: 0px;
+  --radius-sm: 0px;
+  --fluent-shadow-2: none;
+  --fluent-shadow-4: none;
+  --fluent-duration: 0.001ms;
+}
+html[data-page-era="1"] #site-header {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--layer);
+  border-bottom: 1px solid var(--line-strong);
+}
+html[data-page-era="1"] .card,
+html[data-page-era="1"] .btn,
+html[data-page-era="1"] .side-nav a,
+html[data-page-era="1"] .repo-filelist,
+html[data-page-era="1"] .repo-tabs,
+html[data-page-era="1"] .repo-row,
+html[data-page-era="1"] .repo-latest,
+html[data-page-era="1"] .repo-readme,
+html[data-page-era="1"] .repo-commit-list,
+html[data-page-era="1"] .repo-issue-list {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-page-era="1"] main > *,
+html[data-page-era="1"] .chat-shell,
+html[data-page-era="1"] .mail-shell,
+html[data-page-era="1"] .studio-shell,
+html[data-page-era="1"] .console-shell {
+  animation: none !important;
+}
+html[data-page-era="1"] .repo-page { max-width: 1032px; }
+html[data-page-era="1"] .hero { padding-top: 18px; }
+html[data-page-era="1"] .repo-tab.active { border-bottom-width: 3px; }
+html[data-page-era="2"] {
+  --radius: 6px;
+  --radius-sm: 4px;
+}
+html[data-page-era="2"] #site-header {
+  background: var(--bg);
+}
+html[data-page-era="2"] .card {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+html[data-page-era="2"] .repo-page { max-width: 1100px; }
