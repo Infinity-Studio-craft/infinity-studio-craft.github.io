@@ -1,4 +1,4 @@
-/* Infinity.Inc — Fluent / Windows 11 视觉层 */
+﻿/* Infinity.Inc — Fluent / Windows 11 视觉层 */
 
 :root {
   color-scheme: light;
@@ -1897,13 +1897,11 @@ html[data-renderer="nogpu"] .product-tile { transform: none !important; }
 
 /* ------------------------------------------------------------------ 显示比例 */
 
+html { zoom: var(--ui-zoom, 1); }
 #app,
 #site-header,
-#site-footer {
-  zoom: var(--ui-zoom, 1);
-  width: calc(100% / var(--ui-zoom, 1));
-  filter: contrast(var(--contrast-filter, 1));
-}
+#site-footer { filter: contrast(var(--contrast-filter, 1)); }
+main { min-height: calc(100vh / var(--ui-zoom, 1) - 240px); }
 
 body { font-size: calc(13px * var(--fs-scale, 1)); }
 h1 { font-size: calc(24px * var(--fs-scale, 1)); }
@@ -1938,7 +1936,7 @@ th { font-size: calc(11px * var(--fs-scale, 1)); }
 body[data-page="chat"] main,
 body[data-page="mail"] main,
 body[data-page="studio"] main,
-body[data-page="console"] main { height: calc((100vh - 42px) / var(--ui-zoom, 1)); }
+body[data-page="console"] main { height: calc(100vh / var(--ui-zoom, 1) - 42px); }
 html[data-immersive="on"] body[data-page="chat"] main,
 html[data-immersive="on"] body[data-page="mail"] main,
 html[data-immersive="on"] body[data-page="studio"] main,
@@ -2014,3 +2012,19 @@ textarea,
 .side-nav a,
 .console-nav button,
 .studio-rail button { border-radius: var(--radius-sm, 6px); }
+
+/* 内容始终在壁纸与遮罩之上 */
+#app { position: relative; z-index: 1; }
+html[data-wallpaper="aurora"] body::after,
+html[data-wallpaper="sunset"] body::after,
+html[data-wallpaper="ocean"] body::after,
+html[data-wallpaper="mesh"] body::after,
+html[data-wallpaper="custom"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
