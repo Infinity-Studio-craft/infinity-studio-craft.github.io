@@ -226,20 +226,37 @@ body {
   background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 32%, transparent), transparent 72%);
   transition: opacity 0.25s ease;
 }
-.click-ripple {
+.ripple-layer {
   position: fixed;
-  z-index: 100;
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border: 1.5px solid var(--accent);
+  inset: 0;
+  z-index: 95;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.fx-wave {
+  position: absolute;
   border-radius: 50%;
   pointer-events: none;
-  animation: click-ripple 0.5s ease-out forwards;
+  will-change: transform, opacity;
+  background: radial-gradient(circle,
+    color-mix(in srgb, var(--accent) 42%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 20%, transparent) 42%,
+    transparent 72%);
+  border: 1px solid color-mix(in srgb, var(--accent) 46%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
 }
-@keyframes click-ripple {
-  from { transform: scale(0.3); opacity: 0.5; }
-  to { transform: scale(5); opacity: 0; }
+.fx-wave.shock {
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  box-shadow: none;
+}
+.fx-wave.trail {
+  background: radial-gradient(circle,
+    color-mix(in srgb, var(--accent) 30%, transparent) 0%,
+    transparent 68%);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: none;
 }
 .immersive-exit {
   position: fixed;
@@ -2414,3 +2431,56 @@ table th { font-size: 12px; }
 .modal { border-radius: 16px; }
 .toast { border-radius: 12px; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
+
+/* 置顶的鼠标滑动水波开关 */
+.settings-pinned {
+  position: sticky;
+  top: 74px;
+  z-index: 8;
+  background: color-mix(in srgb, var(--layer) 94%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  box-shadow: 0 10px 28px rgba(16, 24, 40, 0.16);
+}
+html[data-page-era="1"] .settings-pinned {
+  position: static;
+  background: var(--layer);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+html[data-page-era="2"] .settings-pinned {
+  background: var(--layer);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* 现代清爽 UI 在 2.x 时代降级为小圆角、轻阴影、无毛玻璃 */
+html[data-page-era="2"] .card,
+html[data-page-era="2"] .btn,
+html[data-page-era="2"] input,
+html[data-page-era="2"] select,
+html[data-page-era="2"] textarea,
+html[data-page-era="2"] .side-nav a,
+html[data-page-era="2"] .nav-links a,
+html[data-page-era="2"] .repo-latest,
+html[data-page-era="2"] .repo-filelist,
+html[data-page-era="2"] .repo-readme,
+html[data-page-era="2"] .repo-commit-list,
+html[data-page-era="2"] .repo-issue-list,
+html[data-page-era="2"] .settings-actions,
+html[data-page-era="2"] .modal,
+html[data-page-era="2"] .toast {
+  border-radius: var(--radius);
+}
+html[data-page-era="2"] .repo-tab { border-radius: var(--radius) var(--radius) 0 0; }
+html[data-page-era="2"] #site-header,
+html[data-page-era="2"] .settings-actions {
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-page-era="2"] .card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+html[data-page-era="2"] .btn.primary { box-shadow: none; }

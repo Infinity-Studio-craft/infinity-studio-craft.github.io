@@ -88,6 +88,7 @@ export const DEFAULT_APPEARANCE = {
   wallpaper: 'none',
   material: 'default',
   ripple: true,
+  rippleTrail: false,
   buttonLift: true,
   pointerDepth: false,
   pointerDepthValue: 40,
@@ -170,6 +171,63 @@ function applyWallpaper() {
 
 let appearanceBound = false;
 let rippleBound = false;
+let rippleCount = 0;
+let trailAt = 0;
+let trailX = 0;
+let trailY = 0;
+
+function rippleLayerNode() {
+  if (!document.body) return null;
+  let layer = document.getElementById('ripple-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'ripple-layer';
+    layer.className = 'ripple-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(layer);
+  }
+  return layer;
+}
+
+function spawnWave(x, y, diameter, kind) {
+  const layer = rippleLayerNode();
+  if (!layer || rippleCount > 150) return;
+  rippleCount += 1;
+  const node = document.createElement('span');
+  node.className = kind === 'click' ? 'fx-wave' : `fx-wave ${kind}`;
+  node.style.left = `${x - diameter / 2}px`;
+  node.style.top = `${y - diameter / 2}px`;
+  node.style.width = `${diameter}px`;
+  node.style.height = `${diameter}px`;
+  layer.appendChild(node);
+  const duration = kind === 'trail' ? 820 : kind === 'shock' ? 680 : 560;
+  const animation = node.animate(
+    [
+      { transform: 'scale(0.12)', opacity: kind === 'shock' ? 0.5 : 0.62 },
+      { transform: `scale(${kind === 'trail' ? 1.4 : 1})`, opacity: 0 },
+    ],
+    { duration, easing: 'cubic-bezier(0.2, 0.7, 0.25, 1)' },
+  );
+  const cleanup = () => {
+    if (!node.isConnected) return;
+    node.remove();
+    rippleCount = Math.max(0, rippleCount - 1);
+  };
+  animation.addEventListener('finish', cleanup);
+  setTimeout(cleanup, duration + 160);
+}
+
+function pointerTrail(event) {
+  if (!appearance.rippleTrail) return;
+  if (event.pointerType && event.pointerType !== 'mouse') return;
+  const now = performance.now();
+  const moved = Math.hypot(event.clientX - trailX, event.clientY - trailY);
+  if (now - trailAt < 24 && moved < 18) return;
+  trailAt = now;
+  trailX = event.clientX;
+  trailY = event.clientY;
+  spawnWave(event.clientX, event.clientY, 30 + Math.random() * 26, 'trail');
+}
 
 function onPointerMove(event) {
   const root = document.documentElement;
@@ -182,20 +240,17 @@ function onPointerMove(event) {
     root.style.setProperty('--tilt-x', `${(0.5 - event.clientY / window.innerHeight) * intensity}deg`);
     root.style.setProperty('--tilt-y', `${(event.clientX / window.innerWidth - 0.5) * intensity}deg`);
   }
+  pointerTrail(event);
 }
 
 function onRipple(event) {
   if (!appearance.ripple) return;
-  const target = event.target;
-  if (!target || !target.closest) return;
-  if (!target.closest('button, .btn, a, [role="button"], summary, label.switch')) return;
-  if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
-  const node = document.createElement('span');
-  node.className = 'click-ripple';
-  node.style.left = `${event.clientX}px`;
-  node.style.top = `${event.clientY}px`;
-  document.body.appendChild(node);
-  setTimeout(() => node.remove(), 600);
+  if (typeof event.button === 'number' && event.button !== 0) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const rect = target ? target.getBoundingClientRect() : null;
+  const size = rect ? Math.min(620, Math.max(150, Math.max(rect.width, rect.height) * 1.45)) : 240;
+  spawnWave(event.clientX, event.clientY, size, 'click');
+  spawnWave(event.clientX, event.clientY, size * 1.85, 'shock');
 }
 
 function ensureLayers() {
@@ -240,6 +295,7 @@ export function applyAppearance() {
   root.dataset.renderer = appearance.renderer || 'vulkan';
   root.dataset.renderMode = appearance.renderMode || 'async';
   root.dataset.ripple = appearance.ripple ? 'on' : 'off';
+  root.dataset.rippleTrail = appearance.rippleTrail ? 'on' : 'off';
   root.dataset.buttonLift = appearance.buttonLift ? 'on' : 'off';
   root.dataset.pointerDepth = appearance.pointerDepth ? 'on' : 'off';
   root.dataset.ui3d = appearance.ui3d ? 'on' : 'off';
@@ -249,7 +305,9 @@ export function applyAppearance() {
   root.style.setProperty('--fs-scale', String(clamp(appearance.fontSize, 1, 64) / 14));
   root.style.setProperty('--ui-zoom', String(0.8 + clamp(appearance.uiSize, 1, 64) / 200));
   root.style.setProperty('--contrast-filter', String(0.85 + clamp(appearance.contrast, 0, 100) / 100 * 0.3));
-  const radius = appearance.round ? clamp(appearance.roundSize, 1, 99) / 25 * 10 : 0;
+  const era = versionInfo(activeVersion()).era || 3;
+  const eraRadius = era === 1 ? 0 : era === 2 ? 0.6 : 1;
+  const radius = appearance.round ? clamp(appearance.roundSize, 1, 99) / 25 * 10 * eraRadius : 0;
   root.style.setProperty('--radius', `${radius.toFixed(2)}px`);
   root.style.setProperty('--radius-sm', `${Math.max(0, radius * 0.6).toFixed(2)}px`);
   root.dataset.round = appearance.round ? 'on' : 'off';
