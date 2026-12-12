@@ -4,8 +4,10 @@ import { boot, render, route } from './core.js';
 import { home, productPage, docsPage, archivePage, versionsPage, releasePage, downloadPage, thankPage, subscribePage, payPage, subscribeFinishPage, signoutPage } from './views/public.js';
 import { authEntry } from './views/auth.js';
 import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
-import { mailApp } from './views/mail.js';
-import { aiHome, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
+import { mailApp, mailSettings } from './views/mail.js';
+import { studioApp } from './views/studio.js';
+import { serverConsole } from './views/server.js';
+import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
 import { chatView } from './views/chat.js';
 
 function registerProduct(slug) {
@@ -55,11 +57,20 @@ export function registerRoutes() {
   registerSubscription('ai');
 
   route('/mail', mailApp);
+  route('/mail/settings', mailSettings);
+
+  route('/studio/app', studioApp);
+  route('/studio/app/:module', studioApp);
+
+  route('/server/console', serverConsole);
+  route('/server/console/:tab', serverConsole);
 
   route('/ai', aiHome);
+  route('/ai/models', aiModels);
   route('/ai/chat', chatView);
   route('/ai/platform', aiPlatform);
   route('/ai/platform/console', aiConsole);
+  route('/ai/platform/console/:tab', aiConsole);
   route('/ai/platform/docs', aiDocs);
   route('/v1', v1Docs);
   route('/anthropic', anthropicDocs);

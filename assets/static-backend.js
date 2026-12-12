@@ -216,6 +216,27 @@ function userFromKey(header) {
   return findUser('ai', record.username);
 }
 
+function userFromServerKey(header) {
+  const match = /^Bearer\s+(isv_[A-Za-z0-9_-]+)$/i.exec(header || '');
+  if (!match) return null;
+  const target = match[1].trim();
+  for (const [scope, store] of Object.entries(db.server || {})) {
+    if (!store || !Array.isArray(store.keys)) continue;
+    if (!store.keys.some((item) => item.key === target)) continue;
+    const [ns, username] = scope.split(':');
+    return findUser(ns, username);
+  }
+  return null;
+}
+
+function keyAuth(header) {
+  const ai = userFromKey(header);
+  if (ai) return { user: ai, slot: 'ai' };
+  const server = userFromServerKey(header);
+  if (server) return { user: server, slot: 'server' };
+  return null;
+}
+
 function createKey(user, label) {
   if (!db.keys) db.keys = { ai: {} };
   if (!db.keys.ai) db.keys.ai = {};
@@ -708,7 +729,9 @@ async function handle(method, pathname, search, body, headers = {}) {
   const queryProduct = search.get('product') || body.product || 'infinity';
   const ns = namespaceOf(queryProduct);
   const user = currentUser(ns);
-  const keyUser = userFromKey(headers.authorization || headers.Authorization || '');
+  const auth = keyAuth(headers.authorization || headers.Authorization || '');
+  const keyUser = auth ? auth.user : null;
+  const keySlot = auth ? auth.slot : 'ai';
   const route = pathname;
 
   if (route === '/api/health') return ok({ uptime: 0 });
@@ -1094,7 +1117,7 @@ async function handle(method, pathname, search, body, headers = {}) {
   const studioProjectRoute = /^\/api\/studio\/projects\/([A-Za-z0-9_-]+)(\/files(?:\/([A-Za-z0-9_-]+))?)?$/.exec(route);
   if (studioProjectRoute) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const project = studioProject(studioProjectRoute[1]);
+    const project = studioProject(user, studioProjectRoute[1]);
     if (!project) return bad(404, 'PROJECT_NOT_FOUND', '项目不存在');
     const filesPath = studioProjectRoute[2];
     const fileId = studioProjectRoute[3];
@@ -1466,20 +1489,20 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/v1/models') {
     const apiUser = keyUser || user;
-    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
     return json(200, { object: 'list', data: modelsForPlan(plan).map((model) => ({ id: model.id, object: 'model', owned_by: 'infinity' })) });
   }
   if (route === '/v1/chat/completions' && method === 'POST') {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: keyUser && keySlot === 'server' ? 'server' : 'v1', status: 200 });
     return json(200, {
       id: `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`,
       object: 'chat.completion',
@@ -1494,13 +1517,13 @@ async function handle(method, pathname, search, body, headers = {}) {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: keyUser && keySlot === 'server' ? 'server' : 'anthropic', status: 200 });
     return json(200, {
       id: `msg_${hash(String(Date.now())).slice(0, 10)}`,
       type: 'message',

@@ -136,7 +136,9 @@ export function productPage(productId) {
       <h1>${esc(meta.name)}</h1>
       <p class="lede">${esc(meta.lead)}</p>
       <div class="hero-actions">
-        <a class="btn primary" href="/${productId}/download">下载</a>
+        ${productId === 'studio' ? '<a class="btn primary" href="/studio/app">打开工作台</a>' : ''}
+        ${productId === 'server' ? '<a class="btn primary" href="/server/console">打开控制台</a>' : ''}
+        <a class="btn ${productId === 'studio' || productId === 'server' ? '' : 'primary'}" href="/${productId}/download">下载</a>
         <a class="btn" href="/${productId}/docs">文档</a>
         ${productId === 'studio' ? `<a class="btn ghost" href="/${productId}/subscribe">订阅规格</a>` : ''}
         <a class="btn ghost" href="/${productId}/versions">所有版本</a>

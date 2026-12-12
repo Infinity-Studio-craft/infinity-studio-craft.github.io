@@ -27,7 +27,7 @@ function escText(value) {
   return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function chatView(root) {
+export function chatView(root, context) {
   root.innerHTML = `
   <div class="chat-shell">
     <aside class="chat-side">
@@ -307,6 +307,8 @@ export function chatView(root) {
         .map((model) => `<option value="${esc(model.id)}" ${available.has(model.id) ? '' : 'disabled'}>${esc(model.id)}${available.has(model.id) ? '' : ' · 不可用'}</option>`)
         .join('')}</optgroup>`).join('');
       if (state.models.length) root.querySelector('#model').value = state.models[state.models.length - 1].id;
+      const wanted = context && context.query ? context.query.get('model') : '';
+      if (wanted && state.available.has(wanted)) root.querySelector('#model').value = wanted;
     }
     const syncThinking = () => {
       const model = state.all.find((item) => item.id === root.querySelector('#model').value);

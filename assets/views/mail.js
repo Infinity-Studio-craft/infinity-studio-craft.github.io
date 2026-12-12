@@ -1,9 +1,10 @@
-// Infinity Mail：三栏邮箱界面。
+// Infinity Mail：三栏邮箱、草稿、附件、星标与发信通道。
 
-import { api, esc, fmtDate, toast, busy, modal, requireUser } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser } from '../core.js';
 
 const FOLDERS = [
   ['inbox', '收件箱'],
+  ['starred', '星标'],
   ['sent', '已发送'],
   ['drafts', '草稿'],
   ['archive', '归档'],
@@ -11,6 +12,10 @@ const FOLDERS = [
 ];
 
 const MAIL_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
+const SMTP_KEY = 'infinity.mail.smtp';
+const MAX_FILES = 5;
+const MAX_FILE = 1024 * 1024;
+const MAX_TOTAL = 3 * 1024 * 1024;
 
 const state = {
   items: [],
@@ -20,18 +25,41 @@ const state = {
   keyword: '',
 };
 
+function readSmtp() {
+  try {
+    const raw = localStorage.getItem(SMTP_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (data && data.host && data.user && data.pass) return data;
+  } catch { /* 忽略 */ }
+  return null;
+}
+
+function readFileData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, size: file.size, type: file.type || 'application/octet-stream', data: String(reader.result || '') });
+    reader.onerror = () => reject(new Error('读取附件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function attachmentLabel(files) {
+  return files.map((file) => `<span class="badge">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`).join('');
+}
+
 export async function mailApp(root, context) {
   const user = requireUser(context);
   if (!user) return;
 
   root.innerHTML = `
-    <div class="row wrap" style="margin-bottom:16px">
+    <div class="row wrap" style="margin-bottom:10px">
       <div>
-        <h1 style="font-size:28px;margin:0">Infinity Mail</h1>
+        <h1 style="font-size:22px;margin:0">Infinity Mail</h1>
         <div class="small faint">${esc(user.username)}@infinity.mail · 规格 ${esc((user.plans.mail || 'free').toUpperCase())}</div>
       </div>
       <div class="spacer"></div>
-      <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:240px">
+      <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:220px">
+      <a class="btn" href="/mail/settings">设置</a>
       <button class="btn primary" id="compose">写邮件</button>
       <a class="btn ghost" href="/mail/subscribe">订阅规格</a>
     </div>
@@ -49,9 +77,11 @@ export async function mailApp(root, context) {
 
   const paintFolders = () => {
     foldersHost.innerHTML = FOLDERS.map(([key, label]) => {
-      const count = key === 'inbox' ? (state.counts.unread || 0) : (state.counts[key] || 0);
+      const count = key === 'inbox' ? (state.counts.unread || 0)
+        : key === 'starred' ? (state.counts.starred || 0)
+          : (state.counts[key] || 0);
       return `<button data-folder="${key}" class="${state.folder === key ? 'active' : ''}">
-        <span>${label}</span><span class="count">${count ? count : ''}</span>
+        <span>${label}</span><span class="count">${count || ''}</span>
       </button>`;
     }).join('');
     foldersHost.querySelectorAll('button').forEach((button) => {
@@ -66,7 +96,7 @@ export async function mailApp(root, context) {
   };
 
   const visible = () => state.items
-    .filter((item) => item.folder === state.folder)
+    .filter((item) => (state.folder === 'starred' ? item.starred : item.folder === state.folder))
     .filter((item) => {
       if (!state.keyword) return true;
       const text = `${item.subject} ${item.from.name} ${item.from.email} ${item.preview}`.toLowerCase();
@@ -77,17 +107,22 @@ export async function mailApp(root, context) {
   const paintList = () => {
     const items = visible();
     if (!items.length) {
-      listHost.innerHTML = '<div class="empty" style="border:none">没有邮件</div>';
+      listHost.innerHTML = `<div class="empty" style="border:none">${state.folder === 'drafts' ? '没有草稿' : '没有邮件'}</div>`;
       return;
     }
     listHost.innerHTML = items.map((item) => `<div class="mail-item ${state.selected === item.id ? 'active' : ''} ${item.unread ? 'unread' : ''}" data-id="${esc(item.id)}">
-      <div class="top"><span class="from">${esc(item.from.name)}</span><span class="date">${esc(fmtDate(item.date))}</span></div>
+      <div class="top"><span class="from">${item.starred ? '★ ' : ''}${esc(item.from.name)}</span><span class="date">${esc(fmtDate(item.date))}</span></div>
       <div class="subject">${item.unread ? '<span class="dot"></span> ' : ''}${esc(item.subject)}</div>
-      <div class="preview">${esc(item.preview)}</div>
+      <div class="preview">${item.attachments && item.attachments.length ? '📎 ' : ''}${esc(item.preview)}</div>
     </div>`).join('');
     listHost.querySelectorAll('.mail-item').forEach((node) => {
       node.addEventListener('click', () => openThread(node.dataset.id));
     });
+  };
+
+  const act = async (id, action, extra = {}) => {
+    const response = await api(`/api/mail/${id}/action`, { method: 'POST', body: { action, ...extra } });
+    return response;
   };
 
   const openThread = async (id) => {
@@ -99,13 +134,18 @@ export async function mailApp(root, context) {
     if (target) target.unread = false;
     paintFolders();
     paintList();
+
+    const quote = `\n\n---\n${item.from.name} 写道：\n${item.body}`;
+    const isDraft = item.folder === 'drafts';
     readHost.innerHTML = `
       <div class="stack">
         <div class="row"><span class="badge">${esc(item.labels.join(' · ') || '邮件')}</span><span class="spacer"></span>
           <span class="small faint">${esc(fmtDate(item.date))}</span></div>
         <div class="subject">${esc(item.subject)}</div>
         <div class="small muted">${esc(item.from.name)} &lt;${esc(item.from.email)}&gt; → ${item.to.map((to) => esc(to.email)).join(', ')}</div>
-        ${item.attachments.length ? `<div class="row wrap">${item.attachments.map((file) => `<span class="badge">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`).join('')}</div>` : ''}
+        ${item.attachments.length ? `<div class="row wrap">${item.attachments.map((file) => (file.data
+          ? `<a class="badge accent" download="${esc(file.name)}" href="${esc(file.data)}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</a>`
+          : `<span class="badge">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`)).join('')}</div>` : ''}
         <div class="body">${esc(item.body)}</div>
         <hr>
         <div class="row wrap">
@@ -114,9 +154,13 @@ export async function mailApp(root, context) {
           <button class="btn sm" id="draft">存草稿</button>
           <button class="btn sm" id="translate">翻译</button>
           <button class="btn sm" id="suggest">建议回复</button>
+          <button class="btn sm" id="star">${item.starred ? '取消星标' : '加星标'}</button>
           <button class="btn sm" id="unread">标为未读</button>
-          <button class="btn sm" id="archive">归档</button>
-          <button class="btn sm danger" id="trash">删除</button>
+          ${item.folder === 'trash' ? '<button class="btn sm" id="restore">移回收件箱</button><button class="btn sm danger" id="purge">永久删除</button>'
+            : item.folder === 'archive' ? '<button class="btn sm" id="restore">移回收件箱</button>'
+              : '<button class="btn sm" id="archive">归档</button>'}
+          ${item.folder === 'drafts' ? '' : '<button class="btn sm danger" id="trash">删除</button>'}
+          ${isDraft ? '<button class="btn sm primary" id="edit-draft">继续编辑</button>' : ''}
           <span class="spacer"></span>
           <a class="btn sm ghost" href="/mail">返回列表</a>
         </div>
@@ -124,16 +168,13 @@ export async function mailApp(root, context) {
       </div>`;
 
     const extra = readHost.querySelector('#thread-extra');
-    const quote = `\n\n---\n${item.from.name} 写道：\n${item.body}`;
 
     readHost.querySelector('#reply').addEventListener('click', () => {
       composeDialog(quote, { to: item.from.email, subject: item.subject.startsWith('Re:') ? item.subject : `Re: ${item.subject}` });
     });
-
     readHost.querySelector('#forward').addEventListener('click', () => {
       composeDialog(quote, { subject: item.subject.startsWith('Fwd:') ? item.subject : `Fwd: ${item.subject}` });
     });
-
     readHost.querySelector('#draft').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
         const response = await api('/api/mail/draft', {
@@ -146,15 +187,21 @@ export async function mailApp(root, context) {
         await reload();
       });
     });
-
     readHost.querySelector('#unread').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
-        await api(`/api/mail/${id}/action`, { method: 'POST', body: { action: 'unread' } });
+        await act(id, 'unread');
         await reload();
         toast('已标为未读', 'ok');
       });
     });
-
+    readHost.querySelector('#star').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await act(id, item.starred ? 'unstar' : 'star');
+        if (!response.ok) { toast('操作失败', 'bad'); return; }
+        await reload();
+        openThread(id);
+      });
+    });
     readHost.querySelector('#translate').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
         const response = await api(`/api/mail/${id}/translate`, { method: 'POST' });
@@ -163,7 +210,6 @@ export async function mailApp(root, context) {
           <div class="small" style="margin-top:10px;white-space:pre-wrap">${esc(response.data.text)}</div></div>`;
       });
     });
-
     readHost.querySelector('#suggest').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
         const response = await api(`/api/mail/${id}/suggest`, { method: 'POST' });
@@ -182,20 +228,53 @@ export async function mailApp(root, context) {
         });
       });
     });
-
-    readHost.querySelector('#archive').addEventListener('click', async (event) => {
+    readHost.querySelector('#archive')?.addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
-        await api(`/api/mail/${id}/action`, { method: 'POST', body: { action: 'archive' } });
+        await act(id, 'archive');
         await reload();
         toast('已归档', 'ok');
       });
     });
-
-    readHost.querySelector('#trash').addEventListener('click', async (event) => {
+    readHost.querySelector('#trash')?.addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
-        await api(`/api/mail/${id}/action`, { method: 'POST', body: { action: 'trash' } });
+        await act(id, 'trash');
         await reload();
         toast('已移入垃圾箱', 'ok');
+      });
+    });
+    readHost.querySelector('#restore')?.addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        await act(id, 'restore');
+        await reload();
+        toast('已移回收件箱', 'ok');
+      });
+    });
+    readHost.querySelector('#purge')?.addEventListener('click', () => {
+      modal({
+        title: '永久删除',
+        body: '<p class="small muted" style="margin:0">删除后无法恢复。</p>',
+        actions: [
+          { label: '取消', kind: 'ghost' },
+          {
+            label: '删除',
+            kind: 'danger',
+            onClick: async () => {
+              const response = await act(id, 'delete');
+              if (!response.ok) { toast('删除失败', 'bad'); return; }
+              state.selected = null;
+              await reload();
+              readHost.innerHTML = '<div class="empty" style="border:none">选择一封邮件</div>';
+              toast('已永久删除', 'ok');
+            },
+          },
+        ],
+      });
+    });
+    readHost.querySelector('#edit-draft')?.addEventListener('click', () => {
+      composeDialog(item.body, {
+        to: (item.to[0] || {}).email || '',
+        subject: item.subject,
+        draftId: item.id,
       });
     });
   };
@@ -209,7 +288,7 @@ export async function mailApp(root, context) {
     paintList();
     if (state.selected) {
       const still = state.items.find((item) => item.id === state.selected);
-      if (!still || still.folder !== state.folder) {
+      if (!still || (state.folder !== 'starred' && still.folder !== state.folder)) {
         readHost.innerHTML = '<div class="empty" style="border:none">选择一封邮件</div>';
         state.selected = null;
       }
@@ -217,45 +296,108 @@ export async function mailApp(root, context) {
   };
 
   const composeDialog = (presetBody = '', preset = {}) => {
+    const signature = (user.settings && user.settings.signature) || '';
+    const body = presetBody || (signature ? `\n\n--\n${signature}` : '');
     const box = modal({
-      title: '写邮件',
+      title: preset.draftId ? '编辑草稿' : '写邮件',
       dismissible: true,
       body: `<form class="stack" id="compose-form">
         <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}" placeholder="name@example.com"></label>
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
-        <label class="field"><span>正文</span><textarea name="body" required>${esc(presetBody)}</textarea></label>
-        <label class="field"><span>附件</span><input name="attachment" type="file" multiple></label>
-        <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button></div>
+        <label class="field"><span>正文</span><textarea name="body" required style="min-height:180px">${esc(body)}</textarea></label>
+        <label class="field"><span>附件</span><input name="attachment" type="file" multiple><span class="tiny faint">最多 ${MAX_FILES} 个，单个 ≤ 1 MB，总计 ≤ 3 MB</span></label>
+        <div class="row wrap" id="attach-list"></div>
+        <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button><span class="spacer"></span><span class="small faint" id="compose-state"></span></div>
       </form>`,
       actions: [],
     });
     const form = box.mask.querySelector('#compose-form');
-    form.querySelector('#save-draft').addEventListener('click', async (event) => {
+    const attachHost = form.querySelector('#attach-list');
+    const stateHost = form.querySelector('#compose-state');
+    const fileInput = form.querySelector('input[name=attachment]');
+
+    const picked = () => Array.from(fileInput.files || []);
+    const paintFiles = () => {
+      const files = picked();
+      attachHost.innerHTML = files.length ? files.map((file) => `<span class="badge ${file.size > MAX_FILE ? 'bad' : ''}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`).join('') : '';
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      stateHost.textContent = files.length ? `${files.length} 个附件 · ${(total / 1024 / 1024).toFixed(2)} MB` : '';
+    };
+    fileInput.addEventListener('change', paintFiles);
+
+    const validateFiles = (files) => {
+      if (files.length > MAX_FILES) return `最多 ${MAX_FILES} 个附件`;
+      if (files.some((file) => file.size > MAX_FILE)) return '单个附件不能超过 1 MB';
+      if (files.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL) return '附件总量不能超过 3 MB';
+      return '';
+    };
+
+    const saveDraft = async () => {
       const data = new FormData(form);
+      const payload = { to: data.get('to'), subject: data.get('subject'), body: data.get('body') };
+      const response = preset.draftId
+        ? await api(`/api/mail/${preset.draftId}/edit`, { method: 'POST', body: payload })
+        : await api('/api/mail/draft', { method: 'POST', body: payload });
+      if (!response.ok) { toast(response.data && response.data.message ? response.data.message : '保存失败', 'bad'); return false; }
+      return true;
+    };
+
+    form.querySelector('#save-draft').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
-        const response = await api('/api/mail/draft', {
-          method: 'POST',
-          body: { to: data.get('to'), subject: data.get('subject'), body: data.get('body') },
-        });
-        if (!response.ok) { toast('保存失败', 'bad'); return; }
+        if (!(await saveDraft())) return;
         box.close();
         toast('已保存到草稿', 'ok');
         state.folder = 'drafts';
         await reload();
       });
     });
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const data = new FormData(form);
+      const files = picked();
+      const problem = validateFiles(files);
+      if (problem) { toast(problem, 'bad'); return; }
       await busy(form.querySelector('button[type=submit]'), async () => {
-        const files = Array.from(form.querySelector('input[name=attachment]').files || []);
-        const smtp = await fetch(`${MAIL_BASE}/mail/send`, {
+        stateHost.textContent = '读取附件…';
+        let attachments = [];
+        try {
+          attachments = await Promise.all(files.map(readFileData));
+        } catch {
+          toast('附件读取失败', 'bad');
+          return;
+        }
+        const smtp = readSmtp();
+        if (!smtp) {
+          await saveDraft();
+          box.close();
+          toast('还没有配置发信通道，邮件已存为草稿', 'bad');
+          state.folder = 'drafts';
+          await reload();
+          return;
+        }
+        stateHost.textContent = '正在发信…';
+        const smtpResponse = await fetch(`${MAIL_BASE}/mail/send`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ to: data.get('to'), subject: data.get('subject'), body: data.get('body') }),
+          body: JSON.stringify({
+            to: data.get('to'),
+            subject: data.get('subject'),
+            body: data.get('body'),
+            smtp,
+            attachments: attachments.map((file) => ({ name: file.name, type: file.type, data: file.data })),
+          }),
         }).then((res) => res.json()).catch(() => null);
-        if (!smtp || !smtp.ok) {
-          toast(smtp && smtp.error === 'smtp_unconfigured' ? '服务端未配置发信账户' : '发送失败', 'bad');
+        if (!smtpResponse || !smtpResponse.ok) {
+          await saveDraft();
+          box.close();
+          const reason = !smtpResponse ? '发信服务不可达'
+            : smtpResponse.error === 'smtp_unconfigured' ? '服务端没有发信账户'
+              : smtpResponse.error === 'smtp_auth' ? 'SMTP 登录失败'
+                : smtpResponse.error || '发送失败';
+          toast(`${reason}，已存为草稿`, 'bad');
+          state.folder = 'drafts';
+          await reload();
           return;
         }
         const response = await api('/api/mail/send', {
@@ -264,13 +406,14 @@ export async function mailApp(root, context) {
             to: data.get('to'),
             subject: data.get('subject'),
             body: data.get('body'),
-            attachments: files.map((file) => ({ name: file.name, size: file.size })),
+            attachments,
           },
         });
         if (!response.ok) {
-          toast(response.data && response.data.message ? response.data.message : '发送失败', 'bad');
+          toast(response.data && response.data.message ? response.data.message : '已发出但记录失败', 'bad');
           return;
         }
+        if (preset.draftId) await act(preset.draftId, 'delete');
         box.close();
         toast('邮件已发送', 'ok');
         state.folder = 'sent';
@@ -286,4 +429,106 @@ export async function mailApp(root, context) {
   });
 
   await reload();
+}
+
+/* -------------------------------------------------------------- 发信设置 */
+
+export async function mailSettings(root, context) {
+  const user = requireUser(context);
+  if (!user) return;
+  let smtp = {};
+  try { smtp = JSON.parse(localStorage.getItem(SMTP_KEY) || '{}') || {}; } catch { smtp = {}; }
+
+  root.innerHTML = `
+    <div class="narrow stack">
+      <div class="row"><a class="btn sm ghost" href="/mail">← 返回邮箱</a><span class="spacer"></span><span class="small faint">${esc(user.username)}@infinity.mail</span></div>
+      <div class="eyebrow">设置</div>
+      <h1 style="margin:0">发信通道</h1>
+
+      <form class="card stack" id="smtp-form">
+        <div class="grid cols-2">
+          <label class="field"><span class="required">SMTP 服务器</span><input name="host" required value="${esc(smtp.host || '')}" placeholder="smtp.example.com"></label>
+          <label class="field"><span>端口</span><input name="port" type="number" value="${esc(smtp.port || 465)}" placeholder="465"></label>
+        </div>
+        <div class="grid cols-2">
+          <label class="field"><span class="required">账号</span><input name="user" required value="${esc(smtp.user || '')}" placeholder="no-reply@example.com" autocomplete="off"></label>
+          <label class="field"><span class="required">授权码 / 密码</span><input name="pass" type="password" required value="${esc(smtp.pass || '')}" autocomplete="new-password"></label>
+        </div>
+        <label class="field"><span>发件地址</span><input name="from" value="${esc(smtp.from || '')}" placeholder="留空则使用账号"></label>
+        <label class="switch"><input type="checkbox" id="smtp-secure" ${smtp.secure === false ? '' : 'checked'}><span class="track"></span><span>使用 TLS（465）</span></label>
+        <div class="row">
+          <button class="btn primary" type="submit">保存</button>
+          <button class="btn" type="button" id="smtp-test">测试连接</button>
+          <span class="spacer"></span>
+          <span class="small faint" id="smtp-state"></span>
+        </div>
+        <div class="notice">凭据只保存在这台浏览器里，发信时随请求发给发信服务；测试只做登录与退出，不发送邮件。</div>
+        <div id="smtp-result"></div>
+      </form>
+
+      <form class="card stack" id="signature-form">
+        <h3>邮件签名</h3>
+        <label class="field"><span>签名</span><textarea name="signature" maxlength="200" placeholder="例如 Infinity Studio 团队">${esc((user.settings && user.settings.signature) || '')}</textarea></label>
+        <div class="row"><button class="btn primary" type="submit">保存签名</button></div>
+      </form>
+
+      <div class="card">
+        <h3>发信服务</h3>
+        <div class="small faint mono" style="word-break:break-all">${esc(MAIL_BASE || location.origin)}/mail/send</div>
+        <div class="small muted" style="margin-top:6px">未配置发信服务时，发送会失败并把邮件留在草稿，不会假装成功。</div>
+      </div>
+    </div>`;
+
+  document.title = '发信设置 · Infinity Mail';
+
+  const form = root.querySelector('#smtp-form');
+  const result = root.querySelector('#smtp-result');
+  const stateHost = root.querySelector('#smtp-state');
+  const collect = () => {
+    const data = new FormData(form);
+    return {
+      host: String(data.get('host') || '').trim(),
+      port: Number(data.get('port')) || 465,
+      user: String(data.get('user') || '').trim(),
+      pass: String(data.get('pass') || ''),
+      from: String(data.get('from') || '').trim(),
+      secure: root.querySelector('#smtp-secure').checked,
+    };
+  };
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const config = collect();
+    if (!config.host || !config.user || !config.pass) { toast('服务器、账号与密码都要填', 'bad'); return; }
+    try { localStorage.setItem(SMTP_KEY, JSON.stringify(config)); } catch { toast('保存失败', 'bad'); return; }
+    stateHost.textContent = '已保存';
+    toast('发信通道已保存', 'ok');
+  });
+
+  root.querySelector('#smtp-test').addEventListener('click', async (event) => {
+    const config = collect();
+    if (!config.host || !config.user || !config.pass) { toast('服务器、账号与密码都要填', 'bad'); return; }
+    await busy(event.currentTarget, async () => {
+      result.innerHTML = '';
+      const response = await fetch(`${MAIL_BASE}/mail/smtp/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ smtp: config }),
+      }).then((res) => res.json()).catch(() => null);
+      if (!response) { result.innerHTML = '<div class="notice bad">发信服务不可达</div>'; return; }
+      result.innerHTML = response.ok
+        ? `<div class="notice ok">连接成功 · ${response.data ? response.data.latency : 0} ms</div>`
+        : `<div class="notice bad">${esc(response.error === 'smtp_auth' ? 'SMTP 登录失败' : response.error || '连接失败')}</div>`;
+    });
+  });
+
+  root.querySelector('#signature-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get('signature');
+    await busy(event.currentTarget.querySelector('button'), async () => {
+      const response = await api('/api/account', { method: 'PATCH', body: { settings: { signature: value } } });
+      if (!response.ok) { toast('保存失败', 'bad'); return; }
+      toast('签名已保存', 'ok');
+    });
+  });
 }
