@@ -2,8 +2,9 @@
 
 import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS } from './lib/catalog.mjs';
 import { buildReply, splitChunks, sseEvent } from './lib/ai.mjs';
+import { makeRecoveryCodes, normalizeRecovery, otpauthUri, randomBase32, verifyTotp, githubIdentity } from './auth-lib.js';
 
-const STORE_KEY = 'infinity.state.v4';
+const STORE_KEY = 'infinity.state.v5';
 const UTC8 = 8 * 3600e3;
 const TTL = { login: 600, signup: 900 };
 
@@ -57,21 +58,41 @@ function blankUsage() {
   return { ai: { dayKey: '', day: 0, coins: 0 }, mail: { translate: 0, suggestion: 0, sent: 0 }, studio: { completion: 0, credits: 0 } };
 }
 
-function devUser(ns) {
+function makeUserRecord(ns, { username, displayName, email, role, unlimited, password, provider }) {
   return {
-    username: 'zssx',
-    display_name: 'zssx',
-    email: 'zssx@infinity.inc',
+    namespace: ns,
+    username,
+    display_name: displayName || username,
+    email,
     bio: '',
+    role: role || 'member',
+    unlimited: Boolean(unlimited),
+    provider: provider || null,
+    created_at: Date.now(),
+    password: password || null,
+    totp: null,
+    plans: blankPlans('free'),
+    usage: blankUsage(),
+    settings: { theme: 'dark', notifications: true, two_factor: false, language: 'zh' },
+    projects: [],
+  };
+}
+
+function seedDev(ns) {
+  const user = makeUserRecord(ns, {
+    username: 'zssx',
+    displayName: 'zssx',
+    email: 'zssx@infinity.inc',
     role: 'developer',
     unlimited: true,
-    created_at: Date.now() - 400 * 86400000,
     password: null,
-    plans: blankPlans('max'),
-    usage: blankUsage(),
-    settings: { theme: 'dark', notifications: true, two_factor: true, language: 'zh' },
-    projects: ns === 'infinity' ? ['prj_portal', 'prj_router'] : [],
-  };
+    provider: null,
+  });
+  user.created_at = Date.now() - 400 * 86400000;
+  user.settings.two_factor = false;
+  user.plans = blankPlans('max');
+  user.projects = [];
+  return user;
 }
 
 function seed() {
@@ -80,41 +101,15 @@ function seed() {
     seq: 3,
     sessions: { infinity: null, mail: null, studio: null, ai: null },
     users: {
-      infinity: { zssx: devUser('infinity') },
-      mail: { zssx: devUser('mail') },
-      studio: { zssx: devUser('studio') },
-      ai: { zssx: devUser('ai') },
+      infinity: { zssx: seedDev('infinity') },
+      mail: { zssx: seedDev('mail') },
+      studio: { zssx: seedDev('studio') },
+      ai: { zssx: seedDev('ai') },
     },
-    projects: {
-      prj_portal: {
-        id: 'prj_portal',
-        owner: 'zssx',
-        name: 'Infinity Portal',
-        description: '门户与账号系统的前端实现。',
-        visibility: 'public',
-        created_at: now - 30 * 86400000,
-        issues: [{ id: 'iss_1', title: '移动端导航换行', body: '', kind: 'bug', status: 'open', created_at: now - 3 * 86400000 }],
-        feedback: [],
-      },
-      prj_router: {
-        id: 'prj_router',
-        owner: 'zssx',
-        name: 'Genius Router',
-        description: '模型路由与配额结算。',
-        visibility: 'private',
-        created_at: now - 18 * 86400000,
-        issues: [],
-        feedback: [],
-      },
-    },
-    releases: {
-      rel_1: { id: 'rel_1', product: 'studio', version: '1.0.0-pre8', channel: 'stable', body: '标签页外壳、项目侧栏与游玩区配色；补全缓存命中率提升。', author: 'zssx', published_at: now - 6 * 86400000 },
-      rel_2: { id: 'rel_2', product: 'studio', version: '1.0.0-pre7', channel: 'stable', body: '随包外壳落盘。', author: 'zssx', published_at: now - 34 * 86400000 },
-      rel_3: { id: 'rel_3', product: 'server', version: '1.0.0-pre8', channel: 'stable', body: '调度器支持多卡排队与请求优先级。', author: 'zssx', published_at: now - 8 * 86400000 },
-      rel_4: { id: 'rel_4', product: 'infinityos', version: '0.9.4', channel: 'beta', body: '镜像裁剪到 2.1 GiB。', author: 'zssx', published_at: now - 3 * 86400000 },
-      rel_5: { id: 'rel_5', product: 'ai', version: '2026.12', channel: 'stable', body: 'Genius1.2 与 Arc 系列接入。', author: 'zssx', published_at: now - 86400000 },
-    },
+    projects: {},
+    releases: {},
     mail: {},
+    keys: { ai: {} },
   };
 }
 
@@ -180,7 +175,7 @@ function seedMail(username) {
 
 function boxOf(user) {
   const key = `${user.namespace}:${user.username}`;
-  if (!db.mail[key]) db.mail[key] = seedMail(user.username);
+  if (!db.mail[key]) db.mail[key] = [];
   return db.mail[key];
 }
 
@@ -199,6 +194,53 @@ function currentUser(ns) {
   return name ? findUser(ns, name) : null;
 }
 
+function userFromKey(header) {
+  const match = /^Bearer\s+(.+)$/i.exec(header || '');
+  if (!match) return null;
+  const record = db.keys && db.keys.ai ? db.keys.ai[match[1].trim()] : null;
+  if (!record) return null;
+  record.last_used = Date.now();
+  save();
+  return findUser('ai', record.username);
+}
+
+function createKey(user, label) {
+  if (!db.keys) db.keys = { ai: {} };
+  if (!db.keys.ai) db.keys.ai = {};
+  const key = `inf-sk-${hash(String(Date.now()) + Math.random())}${hash(Math.random().toString(36)).slice(0, 8)}`;
+  db.keys.ai[key] = { username: user.username, label: String(label || '默认密钥').slice(0, 32), created_at: Date.now(), last_used: 0 };
+  save();
+  return key;
+}
+
+async function secondFactor(user, code) {
+  if (!user || !user.totp || !user.totp.enabled) return null;
+  const input = String(code || '').trim();
+  if (!input) return json(428, { ok: false, error_code: 'TOTP_REQUIRED', message: '需要两步验证码' });
+  if (await verifyTotp(user.totp.secret, input)) return null;
+  const recovery = (user.totp.recovery || []).find((item) => !item.used && normalizeRecovery(item.code) === normalizeRecovery(input));
+  if (recovery) {
+    recovery.used = true;
+    save();
+    return null;
+  }
+  return json(428, { ok: false, error_code: 'TOTP_REQUIRED', message: '验证码或恢复码不正确' });
+}
+
+function listKeys(user) {
+  if (!db.keys || !db.keys.ai) return [];
+  return Object.entries(db.keys.ai)
+    .filter(([, record]) => record.username === user.username)
+    .map(([key, record]) => ({
+      key,
+      masked: `${key.slice(0, 10)}…${key.slice(-4)}`,
+      label: record.label,
+      created_at: record.created_at,
+      last_used: record.last_used,
+    }))
+    .sort((a, b) => b.created_at - a.created_at);
+}
+
 function publicUser(user) {
   if (!user) return null;
   return {
@@ -208,6 +250,8 @@ function publicUser(user) {
     bio: user.bio,
     role: user.role,
     unlimited: Boolean(user.unlimited),
+    provider: user.provider || null,
+    two_factor: Boolean(user.totp && user.totp.enabled),
     namespace: user.namespace,
     created_at: user.created_at,
     plans: { ...user.plans },
@@ -294,7 +338,8 @@ async function streamChat(user, body) {
   const allowed = models.find((model) => model.id === requested);
   const fallback = models.find((model) => model.id === 'Think-1') || models[0];
   const model = modelById(allowed ? allowed.id : fallback.id);
-  const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user });
+  const developer = user && user.role === 'developer';
+  const reply = buildReply({ model, thinking: developer ? 'max' : (body.thinking || 'high'), messages, user });
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -339,10 +384,11 @@ function translateMail(item) {
   return text;
 }
 
-async function handle(method, pathname, search, body) {
+async function handle(method, pathname, search, body, headers = {}) {
   const queryProduct = search.get('product') || body.product || 'infinity';
   const ns = namespaceOf(queryProduct);
   const user = currentUser(ns);
+  const keyUser = userFromKey(headers.authorization || headers.Authorization || '');
   const route = pathname;
 
   if (route === '/api/health') return ok({ uptime: 0 });
@@ -360,13 +406,99 @@ async function handle(method, pathname, search, body) {
   if (route === '/api/auth/login' && method === 'POST') {
     if (!verify(body.token, 'login').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
     const target = findUser(ns, body.username);
-    const passwordOk = target && (target.role === 'developer'
+    if (!target) return bad(513, 'account_data_wrong', '用户名或密码不正确');
+    if (!target.password && target.provider) {
+      return json(409, { ok: false, error_code: 'PROVIDER_REQUIRED', provider: target.provider, message: `该账号使用 ${target.provider} 登录` });
+    }
+    const passwordOk = target.role === 'developer'
       ? DEV_PASSWORDS[ns] === body.password
-      : target.password && hash(`${target.password.salt}:${body.password}`) === target.password.hash);
+      : Boolean(target.password) && hash(`${target.password.salt}:${body.password}`) === target.password.hash;
     if (!passwordOk) return bad(513, 'account_data_wrong', '用户名或密码不正确');
+    const gate = await secondFactor(target, body.code);
+    if (gate) return gate;
     db.sessions[ns] = target.username;
     save();
     return ok(sessionPayload(target));
+  }
+
+  if (route === '/api/auth/github/verify' && method === 'POST') {
+    const mode = body.mode === 'signup' ? 'signup' : 'login';
+    if (!verify(body.gate, mode).valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
+    const identity = await githubIdentity(body.gh_token);
+    if (!identity.ok) return bad(401, 'GITHUB_TOKEN_INVALID', 'GitHub 身份校验失败');
+    const username = String(identity.login || '').toLowerCase().replace(/[^a-z0-9_.-]/g, '') || 'github-user';
+    let target = findUser(ns, username);
+    if (!target) {
+      target = makeUserRecord(ns, {
+        username,
+        displayName: identity.name || identity.login,
+        email: identity.email,
+        password: null,
+        provider: 'github',
+      });
+      db.users[ns][username] = target;
+      save();
+    } else if (target.provider !== 'github' && target.role !== 'developer') {
+      return bad(409, 'USERNAME_TAKEN', '该用户名已被占用');
+    }
+    const gate = await secondFactor(target, body.code);
+    if (gate) return gate;
+    db.sessions[ns] = target.username;
+    save();
+    return ok({ ...sessionPayload(target), github: { login: identity.login, avatar: identity.avatar } });
+  }
+
+  if (route === '/api/auth/totp' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ enabled: Boolean(user.totp && user.totp.enabled) });
+  }
+
+  if (route === '/api/auth/totp/setup' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const secret = randomBase32(32);
+    const recovery = makeRecoveryCodes(12);
+    user.pendingTotp = { secret, recovery };
+    save();
+    return ok({ secret, otpauth: otpauthUri(user.username, secret), recovery });
+  }
+
+  if (route === '/api/auth/totp/enable' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!user.pendingTotp) return bad(400, 'NO_SETUP', '请先生成密钥');
+    if (!(await verifyTotp(user.pendingTotp.secret, body.code))) return bad(400, 'CODE_INVALID', '验证码不正确');
+    user.totp = {
+      enabled: true,
+      secret: user.pendingTotp.secret,
+      recovery: user.pendingTotp.recovery.map((code) => ({ code, used: false })),
+      created_at: Date.now(),
+    };
+    delete user.pendingTotp;
+    user.settings.two_factor = true;
+    save();
+    return ok({ enabled: true, recovery: user.totp.recovery.map((item) => item.code) });
+  }
+
+  if (route === '/api/auth/totp/disable' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!user.totp || !user.totp.enabled) return ok({ enabled: false });
+    const code = String(body.code || '').trim();
+    const codeOk = await verifyTotp(user.totp.secret, code);
+    const recovery = (user.totp.recovery || []).find((item) => !item.used && normalizeRecovery(item.code) === normalizeRecovery(code));
+    if (!codeOk && !recovery) return bad(400, 'CODE_INVALID', '验证码不正确');
+    user.totp = null;
+    user.settings.two_factor = false;
+    save();
+    return ok({ enabled: false });
+  }
+
+  if (route === '/api/auth/recovery/regenerate' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!user.totp || !user.totp.enabled) return bad(400, 'TOTP_DISABLED', '未开启两步验证');
+    if (!(await verifyTotp(user.totp.secret, body.code))) return bad(400, 'CODE_INVALID', '验证码不正确');
+    const codes = makeRecoveryCodes(12);
+    user.totp.recovery = codes.map((code) => ({ code, used: false }));
+    save();
+    return ok({ recovery: codes });
   }
   if (route === '/api/auth/signup' && method === 'POST') {
     if (!verify(body.token, 'signup').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
@@ -428,6 +560,18 @@ async function handle(method, pathname, search, body) {
     save();
     return ok({ subscription: { product: body.product, plan: body.plan }, user: publicUser(user) });
   }
+  if (route === '/api/dev/account' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
+    if (body.plans && typeof body.plans === 'object') {
+      for (const product of ['infinity', 'mail', 'studio', 'server', 'infinityos', 'ai']) {
+        if (PLAN_IDS.includes(body.plans[product])) user.plans[product] = body.plans[product];
+      }
+    }
+    if (typeof body.unlimited === 'boolean') user.unlimited = body.unlimited;
+    save();
+    return ok({ user: publicUser(user) });
+  }
 
   if (route === '/api/mail' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -451,6 +595,7 @@ async function handle(method, pathname, search, body) {
       if (body.action === 'archive') item.folder = 'archive';
       if (body.action === 'trash') item.folder = 'trash';
       if (body.action === 'restore') item.folder = 'inbox';
+      if (body.action === 'unread') item.unread = true;
       save();
       return ok({ item });
     }
@@ -469,6 +614,25 @@ async function handle(method, pathname, search, body) {
         `这部分我来处理，已经记进待办。`,
       ],
     });
+  }
+  if (route === '/api/mail/draft' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const item = {
+      id: `msg_${hash(String(Date.now()) + Math.random())}`,
+      folder: 'drafts',
+      from: { name: user.display_name || user.username, email: user.email },
+      to: String(body.to || '').trim() ? [{ name: String(body.to).split('@')[0], email: String(body.to) }] : [],
+      subject: String(body.subject || '(无主题)').slice(0, 160),
+      body: String(body.body || ''),
+      preview: String(body.body || '').replace(/\s+/g, ' ').slice(0, 96),
+      date: Date.now(),
+      unread: false,
+      labels: ['草稿'],
+      attachments: [],
+    };
+    boxOf(user).unshift(item);
+    save();
+    return ok({ item });
   }
   if (route === '/api/mail/send' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -574,21 +738,40 @@ async function handle(method, pathname, search, body) {
     const plan = user ? (user.plans.ai || 'free') : 'free';
     return ok({ plan, models: modelsForPlan(plan), all: MODEL_CATALOG.map(publicModel) });
   }
-  if (route === '/api/ai/chat' && method === 'POST') return streamChat(user, body);
+  if (route === '/api/ai/keys' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ keys: listKeys(user) });
+  }
+  if (route === '/api/ai/keys' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ key: createKey(user, body.label) });
+  }
+  const keyRoute = /^\/api\/ai\/keys\/([A-Za-z0-9_-]+)$/.exec(route);
+  if (keyRoute && method === 'DELETE') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const record = db.keys && db.keys.ai ? db.keys.ai[keyRoute[1]] : null;
+    if (!record || record.username !== user.username) return bad(404, 'KEY_NOT_FOUND', '密钥不存在');
+    delete db.keys.ai[keyRoute[1]];
+    save();
+    return ok({ revoked: true });
+  }
+  if (route === '/api/ai/chat' && method === 'POST') return streamChat(keyUser || user, body);
 
   if (route === '/v1/models') {
-    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const apiUser = keyUser || user;
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     return json(200, { object: 'list', data: modelsForPlan(plan).map((model) => ({ id: model.id, object: 'model', owned_by: 'infinity' })) });
   }
   if (route === '/v1/chat/completions' && method === 'POST') {
+    const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
-    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user });
+    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
     return json(200, {
       id: `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`,
       object: 'chat.completion',
@@ -600,14 +783,15 @@ async function handle(method, pathname, search, body) {
     });
   }
   if (route === '/anthropic/v1/messages' && method === 'POST') {
+    const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
-    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user });
+    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
     return json(200, {
       id: `msg_${hash(String(Date.now())).slice(0, 10)}`,
       type: 'message',
@@ -645,8 +829,10 @@ export function installStaticBackend() {
       try { body = JSON.parse(init.body); } catch { body = {}; }
     }
     const method = (init.method || 'GET').toUpperCase();
+    const headerBag = {};
+    new Headers(init.headers || {}).forEach((value, key) => { headerBag[key] = value; });
     try {
-      return await handle(method, url.pathname, url.searchParams, body);
+      return await handle(method, url.pathname, url.searchParams, body, headerBag);
     } catch (error) {
       return json(500, { ok: false, error_code: 'INTERNAL_ERROR', message: String(error && error.message ? error.message : error) });
     }

@@ -73,7 +73,7 @@ export function accountHome(root, context) {
 
     <div class="grid cols-2">
       <div class="card">
-        <h3>最近活动</h3>
+        <h3>账号状态</h3>
         <div class="stack" style="gap:8px;margin-top:8px">
           <div class="row small"><span class="badge">会话</span><span class="muted">当前浏览器已登录</span><span class="spacer"></span><a class="faint" href="/signout">退出</a></div>
           <div class="row small"><span class="badge">项目</span><span class="muted">${user.project_count} 个个人项目</span><span class="spacer"></span><a class="faint" href="/account/myspace">查看</a></div>
@@ -163,6 +163,21 @@ export function settings(root, context) {
       </label>
       <div class="row"><button class="btn primary" type="submit">保存设置</button></div>
     </form>
+    <div class="card stack" id="security-card">
+      <h3>两步验证</h3>
+      <div id="totp-state"></div>
+    </div>
+    ${user.role === 'developer' ? `<form class="card stack" id="dev-form">
+      <h3>开发者</h3>
+      <div class="grid cols-3">
+        ${[['mail', 'Infinity Mail'], ['studio', 'Infinity Studio'], ['ai', 'InfinityAI']].map(([key, label]) => `<label class="field"><span>${esc(label)}</span>
+          <select data-plan="${key}">
+            ${['free', 'go', 'pro', 'proplus', 'ultra', 'max'].map((plan) => `<option value="${plan}" ${user.plans[key] === plan ? 'selected' : ''}>${esc(PLAN_LABEL[plan])}</option>`).join('')}
+          </select></label>`).join('')}
+      </div>
+      <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量使用全部模型</span></label>
+      <div class="row"><button class="btn primary" type="submit">应用</button></div>
+    </form>` : ''}
     <div class="card">
       <h3>会话</h3>
       <p class="muted small">当前浏览器的会话有效期七天；退出登录会立即让它失效。</p>
@@ -191,6 +206,27 @@ export function settings(root, context) {
       toast('设置已保存', 'ok');
     });
   });
+
+  const devForm = root.querySelector('#dev-form');
+  if (devForm) {
+    devForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const plans = {};
+      devForm.querySelectorAll('[data-plan]').forEach((select) => { plans[select.dataset.plan] = select.value; });
+      await busy(devForm.querySelector('button[type=submit]'), async () => {
+        const response = await api('/api/dev/account', {
+          method: 'POST',
+          body: { plans, unlimited: devForm.querySelector('input[name=unlimited]').checked },
+        });
+        if (!response.ok) { toast('保存失败', 'bad'); return; }
+        const { refreshSession } = await import('../core.js');
+        await refreshSession();
+        toast('开发者设置已应用', 'ok');
+      });
+    });
+  }
+
+  paintTotp(root);
 }
 
 /* -------------------------------------------------------------- 关闭账户 */
@@ -452,4 +488,69 @@ export function mySpaceSettings(root, context) {
       <div class="row"><a class="btn" href="/account/myspace">打开个人空间</a><a class="btn ghost" href="/account/settings">网站设置</a></div>
     </div>`);
   document.title = '空间设置 · Infinity.Inc';
+}
+
+/* -------------------------------------------------------------- 两步验证 */
+
+async function paintTotp(root) {
+  const host = root.querySelector('#totp-state');
+  if (!host) return;
+  const state = await api('/api/auth/totp').catch(() => null);
+  const enabled = Boolean(state && state.ok && state.data.enabled);
+
+  if (!enabled) {
+    host.innerHTML = `<div class="stack" style="gap:10px">
+      <div class="small muted">开启后每次登录都需要验证码或恢复码。</div>
+      <div><button class="btn primary" id="totp-start">开启</button></div>
+      <div id="totp-setup"></div>
+    </div>`;
+    host.querySelector('#totp-start').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/auth/totp/setup', { method: 'POST' });
+        if (!response.ok) { toast('生成失败', 'bad'); return; }
+        const { secret, otpauth, recovery } = response.data;
+        const box = host.querySelector('#totp-setup');
+        box.innerHTML = `<div class="stack" style="gap:10px">
+          <div class="small">密钥 <span class="mono">${esc(secret)}</span></div>
+          <div class="small faint mono" style="word-break:break-all">${esc(otpauth)}</div>
+          <div><div class="small">恢复码（只显示一次）</div><div class="code" style="white-space:pre-wrap">${recovery.map((code) => esc(code)).join('\n')}</div></div>
+          <label class="field"><span>验证码</span><input id="totp-code" inputmode="numeric" maxlength="6"></label>
+          <div class="row"><button class="btn primary" id="totp-enable">确认开启</button></div>
+        </div>`;
+        box.querySelector('#totp-enable').addEventListener('click', async (event2) => {
+          await busy(event2.currentTarget, async () => {
+            const result = await api('/api/auth/totp/enable', { method: 'POST', body: { code: box.querySelector('#totp-code').value } });
+            if (!result.ok) { toast('验证码不正确', 'bad'); return; }
+            toast('已开启两步验证', 'ok');
+            paintTotp(root);
+          });
+        });
+      });
+    });
+    return;
+  }
+
+  host.innerHTML = `<div class="stack" style="gap:10px">
+    <div class="row"><span class="badge ok">已开启</span><span class="small muted">登录需要验证码或恢复码</span></div>
+    <label class="field"><span>验证码</span><input id="totp-code" inputmode="numeric" maxlength="6" placeholder="关闭或重新生成时需要"></label>
+    <div class="row"><button class="btn" id="totp-regen">重新生成恢复码</button><button class="btn danger" id="totp-disable">关闭两步验证</button></div>
+    <div id="totp-out"></div>
+  </div>`;
+
+  host.querySelector('#totp-disable').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const result = await api('/api/auth/totp/disable', { method: 'POST', body: { code: host.querySelector('#totp-code').value } });
+      if (!result.ok) { toast('验证码不正确', 'bad'); return; }
+      toast('已关闭两步验证', 'ok');
+      paintTotp(root);
+    });
+  });
+
+  host.querySelector('#totp-regen').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const result = await api('/api/auth/recovery/regenerate', { method: 'POST', body: { code: host.querySelector('#totp-code').value } });
+      if (!result.ok) { toast('验证码不正确', 'bad'); return; }
+      host.querySelector('#totp-out').innerHTML = `<div class="code" style="white-space:pre-wrap">${result.data.recovery.map((code) => esc(code)).join('\n')}</div>`;
+    });
+  });
 }

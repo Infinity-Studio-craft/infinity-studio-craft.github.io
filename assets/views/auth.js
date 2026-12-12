@@ -71,6 +71,11 @@ export async function authEntry(root, context) {
     step = Number.isFinite(parsed) && parsed >= 1 && parsed <= 4 ? parsed : 1;
   }
 
+  if (kind === 'login' && step === 1 && context.user && context.query.get('reauth') !== '1') {
+    navigate(`${base}/finish?redirect=${encodeURIComponent(flow.config.entry)}`, { replace: true });
+    return;
+  }
+
   const token = context.query.get('token') || '';
   const timeoutParam = Number(context.query.get('timeout') || 0);
   const timeout = timeoutParam > 0 ? timeoutParam : kind === 'login' ? 600 : 900;
@@ -165,6 +170,58 @@ function renderGithubGate(root, context, flow, base) {
   });
 }
 
+function githubBlock(mode) {
+  return `<div class="stack" id="gh-panel" style="gap:8px">
+    <label class="field"><span class="required">GitHub 访问令牌</span><input name="gh_token" placeholder="ghp_… 或 github_pat_…" autocomplete="off"></label>
+    <div class="row"><button class="btn primary" type="button" id="gh-verify">使用 GitHub ${mode === 'signup' ? '创建' : '登录'}</button>
+      <span class="small faint">在 GitHub 设置里创建只读令牌即可</span></div>
+    <div id="gh-result"></div>
+  </div>`;
+}
+
+function bindGithub(root, context, flow, { gate, mode }) {
+  const button = root.querySelector('#gh-verify');
+  if (!button) return;
+  const result = root.querySelector('#gh-result');
+  button.addEventListener('click', async () => {
+    const token = root.querySelector('input[name=gh_token]').value.trim();
+    const code = (root.querySelector('input[name=code]') || {}).value || '';
+    if (!token) { result.innerHTML = '<div class="notice warn">请先填入令牌。</div>'; return; }
+    await busy(button, async () => {
+      const response = await api('/api/auth/github/verify', {
+        method: 'POST',
+        body: { gate, gh_token: token, mode, code, product: flow.key },
+      }).catch((error) => ({ status: error.status || 0, data: error.data }));
+      if (response.status === 401) {
+        result.innerHTML = '<div class="notice bad">令牌无效或已过期。</div>';
+        return;
+      }
+      if (response.status === 409) {
+        result.innerHTML = '<div class="notice warn">该 GitHub 账号对应的用户名已被占用。</div>';
+        return;
+      }
+      if (response.status === 428) {
+        const field = root.querySelector('#code-field');
+        if (field) { field.hidden = false; field.querySelector('input').focus(); }
+        result.innerHTML = '<div class="notice warn">该账号开启了两步验证，请填入验证码后再试。</div>';
+        return;
+      }
+      if (response.status === 404) {
+        const { notFoundView } = await import('../core.js');
+        root.innerHTML = notFoundView(context.path);
+        return;
+      }
+      if (!response.ok) {
+        result.innerHTML = `<div class="notice warn">${esc((response.data && response.data.message) || '验证失败')}</div>`;
+        return;
+      }
+      await refreshSession();
+      clearTimer(flow.config[flow.mode]);
+      navigate(`${flow.config[flow.mode]}/finish?redirect=${encodeURIComponent(flow.config.entry)}`);
+    });
+  });
+}
+
 function renderLoginForm(root, context, flow, { token, base }) {
   root.innerHTML = shell({
     flow,
@@ -173,13 +230,18 @@ function renderLoginForm(root, context, flow, { token, base }) {
     body: `<form class="stack" id="cred-form">
       <label class="field"><span class="required">用户名</span><input name="username" autocomplete="username" required></label>
       <label class="field"><span class="required">密码</span><input name="password" type="password" autocomplete="current-password" required></label>
+      <label class="field" id="code-field" hidden><span>两步验证码或恢复码</span><input name="code" autocomplete="one-time-code" placeholder="6 位数字，或恢复码"></label>
       <button class="btn primary" type="submit">登录</button>
+      <div class="row"><span class="small faint">或</span></div>
+      ${githubBlock('login')}
       <div id="cred-result"></div>
     </form>`,
   });
 
   const form = root.querySelector('#cred-form');
   const result = root.querySelector('#cred-result');
+  const codeField = root.querySelector('#code-field');
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -190,10 +252,21 @@ function renderLoginForm(root, context, flow, { token, base }) {
           token,
           username: data.get('username'),
           password: data.get('password'),
+          code: data.get('code'),
           product: flow.key === 'infinity' ? 'infinity' : flow.key,
         },
       }).catch((error) => ({ status: error.status || 0, data: error.data }));
 
+      if (response.status === 409 && response.data && response.data.error_code === 'PROVIDER_REQUIRED') {
+        result.innerHTML = `<div class="notice">该账号使用 ${esc(response.data.provider || '第三方')} 登录，请在上方用 GitHub 继续。</div>`;
+        return;
+      }
+      if (response.status === 428) {
+        codeField.hidden = false;
+        codeField.querySelector('input').focus();
+        result.innerHTML = `<div class="notice warn">${esc((response.data && response.data.message) || '需要两步验证码')}</div>`;
+        return;
+      }
       if (response.status === 513) {
         result.innerHTML = '<div class="notice bad">用户名或密码不正确。</div>';
         return;
@@ -213,6 +286,8 @@ function renderLoginForm(root, context, flow, { token, base }) {
       navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
     });
   });
+
+  bindGithub(root, context, flow, { gate: token, mode: 'login' });
 }
 
 function renderStepDone(root, flow, base) {
@@ -256,14 +331,16 @@ function renderSignupForm(root, context, flow, { token, base }) {
     flow,
     step: 3,
     title: '创建账号',
-    body: `<form class="stack" id="signup-form">
-      <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位"></label>
-      <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com"></label>
-      <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" placeholder="至少 8 位"></label>
-      <label class="field"><span>显示名称</span><input name="display_name" placeholder="可选"></label>
-      <button class="btn primary" type="submit">创建账号</button>
-      <div id="signup-result"></div>
-    </form>`,
+    body: `${githubBlock('signup')}
+      <hr>
+      <form class="stack" id="signup-form">
+        <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位"></label>
+        <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com"></label>
+        <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" placeholder="至少 8 位"></label>
+        <label class="field"><span>显示名称</span><input name="display_name" placeholder="可选"></label>
+        <button class="btn" type="submit">用用户名创建</button>
+        <div id="signup-result"></div>
+      </form>`,
   });
 
   const form = root.querySelector('#signup-form');
@@ -300,6 +377,8 @@ function renderSignupForm(root, context, flow, { token, base }) {
       navigate(`${base}/finish?redirect=${encodeURIComponent(flow.config.entry)}`);
     });
   });
+
+  bindGithub(root, context, flow, { gate: token, mode: 'signup' });
 }
 
 /* --------------------------------------------------------------- 子流程 */
@@ -355,6 +434,7 @@ async function renderDelegate(root, context, flow, kind, leaf) {
       <form id="ologin" class="stack">
         <label class="field"><span class="required">用户名</span><input name="username" required autocomplete="username"></label>
         <label class="field"><span class="required">密码</span><input name="password" type="password" required autocomplete="current-password"></label>
+        <label class="field"><span>两步验证码或恢复码</span><input name="code" autocomplete="one-time-code" placeholder="6 位数字，或恢复码"></label>
         <button class="btn primary" type="submit">登录</button>
         <div id="ologin-result"></div>
       </form>

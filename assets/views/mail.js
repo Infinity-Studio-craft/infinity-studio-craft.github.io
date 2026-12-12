@@ -5,6 +5,7 @@ import { api, esc, fmtDate, toast, busy, modal, requireUser } from '../core.js';
 const FOLDERS = [
   ['inbox', '收件箱'],
   ['sent', '已发送'],
+  ['drafts', '草稿'],
   ['archive', '归档'],
   ['trash', '垃圾箱'],
 ];
@@ -106,8 +107,12 @@ export async function mailApp(root, context) {
         <div class="body">${esc(item.body)}</div>
         <hr>
         <div class="row wrap">
+          <button class="btn sm" id="reply">回复</button>
+          <button class="btn sm" id="forward">转发</button>
+          <button class="btn sm" id="draft">存草稿</button>
           <button class="btn sm" id="translate">翻译</button>
           <button class="btn sm" id="suggest">建议回复</button>
+          <button class="btn sm" id="unread">标为未读</button>
           <button class="btn sm" id="archive">归档</button>
           <button class="btn sm danger" id="trash">删除</button>
           <span class="spacer"></span>
@@ -117,6 +122,36 @@ export async function mailApp(root, context) {
       </div>`;
 
     const extra = readHost.querySelector('#thread-extra');
+    const quote = `\n\n---\n${item.from.name} 写道：\n${item.body}`;
+
+    readHost.querySelector('#reply').addEventListener('click', () => {
+      composeDialog(quote, { to: item.from.email, subject: item.subject.startsWith('Re:') ? item.subject : `Re: ${item.subject}` });
+    });
+
+    readHost.querySelector('#forward').addEventListener('click', () => {
+      composeDialog(quote, { subject: item.subject.startsWith('Fwd:') ? item.subject : `Fwd: ${item.subject}` });
+    });
+
+    readHost.querySelector('#draft').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/mail/draft', {
+          method: 'POST',
+          body: { to: item.from.email, subject: item.subject.startsWith('Re:') ? item.subject : `Re: ${item.subject}`, body: quote },
+        });
+        if (!response.ok) { toast('保存失败', 'bad'); return; }
+        toast('已保存到草稿', 'ok');
+        state.folder = 'drafts';
+        await reload();
+      });
+    });
+
+    readHost.querySelector('#unread').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        await api(`/api/mail/${id}/action`, { method: 'POST', body: { action: 'unread' } });
+        await reload();
+        toast('已标为未读', 'ok');
+      });
+    });
 
     readHost.querySelector('#translate').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
@@ -188,11 +223,25 @@ export async function mailApp(root, context) {
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
         <label class="field"><span>正文</span><textarea name="body" required>${esc(presetBody)}</textarea></label>
         <label class="field"><span>附件</span><input name="attachment" placeholder="附件文件名（可选）"></label>
-        <div class="row"><button class="btn primary" type="submit">发送</button></div>
+        <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button></div>
       </form>`,
       actions: [],
     });
     const form = box.mask.querySelector('#compose-form');
+    form.querySelector('#save-draft').addEventListener('click', async (event) => {
+      const data = new FormData(form);
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/mail/draft', {
+          method: 'POST',
+          body: { to: data.get('to'), subject: data.get('subject'), body: data.get('body') },
+        });
+        if (!response.ok) { toast('保存失败', 'bad'); return; }
+        box.close();
+        toast('已保存到草稿', 'ok');
+        state.folder = 'drafts';
+        await reload();
+      });
+    });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const data = new FormData(form);

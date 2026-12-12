@@ -62,6 +62,8 @@ export function registerRoutes() {
   route('/ai/platform/docs', aiDocs);
   route('/v1', v1Docs);
   route('/anthropic', anthropicDocs);
+  route('/ai/v1', v1Docs);
+  route('/ai/anthropic', anthropicDocs);
 
   route('/account', accountHome);
   route('/account/mydata', myData);

@@ -1,6 +1,6 @@
 // InfinityAI：产品主页、平台、控制台与接口文档。
 
-import { api, esc, fmtDate, navigate, toast, busy, state, sectionHead, requireUser } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, state, sectionHead, requireUser } from '../core.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -55,7 +55,7 @@ export function aiHome(root, context) {
         <div class="code">curl http://${esc(location.host)}/v1/chat/completions \\
   -H 'Content-Type: application/json' \\
   -d '{"model":"Genius1.2","messages":[{"role":"user","content":"你好"}]}'</div>
-        <a class="btn sm" style="margin-top:12px" href="/v1">接口说明</a>
+        <a class="btn sm" style="margin-top:12px" href="/ai/v1">接口说明</a>
       </div>
       <div class="card">
         <h3>Anthropic 格式</h3>
@@ -63,7 +63,7 @@ export function aiHome(root, context) {
         <div class="code">curl http://${esc(location.host)}/anthropic/v1/messages \\
   -H 'Content-Type: application/json' \\
   -d '{"model":"Arc-1.5","max_tokens":1024,"messages":[{"role":"user","content":"你好"}]}'</div>
-        <a class="btn sm" style="margin-top:12px" href="/anthropic">接口说明</a>
+        <a class="btn sm" style="margin-top:12px" href="/ai/anthropic">接口说明</a>
       </div>
     </div>
   </section>`;
@@ -122,6 +122,25 @@ export async function aiConsole(root, context) {
       </div>
 
       <div class="card stack">
+        <div class="row"><h3 style="margin:0">API 密钥</h3><span class="spacer"></span><button class="btn sm" id="new-key">创建密钥</button></div>
+        <div id="key-list"><div class="small faint">读取中…</div></div>
+        <div class="tiny faint">密钥可以放在 Authorization: Bearer 里直接调用 /v1 与 /anthropic。</div>
+      </div>
+
+      <div class="card">
+        <h3>用量</h3>
+        <table>
+          <thead><tr><th>指标</th><th class="num">数值</th></tr></thead>
+          <tbody>
+            <tr><td>今日对话</td><td class="num">${usage.day || 0}</td></tr>
+            <tr><td>累计 credits</td><td class="num">${Number(usage.coins || 0).toFixed(2)}</td></tr>
+            <tr><td>可用模型</td><td class="num">${list.length}</td></tr>
+            <tr><td>当前规格</td><td class="num">${esc(plan.toUpperCase())}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card stack">
         <h3>试运行</h3>
         <label class="field"><span>模型</span><select id="try-model">${list.map((model) => `<option value="${esc(model.id)}">${esc(model.id)}</option>`).join('')}</select></label>
         <label class="field"><span>提示</span><input id="try-prompt" value="用三句话说明缓存为什么能省钱"></label>
@@ -145,6 +164,60 @@ export async function aiConsole(root, context) {
       root.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, usage: data.usage, infinity: data.infinity }, null, 2)}\n\n${message}`;
     });
   });
+
+  const keyHost = root.querySelector('#key-list');
+  const paintKeys = async () => {
+    const response = await api('/api/ai/keys').catch(() => null);
+    const keys = response && response.ok ? response.data.keys : [];
+    if (!keys.length) {
+      keyHost.innerHTML = '<div class="small faint">还没有密钥</div>';
+      return;
+    }
+    keyHost.innerHTML = `<div class="stack" style="gap:8px">${keys.map((item) => `<div class="row small wrap">
+      <span class="mono">${esc(item.masked)}</span>
+      <span class="muted">${esc(item.label)}</span>
+      <span class="spacer"></span>
+      <span class="faint">${esc(fmtDate(item.created_at))}</span>
+      <button class="btn sm danger" data-revoke="${esc(item.key)}">撤销</button>
+    </div>`).join('')}</div>`;
+    keyHost.querySelectorAll('[data-revoke]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const result = await api(`/api/ai/keys/${button.dataset.revoke}`, { method: 'DELETE' });
+        if (!result.ok) { toast('撤销失败', 'bad'); return; }
+        toast('已撤销', 'ok');
+        paintKeys();
+      });
+    });
+  };
+
+  root.querySelector('#new-key').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const response = await api('/api/ai/keys', { method: 'POST', body: { label: '控制台密钥' } });
+      if (!response.ok) { toast('创建失败', 'bad'); return; }
+      const key = response.data.key;
+      modal({
+        title: '新密钥',
+        body: `<div class="stack" style="gap:10px">
+          <div class="code" style="word-break:break-all;white-space:pre-wrap">${esc(key)}</div>
+          <div class="small faint">关闭后不再完整显示，请先复制。</div>
+        </div>`,
+        actions: [
+          {
+            label: '复制',
+            kind: 'primary',
+            onClick: async () => {
+              try { await navigator.clipboard.writeText(key); toast('已复制', 'ok'); } catch { toast('复制失败', 'bad'); }
+              return false;
+            },
+          },
+          { label: '关闭', kind: 'ghost' },
+        ],
+      });
+      paintKeys();
+    });
+  });
+
+  paintKeys();
 }
 
 export function aiDocs(root) {
@@ -202,7 +275,7 @@ export function aiDocs(root) {
 export function v1Docs(root) {
   root.innerHTML = `
   <div class="mid stack">
-    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a><span class="spacer"></span><a class="btn sm" href="/anthropic">Anthropic 格式</a></div>
+    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a><span class="spacer"></span><a class="btn sm" href="/ai/anthropic">Anthropic 格式</a></div>
     <div class="eyebrow">OpenAI 格式</div>
     <h1>/v1</h1>
     <p class="lede">两个端点：模型清单与对话补全。请求体与 OpenAI 一致，额外接受 thinking 字段。</p>
@@ -224,7 +297,7 @@ data: [DONE]</div>
 export function anthropicDocs(root) {
   root.innerHTML = `
   <div class="mid stack">
-    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a><span class="spacer"></span><a class="btn sm" href="/v1">OpenAI 格式</a></div>
+    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a><span class="spacer"></span><a class="btn sm" href="/ai/v1">OpenAI 格式</a></div>
     <div class="eyebrow">Anthropic 格式</div>
     <h1>/anthropic</h1>
     <p class="lede">端点 <span class="mono">POST /anthropic/v1/messages</span>，响应里 thinking 与 text 分成两个块。</p>

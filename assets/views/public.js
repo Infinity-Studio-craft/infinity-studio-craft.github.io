@@ -192,10 +192,31 @@ export function productPage(productId) {
   };
 }
 
+const RELEASE_REPO = {
+  studio: 'zssx-2026/Infinity-Studio',
+  server: 'zssx-2026/Infinity-Server',
+  infinityos: '',
+};
+
 async function loadReleases(product) {
+  const repo = RELEASE_REPO[product];
+  if (!repo) return [];
   try {
-    const result = await api(`/api/releases?product=${encodeURIComponent(product)}`);
-    return result.data.releases || [];
+    const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!response.ok) return [];
+    const list = await response.json();
+    return list.map((release) => ({
+      id: release.id,
+      version: release.tag_name,
+      channel: release.prerelease ? 'beta' : 'stable',
+      body: release.body || '',
+      author: release.author ? release.author.login : '',
+      published_at: release.published_at,
+      url: release.html_url,
+      assets: release.assets || [],
+    }));
   } catch {
     return [];
   }
@@ -277,44 +298,25 @@ export function versionsPage(productId) {
 }
 
 export function releasePage(productId) {
-  return (root, context) => {
+  return (root) => {
     const meta = PRODUCT_META[productId] || { name: productId };
-    if (!context.user) {
-      root.innerHTML = `<div class="narrow stack"><div class="empty">发布版本需要先登录。<div style="margin-top:14px"><a class="btn primary" href="/login?redirect=${encodeURIComponent(`/${productId}/versions/release`)}">去登录</a></div></div></div>`;
-      return;
-    }
+    const repo = RELEASE_REPO[productId];
     root.innerHTML = `
     <div class="narrow stack">
       <div class="row"><a class="btn sm ghost" href="/${productId}/versions">← 所有版本</a></div>
       <div class="eyebrow">发布</div>
-      <h1>发布 ${esc(meta.name)} 版本</h1>
-      <p class="lede">发布记录会写在 ${esc(meta.name)} 的版本列表第一条。</p>
-      <form class="card stack" id="release-form">
-        <label class="field"><span class="required">版本号</span><input name="version" placeholder="1.0.0-pre9" required></label>
-        <label class="field"><span>通道</span><select name="channel"><option value="stable">stable</option><option value="beta">beta</option></select></label>
-        <label class="field"><span>说明</span><textarea name="body" placeholder="这一版改了什么"></textarea></label>
-        <div class="row"><button class="btn primary" type="submit">发布</button><span class="small faint" id="release-hint"></span></div>
-      </form>
+      <h1>发布 ${esc(meta.name)}</h1>
+      <div class="card stack">
+        <p class="muted small">版本由构建脚本推送：先打包并核对字节数与 SHA-256，再在仓库的 Release 里上传安装包。</p>
+        ${repo
+          ? `<div class="row wrap">
+              <a class="btn primary" href="https://github.com/${repo}/releases/new" target="_blank" rel="noreferrer">新建发布</a>
+              <a class="btn" href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">已有发布</a>
+            </div>`
+          : '<div class="notice">该产品暂未绑定发布仓库。</div>'}
+      </div>
     </div>`;
     document.title = `发布 · ${meta.name}`;
-    const form = root.querySelector('#release-form');
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const data = new FormData(form);
-      const button = form.querySelector('button[type=submit]');
-      await busy(button, async () => {
-        const result = await api('/api/releases', {
-          method: 'POST',
-          body: { product: productId, version: data.get('version'), channel: data.get('channel'), body: data.get('body') },
-        });
-        if (result.ok) {
-          toast('已发布', 'ok');
-          navigate(`/${productId}/versions`);
-        } else {
-          toast(result.data.message || '发布失败', 'bad');
-        }
-      });
-    });
   };
 }
 
