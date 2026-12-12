@@ -1,6 +1,6 @@
 // 静态站点后端：四个产品各自独立的账号与会话。
 
-import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS } from './lib/catalog.mjs';
+import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS, QUOTAS } from './lib/catalog.mjs';
 import { buildReply, splitChunks, sseEvent } from './lib/ai.mjs';
 import { makeRecoveryCodes, normalizeRecovery, otpauthUri, randomBase32, verifyTotp, githubIdentity } from './auth-lib.js';
 
@@ -667,6 +667,13 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.to || ''))) return bad(422, 'invalid_recipient', '收件人无效');
     if (!String(body.subject || '').trim()) return bad(422, 'missing_subject', '缺少主题');
+    const quota = QUOTAS.mail[user.plans.mail || 'free'];
+    const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+    if (quota && attachments.length > quota.attachmentCount) return bad(422, 'too_many_attachments', `当前规格最多 ${quota.attachmentCount} 个附件`);
+    if (quota) {
+      const total = attachments.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+      if (total > quota.attachmentMb * 1024 * 1024) return bad(422, 'attachment_too_large', `当前规格附件总量上限 ${quota.attachmentMb} MB`);
+    }
     const item = {
       id: `msg_${hash(String(Date.now()) + Math.random())}`,
       folder: 'sent',

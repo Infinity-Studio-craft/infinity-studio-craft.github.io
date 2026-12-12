@@ -466,10 +466,14 @@ async function renderDelegate(root, context, flow, kind, leaf) {
       await busy(event.currentTarget.querySelector('button'), async () => {
         const response = await api('/api/auth/login', {
           method: 'POST',
-          body: { token, username: data.get('username'), password: data.get('password'), product: 'infinity' },
-        }).catch((error) => ({ status: error.status || 0 }));
+          body: { token, username: data.get('username'), password: data.get('password'), code: data.get('code'), product: 'infinity' },
+        }).catch((error) => ({ status: error.status || 0, data: error.data }));
         if (response.status === 513) {
           root.querySelector('#ologin-result').innerHTML = '<div class="notice bad">用户名或密码不正确。</div>';
+          return;
+        }
+        if (response.status === 428) {
+          root.querySelector('#ologin-result').innerHTML = `<div class="notice warn">${esc((response.data && response.data.message) || '需要两步验证码')}</div>`;
           return;
         }
         if (!response.ok) {

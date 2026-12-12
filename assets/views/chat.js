@@ -1,6 +1,6 @@
 // InfinityAI 对话页：/ai/chat。历史存进 GitHub 私有仓库的 Release。
 
-import { api, esc, fmtDate, toast, state as sessionState } from '../core.js';
+import { api, esc, fmtDate, toast, modal, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
 import { renderMarkdown } from '../markdown.js';
 
@@ -163,6 +163,26 @@ export function chatView(root) {
     state.repo = repo.repo;
     cloud.rememberToken(token);
     paintCloud();
+
+    const local = localStore();
+    if (local.length) {
+      let moved = 0;
+      for (const item of local) {
+        const created = await cloud.createConversation(token, state.repo, item.title || '对话').catch(() => ({ ok: false }));
+        if (!created.ok) continue;
+        const uploaded = await cloud.uploadConversation(token, state.repo, created.release.id, {
+          title: item.title || '对话',
+          updated_at: new Date(item.updated_at || Date.now()).toISOString(),
+          messages: item.messages || [],
+        }).catch(() => ({ ok: false }));
+        if (uploaded.ok) moved += 1;
+      }
+      if (moved) {
+        localSave([]);
+        toast(`已同步 ${moved} 个本地对话`, 'ok');
+      }
+    }
+
     await refreshList();
     toast(repo.created ? '已创建私有仓库并连接' : '已连接', 'ok');
   };
@@ -198,19 +218,29 @@ export function chatView(root) {
   };
 
   const removeConversation = async (id) => {
-    if (state.repo) {
-      await cloud.deleteConversation(state.token, state.repo, id).catch(() => null);
-    } else {
-      localSave(localStore().filter((item) => item.id !== id));
-    }
-    if (state.currentId === id) {
-      state.currentId = null;
-      state.currentRelease = null;
-      state.messages = [];
-      paintMessages();
-    }
-    await refreshList();
-    toast('已删除', 'ok');
+    modal({
+      title: '删除对话',
+      body: '<p class="small muted" style="margin:0">删除后无法恢复。</p>',
+      actions: [
+        { label: '取消', kind: 'ghost' },
+        {
+          label: '删除',
+          kind: 'danger',
+          onClick: async () => {
+            if (state.repo) await cloud.deleteConversation(state.token, state.repo, id).catch(() => null);
+            else localSave(localStore().filter((item) => item.id !== id));
+            if (state.currentId === id) {
+              state.currentId = null;
+              state.currentRelease = null;
+              state.messages = [];
+              paintMessages();
+            }
+            await refreshList();
+            toast('已删除', 'ok');
+          },
+        },
+      ],
+    });
   };
 
   const persist = async () => {
