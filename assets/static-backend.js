@@ -57,7 +57,20 @@ function blankPlans(value = 'free') {
 }
 
 function blankUsage() {
-  return { ai: { dayKey: '', day: 0, coins: 0 }, mail: { translate: 0, suggestion: 0, sent: 0 }, studio: { completion: 0, credits: 0 } };
+  return {
+    ai: { dayKey: '', day: 0, weekKey: '', week: 0, monthKey: '', month: 0, coins: 0 },
+    mail: { periodKey: '', translate: 0, suggestion: 0, safelink: 0, sent: 0 },
+    studio: { periodKey: '', completion: 0, suggestion: 0, video: 0, image: 0, search: 0, credits: 0 },
+  };
+}
+
+function ensureUsage(user) {
+  if (!user) return;
+  const base = blankUsage();
+  if (!user.usage || typeof user.usage !== 'object') user.usage = {};
+  for (const product of ['ai', 'mail', 'studio']) {
+    user.usage[product] = { ...base[product], ...(user.usage[product] || {}) };
+  }
 }
 
 function makeUserRecord(ns, { username, displayName, email, role, unlimited, password, provider }) {
@@ -123,6 +136,9 @@ function normalize(parsed) {
   if (!parsed.studio) parsed.studio = {};
   if (!parsed.aistore) parsed.aistore = {};
   if (!parsed.mail) parsed.mail = {};
+  for (const bucket of Object.values(parsed.users)) {
+    for (const user of Object.values(bucket)) ensureUsage(user);
+  }
   return parsed;
 }
 
@@ -259,13 +275,119 @@ function dayKeyOf(ms = Date.now()) {
   return new Date(ms + UTC8).toISOString().slice(0, 10);
 }
 
+function weekKeyOf(ms = Date.now()) {
+  const date = new Date(ms + UTC8);
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round((target - firstThursday) / (7 * 86400000));
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+function monthKeyOf(ms = Date.now()) {
+  return dayKeyOf(ms).slice(0, 7);
+}
+
+function rollAiUsage(user) {
+  ensureUsage(user);
+  const ai = user.usage.ai;
+  const day = dayKeyOf();
+  if (ai.dayKey !== day) { ai.dayKey = day; ai.day = 0; }
+  const week = weekKeyOf();
+  if (ai.weekKey !== week) { ai.weekKey = week; ai.week = 0; }
+  const month = monthKeyOf();
+  if (ai.monthKey !== month) { ai.monthKey = month; ai.month = 0; }
+}
+
+function rollPeriod(user, product) {
+  ensureUsage(user);
+  const key = monthKeyOf();
+  if (user.usage[product].periodKey === key) return;
+  const base = blankUsage()[product];
+  if (product === 'mail') base.sent = Number(user.usage.mail.sent || 0);
+  user.usage[product] = { ...base, periodKey: key };
+}
+
 function rollUsage(user) {
-  if (!user.usage.ai) user.usage.ai = { dayKey: '', day: 0, coins: 0 };
-  const key = dayKeyOf();
-  if (user.usage.ai.dayKey !== key) {
-    user.usage.ai.dayKey = key;
-    user.usage.ai.day = 0;
+  if (!user) return;
+  rollAiUsage(user);
+  rollPeriod(user, 'mail');
+  rollPeriod(user, 'studio');
+}
+
+function quotaFor(user, product) {
+  const plan = user && user.plans ? user.plans[product] || 'free' : 'free';
+  const table = QUOTAS[product] || {};
+  const base = table[plan] || table.free || {};
+  const overrides = user && user.quotaOverrides && user.quotaOverrides[product];
+  return overrides ? { ...base, ...overrides } : { ...base };
+}
+
+function usageValue(user, product, key) {
+  rollUsage(user);
+  if (product === 'ai') return Number((user.usage.ai || {})[key] || 0);
+  return Number((user.usage[product] || {})[key] || 0);
+}
+
+function addUsage(user, product, key, cost = 1) {
+  if (!user) return;
+  rollUsage(user);
+  if (product === 'ai') {
+    user.usage.ai[key] = Number(user.usage.ai[key] || 0) + cost;
+  } else {
+    user.usage[product][key] = Number(user.usage[product][key] || 0) + cost;
   }
+  save();
+}
+
+const QUOTA_LABELS = {
+  studio: { completion: '代码补全', credits: '对话 credits', suggestion: '建议', video: '视频粗剪', image: '图片粗修', search: '资料查阅' },
+  mail: { storage: '邮箱存储', translate: '邮件翻译', safelink: '安全链接', suggestion: '邮件建议', attachmentCount: '附件数量', attachmentMb: '附件总量' },
+  ai: { day: '24 小时额度', week: '7 天额度', month: '30 天额度' },
+};
+
+function quotaError(product, key, used, limit) {
+  const label = (QUOTA_LABELS[product] || {})[key] || key;
+  return json(429, {
+    ok: false,
+    error_code: 'QUOTA_EXCEEDED',
+    message: `${label}已用完（${used}/${limit}）`,
+    quota: { product, key, used, limit },
+  });
+}
+
+function ensureQuota(user, product, key, cost = 1) {
+  if (!user || user.unlimited) return null;
+  const limits = quotaFor(user, product);
+  const limit = limits[key];
+  if (limit === undefined || limit === null || limit < 0) return null;
+  const used = usageValue(user, product, key);
+  if (used + cost > limit) return quotaError(product, key, used, limit);
+  return null;
+}
+
+function ensureAiQuota(user, cost = 1) {
+  for (const key of ['day', 'week', 'month']) {
+    const gate = ensureQuota(user, 'ai', key, cost);
+    if (gate) return gate;
+  }
+  return null;
+}
+
+function quotaPayload(user) {
+  if (!user) return null;
+  rollUsage(user);
+  return {
+    ai: {
+      limits: quotaFor(user, 'ai'),
+      usage: { day: user.usage.ai.day, week: user.usage.ai.week, month: user.usage.ai.month, coins: user.usage.ai.coins },
+      reset: { day: user.usage.ai.dayKey, week: user.usage.ai.weekKey, month: user.usage.ai.monthKey },
+    },
+    studio: { limits: quotaFor(user, 'studio'), usage: { ...user.usage.studio } },
+    mail: { limits: quotaFor(user, 'mail'), usage: { ...user.usage.mail } },
+    overrides: user.quotaOverrides ? JSON.parse(JSON.stringify(user.quotaOverrides)) : null,
+  };
 }
 
 function aiStore(user) {
@@ -276,8 +398,11 @@ function aiStore(user) {
 
 function recordAi(user, entry) {
   if (!user) return;
-  rollUsage(user);
-  user.usage.ai.day = (user.usage.ai.day || 0) + 1;
+  rollAiUsage(user);
+  const cost = Math.max(1, Number(entry.count) || 1);
+  user.usage.ai.day = Number(user.usage.ai.day || 0) + cost;
+  user.usage.ai.week = Number(user.usage.ai.week || 0) + cost;
+  user.usage.ai.month = Number(user.usage.ai.month || 0) + cost;
   user.usage.ai.coins = Number(((user.usage.ai.coins || 0) + (Number(entry.credits) || 0)).toFixed(4));
   const store = aiStore(user);
   store.log.unshift({ at: Date.now(), model: entry.model, tokens: Number(entry.tokens) || 0, credits: Number(entry.credits) || 0, source: entry.source || 'chat', status: entry.status || 200 });
@@ -494,7 +619,10 @@ function publicUser(user) {
     created_at: user.created_at,
     plans: { ...user.plans },
     usage: JSON.parse(JSON.stringify(user.usage)),
+    quotas: quotaPayload(user),
+    quota_overrides: user.quotaOverrides ? JSON.parse(JSON.stringify(user.quotaOverrides)) : null,
     settings: { ...user.settings },
+
     project_count: (user.projects || []).length,
   };
 }
@@ -509,6 +637,7 @@ function sessionPayload(user) {
       studio: modelsForPlan(user.plans.studio || 'free').map((m) => m.id),
       ai: modelsForPlan(user.plans.ai || 'free').map((m) => m.id),
     },
+    quotas: quotaPayload(user),
   };
 }
 
@@ -575,20 +704,10 @@ async function streamChat(user, body, product = 'ai') {
   const startedAt = Date.now();
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-  const plan = user ? (user.plans[product] || 'free') : 'free';
-  const quota = QUOTAS[product] ? QUOTAS[product][plan] : null;
   if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-  if (!user.unlimited) {
-    if (product === 'ai') {
-      rollUsage(user);
-      const limit = (QUOTAS.ai[plan] || QUOTAS.ai.free).day;
-      if (limit > 0 && user.usage.ai.day >= limit) return bad(429, 'QUOTA_EXCEEDED', '今日对话额度已用完');
-    }
-    if (product === 'studio') {
-      const used = Number((user.usage.studio || {}).credits || 0);
-      if (quota && quota.credits > 0 && used >= quota.credits) return bad(429, 'QUOTA_EXCEEDED', 'Studio credits 已用完');
-    }
-  }
+  const plan = user.plans[product] || 'free';
+  const gate = product === 'ai' ? ensureAiQuota(user, 1) : ensureQuota(user, 'studio', 'credits', 1);
+  if (gate) return gate;
   const models = modelsForPlan(plan);
   const requested = body.model;
   const allowed = models.find((model) => model.id === requested);
@@ -611,13 +730,15 @@ async function streamChat(user, body, product = 'ai') {
       }
       for (const chunk of splitChunks(reply.answer, 18)) { send(sseEvent('delta', { delta: chunk })); await sleep(12); }
       if (product === 'studio') {
-        user.usage.studio.credits = Number(((user.usage.studio.credits || 0) + reply.usage.credits).toFixed(4));
-        save();
+        addUsage(user, 'studio', 'credits', reply.usage.credits);
       } else {
         recordAi(user, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'chat', status: 200 });
       }
       const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000);
-      send(sseEvent('done', { usage: { ...reply.usage, model: reply.model, speed: Math.round(reply.usage.completion_tokens / seconds) } }));
+      send(sseEvent('done', {
+        usage: { ...reply.usage, model: reply.model, speed: Math.round(reply.usage.completion_tokens / seconds) },
+        quota: quotaPayload(user),
+      }));
       controller.close();
     },
   });
@@ -709,13 +830,15 @@ function mailList(user) {
     drafts: items.filter((m) => m.folder === 'drafts').length,
   };
   const plan = user.plans.mail || 'free';
+  const limits = quotaFor(user, 'mail');
   const stored = items.filter((m) => m.folder !== 'trash').length;
   return {
     items: items.slice().sort((a, b) => b.date - a.date).map((item) => mailView(item, false)),
     counts,
     plan,
-    quota: QUOTAS.mail[plan] || QUOTAS.mail.free,
-    storage: { used: stored, limit: (QUOTAS.mail[plan] || QUOTAS.mail.free).storage },
+    quota: limits,
+    storage: { used: stored, limit: limits.storage },
+    quotas: quotaPayload(user),
   };
 }
 
@@ -971,11 +1094,36 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/dev/usage' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
+    if (body.product && body.key) {
+      const product = ['studio', 'mail', 'ai'].includes(body.product) ? body.product : null;
+      const key = String(body.key);
+      const value = Number(body.value);
+      if (!product || !Number.isFinite(value)) return bad(422, 'INVALID_USAGE', '用量参数无效');
+      rollUsage(user);
+      if (!(key in user.usage[product]) && key !== 'coins') return bad(422, 'INVALID_USAGE', '未知用量项');
+      user.usage[product][key] = Math.max(0, value);
+      save();
+      return ok({ usage: JSON.parse(JSON.stringify(user.usage)), quotas: quotaPayload(user) });
+    }
     user.usage = blankUsage();
     const store = aiStore(user);
     store.log = [];
     save();
-    return ok({ usage: JSON.parse(JSON.stringify(user.usage)) });
+    return ok({ usage: JSON.parse(JSON.stringify(user.usage)), quotas: quotaPayload(user) });
+  }
+  if (route === '/api/dev/quota' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
+    const product = ['studio', 'mail', 'ai'].includes(body.product) ? body.product : null;
+    const key = String(body.key || '');
+    const value = Number(body.value);
+    if (!product || !key || !Number.isFinite(value) || value < -1) return bad(422, 'INVALID_QUOTA', '额度参数无效');
+    const allowed = Object.keys(QUOTAS[product].free);
+    if (!allowed.includes(key)) return bad(422, 'INVALID_QUOTA', '未知额度项');
+    user.quotaOverrides = user.quotaOverrides || {};
+    user.quotaOverrides[product] = { ...(user.quotaOverrides[product] || {}), [key]: value };
+    save();
+    return ok({ quotas: quotaPayload(user), user: publicUser(user) });
   }
   if (route === '/api/dev/account' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -1045,28 +1193,33 @@ async function handle(method, pathname, search, body, headers = {}) {
       return ok({ item: mailView(item, false) });
     }
     if (mailAct[2] === 'safelink') {
-      const plan = user.plans.mail || 'free';
-      const quota = QUOTAS.mail[plan] || QUOTAS.mail.free;
-      if (!user.unlimited && quota.safelink > 0 && Number(user.usage.mail.safelink || 0) >= quota.safelink) {
-        return bad(429, 'QUOTA_EXCEEDED', '安全链接额度已用完');
-      }
-      user.usage.mail.safelink = Number(user.usage.mail.safelink || 0) + 1;
-      save();
+      const gate = ensureQuota(user, 'mail', 'safelink');
+      if (gate) return gate;
+      addUsage(user, 'mail', 'safelink');
       const links = inspectLinks(item.body);
       return ok({
         links,
         scanned: links.length,
         dangerous: links.filter((link) => link.risk !== 'ok').length,
         usage: JSON.parse(JSON.stringify(user.usage.mail)),
+        quota: quotaPayload(user),
       });
     }
     if (mailAct[2] === 'translate') {
-      user.usage.mail.translate = (user.usage.mail.translate || 0) + 1;
-      save();
-      return ok({ source_language: /[\u4e00-\u9fa5]/.test(item.body) ? 'zh' : 'en', target_language: /[\u4e00-\u9fa5]/.test(item.body) ? 'en' : 'zh', text: translateMail(item), model: 'Genius1-Flash' });
+      const gate = ensureQuota(user, 'mail', 'translate');
+      if (gate) return gate;
+      addUsage(user, 'mail', 'translate');
+      return ok({
+        source_language: /[\u4e00-\u9fa5]/.test(item.body) ? 'zh' : 'en',
+        target_language: /[\u4e00-\u9fa5]/.test(item.body) ? 'en' : 'zh',
+        text: translateMail(item),
+        model: 'Genius1-Flash',
+        quota: quotaPayload(user),
+      });
     }
-    user.usage.mail.suggestion = (user.usage.mail.suggestion || 0) + 1;
-    save();
+    const gate = ensureQuota(user, 'mail', 'suggestion');
+    if (gate) return gate;
+    addUsage(user, 'mail', 'suggestion');
     return ok({
       model: 'Genius1-Flash',
       options: [
@@ -1074,11 +1227,12 @@ async function handle(method, pathname, search, body, headers = {}) {
         `谢谢同步，我确认细节后回复「${item.subject}」。`,
         `这部分我来处理，已经记进待办。`,
       ],
+      quota: quotaPayload(user),
     });
   }
   if (route === '/api/mail/draft' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const mailQuota = QUOTAS.mail[user.plans.mail || 'free'] || QUOTAS.mail.free;
+    const mailQuota = quotaFor(user, 'mail');
     const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
     if (!user.unlimited && mailQuota.storage > 0 && storedCount >= mailQuota.storage) {
       return bad(422, 'storage_full', `邮箱容量已满（${mailQuota.storage} 封）`);
@@ -1104,7 +1258,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.to || ''))) return bad(422, 'invalid_recipient', '收件人无效');
     if (!String(body.subject || '').trim()) return bad(422, 'missing_subject', '缺少主题');
-    const quota = QUOTAS.mail[user.plans.mail || 'free'] || QUOTAS.mail.free;
+    const quota = quotaFor(user, 'mail');
     const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
     if (!user.unlimited && quota.storage > 0 && storedCount >= quota.storage) {
       return bad(422, 'storage_full', `邮箱容量已满（${quota.storage} 封）`);
@@ -1148,7 +1302,12 @@ async function handle(method, pathname, search, body, headers = {}) {
     const projects = studioStore(user).projects.slice()
       .sort((a, b) => b.updated_at - a.updated_at)
       .map(projectView);
-    return ok({ projects, plan: user.plans.studio || 'free', usage: JSON.parse(JSON.stringify(user.usage.studio || {})) });
+    return ok({
+      projects,
+      plan: user.plans.studio || 'free',
+      usage: JSON.parse(JSON.stringify(user.usage.studio || {})),
+      quota: quotaPayload(user),
+    });
   }
   if (route === '/api/studio/projects' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -1242,14 +1401,11 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/api/studio/complete' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const plan = user.plans.studio || 'free';
-    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
-    const used = Number((user.usage.studio || {}).completion || 0);
-    if (!user.unlimited && quota.completion > 0 && used >= quota.completion) return bad(429, 'QUOTA_EXCEEDED', '补全额度已用完');
+    const gate = ensureQuota(user, 'studio', 'completion');
+    if (gate) return gate;
     const result = completeCode(String(body.code || ''), body.cursor, body.language || 'javascript');
-    user.usage.studio.completion = used + 1;
-    save();
-    return ok({ ...result, usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+    addUsage(user, 'studio', 'completion');
+    return ok({ ...result, usage: JSON.parse(JSON.stringify(user.usage.studio)), quota: quotaPayload(user) });
   }
 
   if (route === '/api/studio/review' && method === 'POST') {
@@ -1259,24 +1415,22 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/api/studio/search' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const plan = user.plans.studio || 'free';
-    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
-    if (!user.unlimited && quota.search > 0 && Number(user.usage.studio.search || 0) >= quota.search) {
-      return bad(429, 'QUOTA_EXCEEDED', '资料查阅额度已用完');
-    }
-    user.usage.studio.search = Number(user.usage.studio.search || 0) + 1;
-    save();
-    return ok({ results: searchStudio(user, search.get('q')), usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+    const gate = ensureQuota(user, 'studio', 'search');
+    if (gate) return gate;
+    addUsage(user, 'studio', 'search');
+    return ok({
+      results: searchStudio(user, search.get('q')),
+      usage: JSON.parse(JSON.stringify(user.usage.studio)),
+      quota: quotaPayload(user),
+    });
   }
 
   if (route === '/api/studio/suggest' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const plan = user.plans.studio || 'free';
-    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
-    const used = Number(user.usage.studio.suggestion || 0);
-    if (!user.unlimited && quota.suggestion > 0 && used >= quota.suggestion) {
-      return bad(429, 'QUOTA_EXCEEDED', '建议额度已用完');
-    }
+    const suggestionGate = ensureQuota(user, 'studio', 'suggestion');
+    if (suggestionGate) return suggestionGate;
+    const creditGate = ensureQuota(user, 'studio', 'credits', 1);
+    if (creditGate) return creditGate;
     const code = String(body.code || '').slice(0, 8000);
     const language = String(body.language || 'javascript').slice(0, 20);
     const model = modelById('Think-1');
@@ -1285,15 +1439,15 @@ async function handle(method, pathname, search, body, headers = {}) {
       content: `当前文件语言是 ${language}。根据这段代码给出下一段实现建议，只给可执行的下一步，不要整段重写。\n\n${code}`,
     }];
     const reply = buildReply({ model, thinking: 'high', messages, user });
-    user.usage.studio.suggestion = used + 1;
-    user.usage.studio.credits = Number(((user.usage.studio.credits || 0) + reply.usage.credits).toFixed(4));
-    save();
+    addUsage(user, 'studio', 'suggestion');
+    addUsage(user, 'studio', 'credits', reply.usage.credits);
     return ok({
       suggestion: reply.answer,
       thinking: reply.thinking,
       model: reply.model,
       usage: reply.usage,
       studio: JSON.parse(JSON.stringify(user.usage.studio)),
+      quota: quotaPayload(user),
     });
   }
 
@@ -1301,13 +1455,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const action = body.action === 'video' ? 'video' : body.action === 'image' ? 'image' : null;
     if (!action) return bad(400, 'INVALID_ACTION', '未知操作');
-    const plan = user.plans.studio || 'free';
-    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
-    const used = Number((user.usage.studio || {})[action] || 0);
-    if (!user.unlimited && quota[action] > 0 && used >= quota[action]) return bad(429, 'QUOTA_EXCEEDED', '该功能额度已用完');
-    user.usage.studio[action] = used + 1;
-    save();
-    return ok({ usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+    const gate = ensureQuota(user, 'studio', action);
+    if (gate) return gate;
+    addUsage(user, 'studio', action);
+    return ok({ usage: JSON.parse(JSON.stringify(user.usage.studio)), quota: quotaPayload(user) });
   }
 
   /* ---------------------------------------------------------------- AI */
@@ -1317,7 +1468,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     rollUsage(user);
     save();
     const plan = user.plans.ai || 'free';
-    const quota = QUOTAS.ai[plan] || QUOTAS.ai.free;
+    const quota = quotaFor(user, 'ai');
     const log = aiStore(user).log;
     const now = Date.now();
     const within = (ms) => log.filter((entry) => now - entry.at <= ms);
@@ -1331,8 +1482,9 @@ async function handle(method, pathname, search, body, headers = {}) {
       quota,
       today: user.usage.ai.day,
       coins: user.usage.ai.coins,
-      week: within(7 * 86400000).length,
-      month: within(30 * 86400000).length,
+      week: user.usage.ai.week,
+      month: user.usage.ai.month,
+      quotas: quotaPayload(user),
       tokens: log.reduce((sum, entry) => sum + (Number(entry.tokens) || 0), 0),
       series,
       log: log.slice(0, 60),
@@ -1346,6 +1498,8 @@ async function handle(method, pathname, search, body, headers = {}) {
       .filter(Boolean)
       .slice(0, 20);
     if (!prompts.length) return bad(422, 'EMPTY_BATCH', '没有提示');
+    const batchGate = ensureAiQuota(user, prompts.length);
+    if (batchGate) return batchGate;
     const plan = user.plans.ai || 'free';
     const models = modelsForPlan(plan);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
@@ -1472,6 +1626,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
+    if (apiUser) {
+      const gate = ensureAiQuota(apiUser, 1);
+      if (gate) return gate;
+    }
     const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
@@ -1496,6 +1654,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
+    if (apiUser) {
+      const gate = ensureAiQuota(apiUser, 1);
+      if (gate) return gate;
+    }
     const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);

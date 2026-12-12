@@ -51,6 +51,12 @@ export function accountHome(root, context) {
   const usage = user.usage || {};
   const ai = usage.ai || {};
   const mailUsage = usage.mail || {};
+  const quotas = user.quotas || {};
+  const usedOf = (product, key) => Number((((quotas[product] || {}).usage) || {})[key] || 0);
+  const limitOf = (product, key) => {
+    const value = (((quotas[product] || {}).limits) || {})[key];
+    return value === undefined ? '—' : value < 0 ? '∞' : value;
+  };
   root.innerHTML = layout('home', `
     <div class="card">
       <div class="profile-head">
@@ -68,10 +74,13 @@ export function accountHome(root, context) {
     <div class="grid cols-3">
       ${PRODUCT_PLANS.map(([key, label]) => `<div class="card tight">
         <div class="row"><span class="small muted">${esc(label)}</span><span class="spacer"></span>${planBadge(user.plans[key])}</div>
-        <div class="small faint" style="margin-top:8px">${key === 'mail' ? `已发送 ${mailUsage.sent || 0} 封 · 翻译 ${mailUsage.translate || 0} 次`
-          : key === 'ai' ? `今日对话 ${ai.day || 0} 次 · credits ${Number(ai.coins || 0).toFixed(2)}`
-          : key === 'infinityos' ? '镜像按发布记录提供'
-          : `补全 ${((usage.studio || {}).completion || 0)} 次 · 对话 ${((usage.studio || {}).credits || 0)} credits`}</div>
+        <div class="small faint" style="margin-top:8px">${key === 'mail'
+          ? `翻译 ${mailUsage.translate || 0}/${limitOf('mail', 'translate')} · 建议 ${mailUsage.suggestion || 0}/${limitOf('mail', 'suggestion')}`
+          : key === 'ai'
+            ? `今日 ${ai.day || 0}/${limitOf('ai', 'day')} · 7 天 ${ai.week || 0}/${limitOf('ai', 'week')}`
+            : key === 'infinityos'
+              ? '镜像按发布记录提供'
+              : `补全 ${usedOf('studio', 'completion')}/${limitOf('studio', 'completion')} · credits ${usedOf('studio', 'credits')}/${limitOf('studio', 'credits')}`}</div>
       </div>`).join('')}
     </div>
 
@@ -188,7 +197,12 @@ export function settings(root, context) {
           </select></label>`).join('')}
       </div>
       <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量</span></label>
-      <div class="row"><button class="btn primary" type="submit">应用</button><button class="btn" type="button" id="reset-usage">重置全部用量</button></div>
+      <div class="grid cols-3">
+        <label class="field"><span>额度产品</span><select id="quota-product"><option value="studio">Studio</option><option value="mail">Mail</option><option value="ai">AI</option></select></label>
+        <label class="field"><span>额度项</span><input id="quota-key" placeholder="completion"></label>
+        <label class="field"><span>额度值</span><input id="quota-value" type="number" value="-1"></label>
+      </div>
+      <div class="row"><button class="btn primary" type="submit">应用</button><button class="btn" type="button" id="apply-quota">设置额度</button><button class="btn" type="button" id="reset-usage">重置全部用量</button></div>
     </form>` : ''}
 
     <div class="card">
@@ -238,6 +252,26 @@ export function settings(root, context) {
         toast('已应用', 'ok');
       });
     });
+
+    const quotaButton = root.querySelector('#apply-quota');
+    if (quotaButton) {
+      quotaButton.addEventListener('click', async () => {
+        await busy(quotaButton, async () => {
+          const response = await api('/api/dev/quota', {
+            method: 'POST',
+            body: {
+              product: root.querySelector('#quota-product').value,
+              key: root.querySelector('#quota-key').value.trim(),
+              value: Number(root.querySelector('#quota-value').value),
+            },
+          });
+          if (!response.ok) { toast(response.data && response.data.message ? response.data.message : '设置失败', 'bad'); return; }
+          const { refreshSession } = await import('../core.js');
+          await refreshSession();
+          toast('额度已更新', 'ok');
+        });
+      });
+    }
 
     const reset = root.querySelector('#reset-usage');
     if (reset) {

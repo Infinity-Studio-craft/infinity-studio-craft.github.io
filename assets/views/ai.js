@@ -304,7 +304,7 @@ function paintUsage(host) {
         const data = await value();
         return `<div class="stat-cards" style="margin:0">
           <div class="stat-card"><div class="k">今日</div><div class="v">${data.today}<span class="unit">/ ${data.quota.day}</span></div></div>
-          <div class="stat-card"><div class="k">近 7 天</div><div class="v">${data.week}</div></div>
+          <div class="stat-card"><div class="k">近 7 天</div><div class="v">${data.week}<span class="unit">/ ${data.quota.week}</span></div></div>
           <div class="stat-card"><div class="k">近 30 天</div><div class="v">${data.month}<span class="unit">/ ${data.quota.month}</span></div></div>
           <div class="stat-card"><div class="k">累计 token</div><div class="v">${data.tokens.toLocaleString('zh-CN')}</div></div>
         </div>`;

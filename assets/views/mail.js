@@ -474,6 +474,8 @@ export async function mailSettings(root, context) {
       <div class="eyebrow">设置</div>
       <h1 style="margin:0">发信通道</h1>
 
+      <div class="card stack" id="mail-quota"><div class="small faint">额度读取中…</div></div>
+
       <form class="card stack" id="smtp-form">
         <div class="grid cols-2">
           <label class="field"><span class="required">SMTP 服务器</span><input name="host" required value="${esc(smtp.host || '')}" placeholder="smtp.example.com"></label>
@@ -550,6 +552,26 @@ export async function mailSettings(root, context) {
         : `<div class="notice bad">${esc(response.error === 'smtp_auth' ? 'SMTP 登录失败' : response.error || '连接失败')}</div>`;
     });
   });
+
+  const quotaHost = root.querySelector('#mail-quota');
+  api('/api/mail').then((response) => {
+    if (!response.ok) { quotaHost.innerHTML = '<div class="small faint">额度读取失败</div>'; return; }
+    const data = response.data;
+    const limits = data.quota || {};
+    const usage = ((data.quotas || {}).mail || {}).usage || {};
+    const limitText = (value) => (value === undefined ? '—' : value < 0 ? '∞' : value);
+    const rows = [
+      ['邮箱存储', `${data.storage.used}/${limitText(data.storage.limit)}`, data.storage.used, data.storage.limit],
+      ['附件数量', `${limitText(limits.attachmentCount)} 个`, 0, 0],
+      ['附件总量', `${limitText(limits.attachmentMb)} MB`, 0, 0],
+      ['邮件翻译', `${usage.translate || 0}/${limitText(limits.translate)}`, usage.translate || 0, limits.translate],
+      ['邮件建议', `${usage.suggestion || 0}/${limitText(limits.suggestion)}`, usage.suggestion || 0, limits.suggestion],
+      ['安全链接', `${usage.safelink || 0}/${limitText(limits.safelink)}`, usage.safelink || 0, limits.safelink],
+    ];
+    quotaHost.innerHTML = `<h3>额度</h3>${rows.map(([label, text, used, limit]) => `<div class="row small">
+      <span>${esc(label)}</span><span class="spacer"></span><span class="mono">${esc(text)}</span>
+    </div>`).join('')}<div class="tiny faint">按当前规格每月重置</div>`;
+  }).catch(() => { quotaHost.innerHTML = '<div class="small faint">额度读取失败</div>'; });
 
   root.querySelector('#signature-form').addEventListener('submit', async (event) => {
     event.preventDefault();

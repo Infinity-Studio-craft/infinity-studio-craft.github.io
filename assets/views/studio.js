@@ -47,6 +47,26 @@ function lineCount(text) {
   return String(text || '').split('\n').length;
 }
 
+function limitText(value) {
+  if (value === undefined || value === null) return '—';
+  return value < 0 ? '∞' : value;
+}
+
+function studioQuota(key) {
+  const data = (state.quotas && state.quotas.studio) || {};
+  return {
+    used: Number((data.usage || {})[key] || 0),
+    limit: (data.limits || {})[key],
+  };
+}
+
+function quotaLine() {
+  const completion = studioQuota('completion');
+  const suggestion = studioQuota('suggestion');
+  const credits = studioQuota('credits');
+  return `补全 ${completion.used}/${limitText(completion.limit)} · 建议 ${suggestion.used}/${limitText(suggestion.limit)} · 对话 ${Number(credits.used).toFixed(1)}/${limitText(credits.limit)}`;
+}
+
 function outlineOf(code, language) {
   const rows = [];
   const patterns = [];
@@ -140,6 +160,7 @@ export async function studioApp(root, context) {
   }
   state.projects = projectsResult.data.projects || [];
   state.usage = projectsResult.data.usage || {};
+  state.quotas = projectsResult.data.quota || (user && user.quotas) || null;
   state.plan = projectsResult.data.plan || 'free';
 
   if (moduleName === 'code') await paintCode(host, context, user);
@@ -223,6 +244,7 @@ async function paintCode(host, context, user) {
           <button data-panel="review">审查</button>
           <button data-panel="suggest">建议</button>
           <button data-panel="outline">大纲</button>
+          <button data-panel="quota">额度</button>
           <button data-panel="chat">对话</button>
         </div>
         <div class="side-body" id="side-body"></div>
@@ -241,7 +263,7 @@ async function paintCode(host, context, user) {
   code.value = file ? file.content : '';
   host.querySelector('#file-title').textContent = file ? file.name : '—';
   host.querySelector('#editor-kind').textContent = project.language;
-  quota.textContent = `规格 ${String(state.plan || 'free').toUpperCase()} · 补全 ${state.usage.completion || 0} 次`;
+  quota.textContent = quotaLine();
 
   const paintFiles = () => {
     host.querySelector('#file-list').innerHTML = project.files.map((item) => `<button class="file-item ${file && item.id === file.id ? 'active' : ''}" data-file="${esc(item.id)}">
@@ -339,6 +361,7 @@ async function paintCode(host, context, user) {
     }
     state.completion = response.data;
     if (response.data.usage) state.usage = response.data.usage;
+    if (response.data.quota) state.quotas = response.data.quota;
     if (!response.data.items.length) {
       completeBar.hidden = false;
       completeBar.innerHTML = `<span class="small faint">没有匹配的补全项</span>`;
@@ -356,7 +379,7 @@ async function paintCode(host, context, user) {
         insert(response.data.items[Number(button.dataset.complete)].insert);
       });
     });
-    quota.textContent = `规格 ${String(state.plan || 'free').toUpperCase()} · 补全 ${state.usage.completion || 0} 次`;
+    quota.textContent = quotaLine();
   };
 
   host.querySelector('#complete-btn').addEventListener('click', complete);
@@ -461,7 +484,8 @@ async function paintCode(host, context, user) {
             return;
           }
           state.usage = response.data.studio || state.usage;
-          quota.textContent = `规格 ${String(state.plan || 'free').toUpperCase()} · 补全 ${state.usage.completion || 0} 次 · 建议 ${state.usage.suggestion || 0} 次`;
+          state.quotas = response.data.quota || state.quotas;
+          quota.textContent = quotaLine();
           const out = sideBody.querySelector('#suggest-out');
           out.className = '';
           out.innerHTML = `<div class="small" style="white-space:pre-wrap">${esc(response.data.suggestion)}</div>
@@ -469,6 +493,23 @@ async function paintCode(host, context, user) {
           out.querySelector('#use-suggest').addEventListener('click', () => insert(response.data.suggestion));
         });
       });
+    },
+    quota: () => {
+      const rows = [
+        ['completion', '代码补全'],
+        ['credits', '对话 credits'],
+        ['suggestion', '建议'],
+        ['video', '视频粗剪'],
+        ['image', '图片粗修'],
+        ['search', '资料查阅'],
+      ];
+      sideBody.innerHTML = `<div class="stack" style="padding:8px">
+        ${rows.map(([key, label]) => {
+          const item = studioQuota(key);
+          return `<div class="row small"><span>${label}</span><span class="spacer"></span><span class="mono">${Number(item.used).toFixed(key === 'credits' ? 1 : 0)}/${limitText(item.limit)}</span></div>`;
+        }).join('')}
+        <div class="tiny faint">按当前规格每月重置</div>
+      </div>`;
     },
     outline: () => {
       const rows = outlineOf(code.value, project.language);
@@ -665,7 +706,7 @@ async function paintChat(host, context, user) {
         <select id="chat-model">${state.models.map((model) => `<option value="${esc(model.id)}" ${state.available.has(model.id) ? '' : 'disabled'} ${model.id === state.model ? 'selected' : ''}>${esc(model.id)}${state.available.has(model.id) ? '' : ' · 不可用'}</option>`).join('')}</select>
         <select id="chat-thinking">${['off', 'low', 'high', 'xhigh', 'max', 'full'].map((level) => `<option value="${level}" ${level === state.thinking ? 'selected' : ''}>${level}</option>`).join('')}</select>
         <span class="spacer"></span>
-        <span class="small faint">规格 ${String(state.plan || 'free').toUpperCase()} · credits ${Number(state.usage.credits || 0).toFixed(2)}</span>
+        <span class="small faint" id="chat-credit">规格 ${String(state.plan || 'free').toUpperCase()} · credits ${Number(state.usage.credits || 0).toFixed(2)}</span>
         <button class="btn sm" id="chat-clear">清空</button>
       </div>
       <div class="chat-thread" id="chat-thread"></div>
@@ -724,8 +765,11 @@ async function paintChat(host, context, user) {
             body.innerHTML = renderMarkdown(bubble.content);
             thread.scrollTop = thread.scrollHeight;
           }
-          if (event.type === 'done' && event.usage) {
-            state.usage.credits = Number(state.usage.credits || 0) + Number(event.usage.credits || 0);
+          if (event.type === 'done') {
+            if (event.usage) state.usage.credits = Number(state.usage.credits || 0) + Number(event.usage.credits || 0);
+            if (event.quota) state.quotas = event.quota;
+            const credit = host.querySelector('#chat-credit');
+            if (credit) credit.textContent = `规格 ${String(state.plan || 'free').toUpperCase()} · credits ${Number(state.usage.credits || 0).toFixed(2)}`;
           }
         },
       });
@@ -760,7 +804,7 @@ async function paintVideo(host, user) {
         <strong>视频粗剪</strong>
         <span class="small faint">在浏览器内解码，导出选中区间</span>
         <span class="spacer"></span>
-        <span class="small faint" id="video-quota">视频 ${state.usage.video || 0} 次</span>
+        <span class="small faint" id="video-quota">视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}</span>
       </div>
       <div class="media-body">
         <div class="media-stage">
@@ -878,7 +922,8 @@ async function paintVideo(host, user) {
       const quota = await api('/api/studio/usage', { method: 'POST', body: { action: 'video' } }).catch(() => null);
       if (!quota || !quota.ok) { toast(quota && quota.data && quota.data.message ? quota.data.message : '额度不足', 'bad'); return; }
       state.usage = quota.data.usage;
-      host.querySelector('#video-quota').textContent = `视频 ${state.usage.video || 0} 次`;
+      state.quotas = quota.data.quota || state.quotas;
+      host.querySelector('#video-quota').textContent = `视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}`;
 
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
@@ -941,7 +986,7 @@ async function paintImage(host, user) {
         <strong>图片粗修</strong>
         <span class="small faint">亮度、对比、饱和度、旋转与翻转</span>
         <span class="spacer"></span>
-        <span class="small faint" id="image-quota">图片 ${state.usage.image || 0} 次</span>
+        <span class="small faint" id="image-quota">图片 ${studioQuota('image').used}/${limitText(studioQuota('image').limit)}</span>
       </div>
       <div class="media-body">
         <div class="media-stage">
@@ -1042,7 +1087,8 @@ async function paintImage(host, user) {
       const quota = await api('/api/studio/usage', { method: 'POST', body: { action: 'image' } }).catch(() => null);
       if (!quota || !quota.ok) { toast(quota && quota.data && quota.data.message ? quota.data.message : '额度不足', 'bad'); return; }
       state.usage = quota.data.usage;
-      host.querySelector('#image-quota').textContent = `图片 ${state.usage.image || 0} 次`;
+      state.quotas = quota.data.quota || state.quotas;
+      host.querySelector('#image-quota').textContent = `图片 ${studioQuota('image').used}/${limitText(studioQuota('image').limit)}`;
       const type = host.querySelector('#image-format').value;
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
       if (!blob) { toast('导出失败', 'bad'); return; }

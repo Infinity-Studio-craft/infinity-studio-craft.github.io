@@ -34,6 +34,24 @@ export const THEME_PRESETS = [
   ['deepblack', '深黑色'],
   ['lightgray', '浅灰色'],
   ['darkgray', '深灰色'],
+  ['gold', '金黄色'],
+  ['magenta', '洋红色'],
+  ['brick', '砖红色'],
+  ['kite', '鸢红色'],
+  ['lightorange', '浅橙色'],
+  ['rose', '玫瑰色'],
+  ['red', '红色'],
+  ['blue', '蓝色'],
+  ['calamus', '菖蒲色'],
+  ['lightblue', '浅蓝色'],
+  ['seafoam', '海泡石'],
+  ['azure', '天青色'],
+  ['gray', '灰色'],
+  ['green', '绿色'],
+  ['storm', '风暴'],
+  ['bluegray', '蓝灰色'],
+  ['dimgray', '暗灰色'],
+  ['camo', '迷彩色'],
 ];
 
 export const MATERIAL_PRESETS = [
@@ -108,7 +126,7 @@ function applyAccent(accent) {
     for (const name of ['--accent', '--accent-hover', '--accent-soft', '--accent-border']) root.style.removeProperty(name);
     return;
   }
-  const dark = ['black', 'deepblack', 'darkgray'].includes(root.dataset.theme);
+  const dark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(root.dataset.theme);
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-hover', colorMix(accent, dark ? '#ffffff' : '#000000', 0.14));
   root.style.setProperty('--accent-soft', colorMix(accent, dark ? '#101014' : '#ffffff', 0.86));
@@ -652,7 +670,7 @@ function paintHeader(path) {
     ['/ai', 'InfinityAI', '/ai'],
   ];
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
-  const isDark = ['black', 'deepblack', 'darkgray'].includes(document.documentElement.dataset.theme);
+  const isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
   header.innerHTML = `<div class="nav">
     <a class="brand" href="/"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></a>
     <nav class="nav-links">
@@ -683,7 +701,7 @@ function paintHeader(path) {
   const toggle = document.getElementById('theme-toggle');
   if (toggle) {
     toggle.addEventListener('click', () => {
-      const dark = ['black', 'deepblack', 'darkgray'].includes(document.documentElement.dataset.theme);
+      const dark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
       saveAppearance({ theme: dark ? 'default' : 'black' });
       paintHeader(path);
     });
