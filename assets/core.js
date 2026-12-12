@@ -200,6 +200,7 @@ export async function render() {
   const app = document.getElementById('app');
   const product = productOf(path);
   state.product = product;
+  document.body.dataset.page = path === '/ai/chat' ? 'chat' : path === '/mail' ? 'mail' : 'app';
 
   try {
     const current = await api(`/api/session?product=${product}`);

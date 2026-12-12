@@ -90,41 +90,7 @@ export function home(root) {
     </div>
   </section>
 
-  <section class="section">
-    ${sectionHead('同一套账号', '')}
-    <div class="grid cols-3">
-      <div class="card">
-        <h3>一次登录</h3>
-        <p class="muted small">邮件、工作台、API 平台共用同一个账号与订阅。</p>
-      </div>
-      <div class="card">
-        <h3>模型统一</h3>
-        <p class="muted small">同一份模型目录，对话与接口用的是同一批模型。</p>
-      </div>
-      <div class="card">
-        <h3>规格各自独立</h3>
-        <p class="muted small">每个产品单独选规格，切换立即生效。</p>
-      </div>
-    </div>
-  </section>
 
-  <section class="section">
-    ${sectionHead('模型目录', '')}
-    <div class="card" style="padding:0;overflow:hidden">
-      <table>
-        <thead><tr><th>模型</th><th>上下文</th><th>思考档位</th><th>开源</th></tr></thead>
-        <tbody>
-          ${(state.catalog && state.catalog.models ? state.catalog.models : []).slice(0, 8).map((model) => `<tr>
-            <td class="mono">${esc(model.id)}</td>
-            <td>${Math.round(model.ctx / 1024)}K</td>
-            <td class="muted small">${model.thinking.join(' / ')}</td>
-            <td>${model.open ? '<span class="badge ok">是</span>' : '<span class="badge">否</span>'}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>
-    <div class="row" style="margin-top:14px"><a class="btn sm" href="/ai">完整目录</a></div>
-  </section>
 
   <section class="section">
     ${sectionHead('最新发布', '')}
