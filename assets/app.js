@@ -1,0 +1,93 @@
+// 路由表与启动。
+
+import { boot, render, route } from './core.js';
+import { home, productPage, docsPage, archivePage, versionsPage, releasePage, downloadPage, thankPage, subscribePage, payPage, subscribeFinishPage, signoutPage } from './views/public.js';
+import { authEntry } from './views/auth.js';
+import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
+import { mailApp } from './views/mail.js';
+import { aiHome, chatRedirect, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
+
+function registerProduct(slug) {
+  route(`/${slug}`, productPage(slug));
+  route(`/${slug}/docs`, docsPage(slug));
+  route(`/${slug}/archive`, archivePage(slug));
+  route(`/${slug}/versions`, versionsPage(slug));
+  route(`/${slug}/versions/release`, releasePage(slug));
+  route(`/${slug}/download`, downloadPage(slug));
+  route(`/${slug}/download/thank`, thankPage(slug));
+}
+
+function registerSubscription(product) {
+  route(`/${product}/subscribe`, subscribePage(product));
+  route(`/${product}/subscribe/pay`, payPage(product));
+  route(`/${product}/subscribe/finish`, subscribeFinishPage(product));
+}
+
+function registerAuth() {
+  const flows = {
+    infinity: { login: '/login', signup: '/signup' },
+    mail: { login: '/mail/login', signup: '/mail/signup' },
+    studio: { login: '/studio/login', signup: '/studio/signup' },
+    server: { login: '/server/login', signup: '/server/signup' },
+    infinityos: { login: '/infinityos/login', signup: '/infinityos/signup' },
+    ai: { login: '/ai/login', signup: '/ai/signup' },
+    platform: { login: '/ai/platform/login', signup: '/ai/platform/signup' },
+  };
+  for (const config of Object.values(flows)) {
+    for (const base of [config.login, config.signup]) {
+      route(base, authEntry);
+      route(`${base}/:sub`, authEntry);
+      route(`${base}/:sub/:leaf`, authEntry);
+    }
+  }
+}
+
+export function registerRoutes() {
+  route('/', home);
+  route('/signout', signoutPage);
+
+  registerProduct('studio');
+  registerProduct('server');
+  registerProduct('infinityos');
+  registerSubscription('studio');
+  registerSubscription('mail');
+  registerSubscription('ai');
+
+  route('/mail', mailApp);
+
+  route('/ai', aiHome);
+  route('/ai/chat', chatRedirect());
+  route('/ai/platform', aiPlatform);
+  route('/ai/platform/console', aiConsole);
+  route('/ai/platform/docs', aiDocs);
+  route('/v1', v1Docs);
+  route('/anthropic', anthropicDocs);
+
+  route('/account', accountHome);
+  route('/account/mydata', myData);
+  route('/account/mydata/edit', myDataEdit);
+  route('/account/settings', settings);
+  route('/account/close', closeAccount);
+  route('/account/close/:sub', closeAccount);
+  route('/account/close/:sub/:leaf', closeAccount);
+  route('/account/myspace', mySpace);
+  route('/account/myspace/settings', mySpaceSettings);
+  route('/account/myspace/project', projectList);
+  route('/account/myspace/project/new', projectNew);
+  route('/account/myspace/project/:id', projectDetail);
+  route('/account/myspace/project/:id/:tab', projectDetail);
+
+  registerAuth();
+}
+
+async function start() {
+  if (window.__INFINITY_STATIC__) {
+    const { installStaticBackend } = await import('./static-backend.js');
+    installStaticBackend();
+  }
+  await boot();
+  registerRoutes();
+  await render();
+}
+
+start();
