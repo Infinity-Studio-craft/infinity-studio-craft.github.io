@@ -330,6 +330,7 @@ function catalog() {
 }
 
 async function streamChat(user, body) {
+  const startedAt = Date.now();
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
   const plan = user ? (user.plans.ai || 'free') : 'free';
@@ -357,7 +358,8 @@ async function streamChat(user, body) {
         user.usage.ai.day = (user.usage.ai.day || 0) + 1;
         save();
       }
-      send(sseEvent('done', { usage: reply.usage }));
+      const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000);
+      send(sseEvent('done', { usage: { ...reply.usage, model: reply.model, speed: Math.round(reply.usage.completion_tokens / seconds) } }));
       controller.close();
     },
   });

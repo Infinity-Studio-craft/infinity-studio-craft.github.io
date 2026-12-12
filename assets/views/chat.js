@@ -1,21 +1,18 @@
-// InfinityAI 对话页：/ai/chat。对话只保存到云端（GitHub 私有仓库的 Release）。
+// InfinityAI 对话页：/ai/chat。对话保存在云端，前端不接触令牌。
 
 import { api, esc, fmtDate, toast, modal, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
 import { renderMarkdown } from '../markdown.js';
 
 const state = {
-  token: '',
-  login: '',
-  repo: '',
   items: [],
   currentId: null,
-  currentRelease: null,
   messages: [],
-  models: [],
   all: [],
+  models: [],
   streaming: false,
   controller: null,
+  usage: null,
 };
 
 function chatSettings() {
@@ -35,7 +32,6 @@ export function chatView(root) {
   <div class="chat-shell">
     <aside class="chat-side">
       <button class="btn primary block" id="new-chat">新对话</button>
-      <div id="cloud-slot" class="chat-cloud"></div>
       <div id="chat-list" class="chat-list"></div>
     </aside>
     <section class="chat-main">
@@ -50,6 +46,15 @@ export function chatView(root) {
         <button class="btn primary" id="send">发送</button>
         <button class="btn" id="stop" hidden>停止</button>
       </div>
+      <div class="chat-dock" id="dock">
+        <div class="dock-actions">
+          <button type="button" data-act="copy" title="复制">复制</button>
+          <button type="button" data-act="regen" title="重新生成">重生成</button>
+          <button type="button" data-act="share" title="分享">分享</button>
+          <button type="button" data-act="usage" title="本轮消耗">额度</button>
+        </div>
+        <div class="dock-usage" id="dock-usage" hidden></div>
+      </div>
     </section>
   </div>`;
 
@@ -57,60 +62,25 @@ export function chatView(root) {
 
   const thread = root.querySelector('#thread');
   const listHost = root.querySelector('#chat-list');
-  const cloudHost = root.querySelector('#cloud-slot');
   const prompt = root.querySelector('#prompt');
-
-  const paintCloud = () => {
-    if (state.repo) {
-      cloudHost.innerHTML = `<div class="chat-cloud-row"><span class="dot-ok"></span><span class="mono">${esc(state.login)}</span><button class="btn sm ghost" id="disconnect">断开</button></div>`;
-      cloudHost.querySelector('#disconnect').addEventListener('click', () => {
-        state.token = '';
-        state.login = '';
-        state.repo = '';
-        state.items = [];
-        cloud.rememberToken('');
-        paintCloud();
-        paintList();
-        paintMessages();
-      });
-      return;
-    }
-    cloudHost.innerHTML = `<div class="chat-connect">
-      <input id="gh-token" placeholder="GitHub 令牌" autocomplete="off">
-      <button class="btn sm primary" id="gh-connect">连接</button>
-    </div>`;
-    cloudHost.querySelector('#gh-connect').addEventListener('click', async (event) => {
-      const token = cloudHost.querySelector('#gh-token').value.trim();
-      if (!token) { toast('填入令牌', 'bad'); return; }
-      event.currentTarget.disabled = true;
-      await connect(token);
-      event.currentTarget.disabled = false;
-    });
-  };
+  const dockUsage = root.querySelector('#dock-usage');
 
   const paintList = () => {
-    if (!state.items.length) {
-      listHost.innerHTML = '<div class="chat-empty">暂无对话</div>';
-      return;
-    }
-    listHost.innerHTML = state.items.map((item) => `<div class="chat-item ${item.id === state.currentId ? 'active' : ''}" data-id="${esc(String(item.id))}">
-      <span class="title">${esc(item.title || '对话')}</span>
-      <span class="meta">${esc(fmtDate(item.updated_at || item.created_at))}</span>
-    </div>`).join('');
+    listHost.innerHTML = state.items.length
+      ? state.items.map((item) => `<div class="chat-item ${item.id === state.currentId ? 'active' : ''}" data-id="${esc(String(item.id))}">
+          <span class="title">${esc(item.title || '对话')}</span>
+          <span class="meta">${esc(fmtDate(item.updated_at || item.created_at))}</span>
+        </div>`).join('')
+      : '<div class="chat-empty">暂无对话</div>';
     listHost.querySelectorAll('.chat-item').forEach((node) => {
-      node.addEventListener('contextmenu', (event) => {
-        event.preventDefault();
-        askDelete(Number(node.dataset.id));
-      });
+      node.addEventListener('contextmenu', (event) => { event.preventDefault(); askDelete(Number(node.dataset.id)); });
       node.addEventListener('click', () => openConversation(Number(node.dataset.id)));
     });
   };
 
   const paintMessages = () => {
-    if (!state.repo) {
-      thread.innerHTML = '<div class="chat-empty">连接 GitHub 后开始对话，记录保存在私有仓库的 Release 里。</div>';
-      return;
-    }
+    const dock = root.querySelector('#dock');
+    if (dock) dock.hidden = state.messages.length === 0;
     if (!state.messages.length) {
       thread.innerHTML = '<div class="chat-empty">输入消息开始</div>';
       return;
@@ -122,24 +92,24 @@ export function chatView(root) {
     thread.scrollTop = thread.scrollHeight;
   };
 
-  const connect = async (token) => {
-    const me = await cloud.whoami(token).catch(() => ({ ok: false }));
-    if (!me.ok) { toast('令牌无效', 'bad'); return; }
-    const repo = await cloud.ensureRepo(token, me.login).catch(() => ({ ok: false }));
-    if (!repo.ok) { toast('需要 repo 权限', 'bad'); return; }
-    state.token = token;
-    state.login = me.login;
-    state.repo = repo.repo;
-    cloud.rememberToken(token);
-    paintCloud();
-    await refreshList();
-    paintMessages();
-    toast(repo.created ? '已创建私有仓库' : '已连接', 'ok');
+  const paintUsage = () => {
+    const usage = state.usage;
+    if (!usage) { dockUsage.innerHTML = '<div class="small faint">本轮暂无数据</div>'; return; }
+    const rows = [
+      ['credits', usage.credits],
+      ['模型', usage.model],
+      ['推理强度', usage.thinking],
+      ['输入 token', usage.prompt_tokens],
+      ['输出 token', usage.completion_tokens],
+      ['缓存命中 token', usage.cached_tokens],
+      ['缓存存储 token', usage.cache_write_tokens],
+      ['输出速度', `${usage.speed || 0} tok/s`],
+    ];
+    dockUsage.innerHTML = `<dl class="dock-kv">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(String(value == null ? '—' : value))}</dd>`).join('')}</dl>`;
   };
 
   const refreshList = async () => {
-    if (!state.repo) { state.items = []; paintList(); return; }
-    const result = await cloud.listConversations(state.token, state.repo).catch(() => ({ ok: false }));
+    const result = await cloud.listConversations().catch(() => ({ ok: false }));
     state.items = result.ok ? result.items : [];
     paintList();
   };
@@ -147,10 +117,11 @@ export function chatView(root) {
   const openConversation = async (id) => {
     const item = state.items.find((entry) => entry.id === id);
     if (!item) return;
-    const loaded = await cloud.loadConversation(state.token, state.repo, item.id, item.asset ? item.asset.id : null).catch(() => ({ ok: false }));
+    const loaded = await cloud.loadConversation(item.id, item.asset ? item.asset.id : 0).catch(() => ({ ok: false }));
     state.currentId = id;
-    state.currentRelease = item;
     state.messages = loaded.ok && loaded.conversation ? loaded.conversation.messages || [] : [];
+    state.usage = null;
+    dockUsage.hidden = true;
     paintList();
     paintMessages();
   };
@@ -165,10 +136,9 @@ export function chatView(root) {
           label: '删除',
           kind: 'danger',
           onClick: async () => {
-            await cloud.deleteConversation(state.token, state.repo, id).catch(() => null);
+            await cloud.deleteConversation(id).catch(() => null);
             if (state.currentId === id) {
               state.currentId = null;
-              state.currentRelease = null;
               state.messages = [];
               paintMessages();
             }
@@ -180,42 +150,34 @@ export function chatView(root) {
   };
 
   const persist = async () => {
-    if (!state.repo) return;
+    if (!state.messages.length) return;
     const title = (state.messages.find((message) => message.role === 'user') || {}).content || '对话';
-    let releaseId = state.currentRelease ? state.currentRelease.id : null;
-    if (!releaseId) {
-      const created = await cloud.createConversation(state.token, state.repo, title.slice(0, 60)).catch(() => ({ ok: false }));
-      if (!created.ok) { toast('保存失败', 'bad'); return; }
-      releaseId = created.release.id;
-      state.currentId = releaseId;
-      state.currentRelease = { id: releaseId, title: created.release.title };
-    }
-    const uploaded = await cloud.uploadConversation(state.token, state.repo, releaseId, {
-      title: title.slice(0, 60),
-      updated_at: new Date().toISOString(),
-      messages: state.messages,
-    }).catch(() => ({ ok: false }));
-    if (!uploaded.ok) { toast('保存失败', 'bad'); return; }
+    const result = await cloud.saveConversation({ id: state.currentId || 0, title: title.slice(0, 60), messages: state.messages }).catch(() => ({ ok: false }));
+    if (!result.ok) { toast('保存失败', 'bad'); return; }
+    state.currentId = result.id;
     await refreshList();
   };
 
-  const ask = async (text) => {
-    if (!text.trim() || state.streaming || !state.repo) return;
+  const run = async (text) => {
+    if (!text.trim() || state.streaming) return;
     state.messages.push({ role: 'user', content: text });
+    await stream();
+  };
+
+  const stream = async () => {
     const bubble = { role: 'assistant', content: '', thinking: '' };
     state.messages.push(bubble);
     paintMessages();
 
     const node = thread.lastElementChild;
     const bodyBox = node.querySelector('.body');
-    let thinkWrap = node.querySelector('.think');
-    if (!thinkWrap && showThinking()) {
+    let thinkWrap = null;
+    if (showThinking()) {
       thinkWrap = document.createElement('details');
       thinkWrap.className = 'think';
       thinkWrap.innerHTML = '<summary>思考</summary><div></div>';
       node.insertBefore(thinkWrap, bodyBox);
     }
-    const thinkBody = thinkWrap ? thinkWrap.querySelector('div') : null;
 
     state.streaming = true;
     state.controller = new AbortController();
@@ -251,14 +213,14 @@ export function chatView(root) {
           try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (event.type === 'thinking') {
             bubble.thinking += event.delta;
-            if (thinkWrap && showThinking()) {
-              thinkWrap.hidden = false;
-              thinkBody.textContent = bubble.thinking;
-            }
+            if (thinkWrap) { thinkWrap.hidden = false; thinkWrap.querySelector('div').textContent = bubble.thinking; }
           } else if (event.type === 'delta') {
             bubble.content += event.delta;
             bodyBox.innerHTML = renderMarkdown(bubble.content);
             thread.scrollTop = thread.scrollHeight;
+          } else if (event.type === 'done') {
+            state.usage = event.usage || null;
+            paintUsage();
           }
         }
       }
@@ -276,7 +238,8 @@ export function chatView(root) {
   const newChat = () => {
     state.messages = [];
     state.currentId = null;
-    state.currentRelease = null;
+    state.usage = null;
+    dockUsage.hidden = true;
     paintMessages();
     paintList();
     prompt.focus();
@@ -287,14 +250,44 @@ export function chatView(root) {
   root.querySelector('#send').addEventListener('click', () => {
     const text = prompt.value;
     prompt.value = '';
-    ask(text);
+    run(text);
   });
   prompt.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       const text = prompt.value;
       prompt.value = '';
-      ask(text);
+      run(text);
+    }
+  });
+
+  root.querySelector('#dock').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const action = button.dataset.act;
+    const last = [...state.messages].reverse().find((message) => message.role === 'assistant');
+    if (action === 'copy') {
+      if (!last) { toast('没有可复制的内容', 'bad'); return; }
+      await navigator.clipboard.writeText(last.content).then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      return;
+    }
+    if (action === 'share') {
+      const text = state.messages.map((message) => `${message.role === 'user' ? '我' : 'InfinityAI'}：${message.content}`).join('\n\n');
+      await navigator.clipboard.writeText(text).then(() => toast('对话已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      return;
+    }
+    if (action === 'regen') {
+      const lastUser = [...state.messages].reverse().find((message) => message.role === 'user');
+      if (!lastUser || state.streaming) return;
+      const index = state.messages.lastIndexOf(lastUser);
+      state.messages = state.messages.slice(0, index);
+      paintMessages();
+      await stream();
+      return;
+    }
+    if (action === 'usage') {
+      paintUsage();
+      dockUsage.hidden = !dockUsage.hidden;
     }
   });
 
@@ -325,19 +318,6 @@ export function chatView(root) {
     root.querySelector('#model').addEventListener('change', syncThinking);
     syncThinking();
 
-    const token = cloud.recallToken();
-    if (token) {
-      const me = await cloud.whoami(token).catch(() => ({ ok: false }));
-      if (me.ok) {
-        const repo = await cloud.ensureRepo(token, me.login).catch(() => ({ ok: false }));
-        if (repo.ok) {
-          state.token = token;
-          state.login = me.login;
-          state.repo = repo.repo;
-        }
-      }
-    }
-    paintCloud();
     paintMessages();
     await refreshList();
   })();

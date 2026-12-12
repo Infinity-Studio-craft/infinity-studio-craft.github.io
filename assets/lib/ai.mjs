@@ -252,7 +252,8 @@ export function buildReply({ model, thinking = 'high', messages = [], user }) {
 
   const promptTokens = Math.max(8, Math.round((text.length + 40) / 3));
   const completionTokens = Math.max(16, Math.round(answer.length / 2));
-  return {
+  const cached = Array.isArray(messages) && messages.length > 2 ? Math.round(promptTokens * 0.6) : 0;
+  const reply = {
     thinking: trace,
     answer,
     model: model ? model.id : 'Genius1',
@@ -260,9 +261,13 @@ export function buildReply({ model, thinking = 'high', messages = [], user }) {
       prompt_tokens: promptTokens,
       completion_tokens: completionTokens,
       reasoning_tokens: trace ? Math.round(trace.length / 2) : 0,
+      cached_tokens: cached,
+      cache_write_tokens: promptTokens - cached,
       credits: Number((((promptTokens + completionTokens) / 1_000_000) * (model ? model.factor : 1) * 1000).toFixed(4)),
     },
   };
+  reply.usage.thinking = level;
+  return reply;
 }
 
 export function splitChunks(text, size = 16) {
