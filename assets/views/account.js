@@ -189,7 +189,7 @@ export function settings(root, context) {
           </select></label>`).join('')}
       </div>
       <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量</span></label>
-      <div class="row"><button class="btn primary" type="submit">应用</button></div>
+      <div class="row"><button class="btn primary" type="submit">应用</button><button class="btn" type="button" id="reset-usage">重置全部用量</button></div>
     </form>` : ''}
 
     <div class="card">
@@ -245,6 +245,19 @@ export function settings(root, context) {
         toast('已应用', 'ok');
       });
     });
+
+    const reset = root.querySelector('#reset-usage');
+    if (reset) {
+      reset.addEventListener('click', async (event) => {
+        await busy(event.currentTarget, async () => {
+          const response = await api('/api/dev/usage', { method: 'POST' });
+          if (!response.ok) { toast('重置失败', 'bad'); return; }
+          const { refreshSession } = await import('../core.js');
+          await refreshSession();
+          toast('用量已重置', 'ok');
+        });
+      });
+    }
   }
 
   paintTotp(root);

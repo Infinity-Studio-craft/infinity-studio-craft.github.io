@@ -13,13 +13,13 @@ const FOLDERS = [
 
 const MAIL_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
 const SMTP_KEY = 'infinity.mail.smtp';
-const MAX_FILES = 5;
-const MAX_FILE = 1024 * 1024;
-const MAX_TOTAL = 3 * 1024 * 1024;
+const CHANNEL_LIMIT = 5 * 1024 * 1024;
 
 const state = {
   items: [],
   counts: {},
+  quota: { attachmentCount: 10, attachmentMb: 500, storage: 250 },
+  storage: { used: 0, limit: 250 },
   folder: 'inbox',
   selected: null,
   keyword: '',
@@ -55,7 +55,7 @@ export async function mailApp(root, context) {
     <div class="row wrap" style="margin-bottom:10px">
       <div>
         <h1 style="font-size:22px;margin:0">Infinity Mail</h1>
-        <div class="small faint">${esc(user.username)}@infinity.mail · 规格 ${esc((user.plans.mail || 'free').toUpperCase())}</div>
+        <div class="small faint">${esc(user.username)}@infinity.mail · 规格 ${esc((user.plans.mail || 'free').toUpperCase())} · <span id="mail-storage">0/250 封</span></div>
       </div>
       <div class="spacer"></div>
       <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:220px">
@@ -154,6 +154,7 @@ export async function mailApp(root, context) {
           <button class="btn sm" id="draft">存草稿</button>
           <button class="btn sm" id="translate">翻译</button>
           <button class="btn sm" id="suggest">建议回复</button>
+          <button class="btn sm" id="safelink">安全链接</button>
           <button class="btn sm" id="star">${item.starred ? '取消星标' : '加星标'}</button>
           <button class="btn sm" id="unread">标为未读</button>
           ${item.folder === 'trash' ? '<button class="btn sm" id="restore">移回收件箱</button><button class="btn sm danger" id="purge">永久删除</button>'
@@ -228,6 +229,26 @@ export async function mailApp(root, context) {
         });
       });
     });
+    readHost.querySelector('#safelink').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await api(`/api/mail/${id}/safelink`, { method: 'POST' }).catch(() => null);
+        if (!response || !response.ok) {
+          toast(response && response.data && response.data.message ? response.data.message : '检查失败', 'bad');
+          return;
+        }
+        const links = response.data.links || [];
+        extra.innerHTML = `<div class="card tight">
+          <div class="row small"><span class="badge accent">安全链接</span><span class="spacer"></span><span class="faint">${response.data.scanned} 个 · ${response.data.dangerous} 个需注意</span></div>
+          ${links.length ? `<div class="stack" style="gap:6px;margin-top:8px">${links.map((link) => `<div class="row small wrap">
+            <span class="badge ${link.risk === 'ok' ? 'ok' : link.risk === 'bad' ? 'bad' : 'warn'}">${link.risk === 'ok' ? '安全' : link.risk === 'bad' ? '危险' : '注意'}</span>
+            <span class="mono" style="word-break:break-all">${esc(link.url)}</span>
+            <span class="faint">${esc(link.reasons.join('、'))}</span>
+          </div>`).join('')}</div>` : '<div class="small faint" style="margin-top:8px">这封邮件没有链接</div>'}
+          <div class="small faint" style="margin-top:6px">本周已检查 ${response.data.usage.safelink || 0} 次</div>
+        </div>`;
+      });
+    });
+
     readHost.querySelector('#archive')?.addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
         await act(id, 'archive');
@@ -284,6 +305,10 @@ export async function mailApp(root, context) {
     if (!result || !result.ok) { toast('邮箱读取失败', 'bad'); return; }
     state.items = result.data.items;
     state.counts = result.data.counts;
+    state.quota = result.data.quota || state.quota;
+    state.storage = result.data.storage || state.storage;
+    const storageLabel = root.querySelector('#mail-storage');
+    if (storageLabel) storageLabel.textContent = `${state.storage.used}/${state.storage.limit} 封`;
     paintFolders();
     paintList();
     if (state.selected) {
@@ -298,6 +323,9 @@ export async function mailApp(root, context) {
   const composeDialog = (presetBody = '', preset = {}) => {
     const signature = (user.settings && user.settings.signature) || '';
     const body = presetBody || (signature ? `\n\n--\n${signature}` : '');
+    const maxFiles = state.quota.attachmentCount || 10;
+    const maxTotal = Math.min((state.quota.attachmentMb || 500) * 1024 * 1024, CHANNEL_LIMIT);
+    const limitText = `${maxFiles} 个，单次总计 ≤ ${(maxTotal / 1024 / 1024).toFixed(0)} MB`;
     const box = modal({
       title: preset.draftId ? '编辑草稿' : '写邮件',
       dismissible: true,
@@ -305,7 +333,7 @@ export async function mailApp(root, context) {
         <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}" placeholder="name@example.com"></label>
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
         <label class="field"><span>正文</span><textarea name="body" required style="min-height:180px">${esc(body)}</textarea></label>
-        <label class="field"><span>附件</span><input name="attachment" type="file" multiple><span class="tiny faint">最多 ${MAX_FILES} 个，单个 ≤ 1 MB，总计 ≤ 3 MB</span></label>
+        <label class="field"><span>附件</span><input name="attachment" type="file" multiple><span class="tiny faint">${limitText}</span></label>
         <div class="row wrap" id="attach-list"></div>
         <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button><span class="spacer"></span><span class="small faint" id="compose-state"></span></div>
       </form>`,
@@ -319,16 +347,15 @@ export async function mailApp(root, context) {
     const picked = () => Array.from(fileInput.files || []);
     const paintFiles = () => {
       const files = picked();
-      attachHost.innerHTML = files.length ? files.map((file) => `<span class="badge ${file.size > MAX_FILE ? 'bad' : ''}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`).join('') : '';
+      attachHost.innerHTML = files.length ? files.map((file) => `<span class="badge ${file.size > CHANNEL_LIMIT ? 'bad' : ''}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`).join('') : '';
       const total = files.reduce((sum, file) => sum + file.size, 0);
       stateHost.textContent = files.length ? `${files.length} 个附件 · ${(total / 1024 / 1024).toFixed(2)} MB` : '';
     };
     fileInput.addEventListener('change', paintFiles);
 
     const validateFiles = (files) => {
-      if (files.length > MAX_FILES) return `最多 ${MAX_FILES} 个附件`;
-      if (files.some((file) => file.size > MAX_FILE)) return '单个附件不能超过 1 MB';
-      if (files.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL) return '附件总量不能超过 3 MB';
+      if (files.length > maxFiles) return `当前规格最多 ${maxFiles} 个附件`;
+      if (files.reduce((sum, file) => sum + file.size, 0) > maxTotal) return `单次发送附件总量不能超过 ${(maxTotal / 1024 / 1024).toFixed(0)} MB`;
       return '';
     };
 

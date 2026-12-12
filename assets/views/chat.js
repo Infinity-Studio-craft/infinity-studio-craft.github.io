@@ -20,7 +20,12 @@ function chatSettings() {
   return (session && session.authenticated && session.user && session.user.settings) || {};
 }
 
-const showThinking = () => chatSettings().show_thinking !== 'off';
+function isDeveloper() {
+  const session = sessionState.session;
+  return Boolean(session && session.authenticated && session.user && session.user.role === 'developer');
+}
+
+const showThinking = () => isDeveloper() || chatSettings().show_thinking !== 'off';
 const preferredThinking = () => chatSettings().thinking || 'high';
 
 function escText(value) {

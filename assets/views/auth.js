@@ -116,6 +116,10 @@ export async function authEntry(root, context) {
 
   const check = await verifyToken(token, kind);
   if (!check.valid) {
+    if (check.reason === 'expired') {
+      navigate(`${base}/timeout`, { replace: true });
+      return;
+    }
     const { notFoundView } = await import('../core.js');
     root.innerHTML = notFoundView(context.path);
     return;
@@ -485,6 +489,10 @@ async function renderDelegate(root, context, flow, kind, leaf) {
 
   const check = await verifyToken(token, 'login');
   if (!check.valid) {
+    if (check.reason === 'expired') {
+      navigate(`${base}/timeout`, { replace: true });
+      return;
+    }
     const { notFoundView } = await import('../core.js');
     root.innerHTML = notFoundView(context.path);
     return;

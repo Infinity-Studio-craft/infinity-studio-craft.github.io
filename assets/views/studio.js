@@ -221,6 +221,7 @@ async function paintCode(host, context, user) {
       <aside class="studio-side">
         <div class="side-tabs">
           <button data-panel="review">审查</button>
+          <button data-panel="suggest">建议</button>
           <button data-panel="outline">大纲</button>
           <button data-panel="chat">对话</button>
         </div>
@@ -441,6 +442,31 @@ async function paintCode(host, context, user) {
           const lineHeight = 20;
           code.scrollTop = Math.max(0, (line - 3) * lineHeight);
           gutter.scrollTop = code.scrollTop;
+        });
+      });
+    },
+    suggest: () => {
+      sideBody.innerHTML = `<div class="stack" style="gap:8px;padding:8px">
+        <div class="row"><span class="small faint">基于当前文件</span><span class="spacer"></span><button class="btn sm primary" id="gen-suggest">生成建议</button></div>
+        <div id="suggest-out" class="small muted">还没有生成。</div>
+      </div>`;
+      sideBody.querySelector('#gen-suggest').addEventListener('click', async (event) => {
+        await busy(event.currentTarget, async () => {
+          const response = await api('/api/studio/suggest', {
+            method: 'POST',
+            body: { code: code.value, language: project.language },
+          }).catch(() => null);
+          if (!response || !response.ok) {
+            toast(response && response.data && response.data.message ? response.data.message : '生成失败', 'bad');
+            return;
+          }
+          state.usage = response.data.studio || state.usage;
+          quota.textContent = `规格 ${String(state.plan || 'free').toUpperCase()} · 补全 ${state.usage.completion || 0} 次 · 建议 ${state.usage.suggestion || 0} 次`;
+          const out = sideBody.querySelector('#suggest-out');
+          out.className = '';
+          out.innerHTML = `<div class="small" style="white-space:pre-wrap">${esc(response.data.suggestion)}</div>
+            <div class="row" style="margin-top:6px"><button class="btn sm" id="use-suggest">插入到光标</button><span class="small faint">${esc(response.data.model)}</span></div>`;
+          out.querySelector('#use-suggest').addEventListener('click', () => insert(response.data.suggestion));
         });
       });
     },

@@ -566,6 +566,11 @@ function catalog() {
   };
 }
 
+function processVisible(user, model) {
+  if (user && user.role === 'developer') return true;
+  return publicModel(model).process;
+}
+
 async function streamChat(user, body, product = 'ai') {
   const startedAt = Date.now();
   const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -591,6 +596,7 @@ async function streamChat(user, body, product = 'ai') {
   const model = modelById(allowed ? allowed.id : fallback.id);
   const developer = user && user.role === 'developer';
   const reply = buildReply({ model, thinking: developer ? 'max' : (body.thinking || 'high'), messages, user });
+  if (!processVisible(user, model)) reply.thinking = null;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -618,6 +624,79 @@ async function streamChat(user, body, product = 'ai') {
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
+function sseResponse(producer) {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const sendRaw = (text) => controller.enqueue(encoder.encode(text));
+      const sendData = (payload) => sendRaw(`data: ${JSON.stringify(payload)}\n\n`);
+      const sendEvent = (name, payload) => sendRaw(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`);
+      await producer({ sendData, sendEvent, sendRaw });
+      controller.close();
+    },
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
+async function streamV1(reply, onDone) {
+  const id = `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`;
+  const created = Math.floor(Date.now() / 1000);
+  return sseResponse(async ({ sendData, sendRaw }) => {
+    const base = { id, object: 'chat.completion.chunk', created, model: reply.model };
+    sendData({ ...base, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
+    if (reply.thinking) {
+      for (const chunk of splitChunks(reply.thinking, 16)) {
+        sendData({ ...base, choices: [{ index: 0, delta: { reasoning_content: chunk }, finish_reason: null }] });
+        await sleep(6);
+      }
+    }
+    for (const chunk of splitChunks(reply.answer, 20)) {
+      sendData({ ...base, choices: [{ index: 0, delta: { content: chunk }, finish_reason: null }] });
+      await sleep(10);
+    }
+    sendData({
+      ...base,
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: reply.usage.prompt_tokens,
+        completion_tokens: reply.usage.completion_tokens,
+        total_tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens,
+      },
+    });
+    sendRaw('data: [DONE]\n\n');
+    if (onDone) onDone();
+  });
+}
+
+async function streamAnthropic(reply, onDone) {
+  const id = `msg_${hash(String(Date.now())).slice(0, 10)}`;
+  return sseResponse(async ({ sendEvent }) => {
+    sendEvent('message_start', {
+      type: 'message_start',
+      message: { id, type: 'message', role: 'assistant', model: reply.model, content: [], usage: { input_tokens: reply.usage.prompt_tokens } },
+    });
+    let index = 0;
+    if (reply.thinking) {
+      sendEvent('content_block_start', { type: 'content_block_start', index, content_block: { type: 'thinking', thinking: '' } });
+      for (const chunk of splitChunks(reply.thinking, 16)) {
+        sendEvent('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking: chunk } });
+        await sleep(6);
+      }
+      sendEvent('content_block_stop', { type: 'content_block_stop', index });
+      index += 1;
+    }
+    sendEvent('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
+    for (const chunk of splitChunks(reply.answer, 20)) {
+      sendEvent('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: chunk } });
+      await sleep(10);
+    }
+    sendEvent('content_block_stop', { type: 'content_block_stop', index });
+    sendEvent('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: reply.usage.completion_tokens } });
+    sendEvent('message_stop', { type: 'message_stop' });
+    if (onDone) onDone();
+  });
+}
+
 function mailList(user) {
   const items = boxOf(user);
   const counts = {
@@ -629,7 +708,39 @@ function mailList(user) {
     trash: items.filter((m) => m.folder === 'trash').length,
     drafts: items.filter((m) => m.folder === 'drafts').length,
   };
-  return { items: items.slice().sort((a, b) => b.date - a.date).map((item) => mailView(item, false)), counts };
+  const plan = user.plans.mail || 'free';
+  const stored = items.filter((m) => m.folder !== 'trash').length;
+  return {
+    items: items.slice().sort((a, b) => b.date - a.date).map((item) => mailView(item, false)),
+    counts,
+    plan,
+    quota: QUOTAS.mail[plan] || QUOTAS.mail.free,
+    storage: { used: stored, limit: (QUOTAS.mail[plan] || QUOTAS.mail.free).storage },
+  };
+}
+
+const SHORTENERS = ['bit.ly', 't.co', 'tinyurl.com', 'goo.gl', 'ow.ly', 'is.gd', 'buff.ly', 'rebrand.ly'];
+const RISKY_TLDS = ['.zip', '.mov', '.xyz', '.top', '.click', '.link', '.work', '.support'];
+
+function inspectLinks(text) {
+  const urls = Array.from(new Set(String(text || '').match(/https?:\/\/[^\s<>"'）)]+/gi) || []));
+  return urls.slice(0, 30).map((url) => {
+    const reasons = [];
+    let risk = 'ok';
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') { reasons.push('不是 HTTPS'); risk = 'warn'; }
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(parsed.hostname)) { reasons.push('直接使用 IP'); risk = 'warn'; }
+      if (parsed.hostname.includes('xn--')) { reasons.push('国际化域名'); risk = 'warn'; }
+      if (SHORTENERS.includes(parsed.hostname)) { reasons.push('短链接'); risk = 'warn'; }
+      if (RISKY_TLDS.some((tld) => parsed.hostname.endsWith(tld))) { reasons.push('高风险后缀'); risk = 'bad'; }
+      if (url.length > 160) { reasons.push('地址过长'); if (risk === 'ok') risk = 'warn'; }
+    } catch {
+      reasons.push('地址无效');
+      risk = 'bad';
+    }
+    return { url, risk, reasons };
+  });
 }
 
 function translateMail(item) {
@@ -857,6 +968,15 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ subscription: { product: body.product, plan: body.plan }, user: publicUser(user) });
   }
+  if (route === '/api/dev/usage' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
+    user.usage = blankUsage();
+    const store = aiStore(user);
+    store.log = [];
+    save();
+    return ok({ usage: JSON.parse(JSON.stringify(user.usage)) });
+  }
   if (route === '/api/dev/account' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
@@ -899,7 +1019,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ item: mailView(item, true) });
   }
-  const mailAct = /^\/api\/mail\/([A-Za-z0-9_-]+)\/(action|translate|suggest)$/.exec(route);
+  const mailAct = /^\/api\/mail\/([A-Za-z0-9_-]+)\/(action|translate|suggest|safelink)$/.exec(route);
   if (mailAct && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const box = boxOf(user);
@@ -924,6 +1044,22 @@ async function handle(method, pathname, search, body, headers = {}) {
       save();
       return ok({ item: mailView(item, false) });
     }
+    if (mailAct[2] === 'safelink') {
+      const plan = user.plans.mail || 'free';
+      const quota = QUOTAS.mail[plan] || QUOTAS.mail.free;
+      if (!user.unlimited && quota.safelink > 0 && Number(user.usage.mail.safelink || 0) >= quota.safelink) {
+        return bad(429, 'QUOTA_EXCEEDED', '安全链接额度已用完');
+      }
+      user.usage.mail.safelink = Number(user.usage.mail.safelink || 0) + 1;
+      save();
+      const links = inspectLinks(item.body);
+      return ok({
+        links,
+        scanned: links.length,
+        dangerous: links.filter((link) => link.risk !== 'ok').length,
+        usage: JSON.parse(JSON.stringify(user.usage.mail)),
+      });
+    }
     if (mailAct[2] === 'translate') {
       user.usage.mail.translate = (user.usage.mail.translate || 0) + 1;
       save();
@@ -942,6 +1078,11 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
   if (route === '/api/mail/draft' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const mailQuota = QUOTAS.mail[user.plans.mail || 'free'] || QUOTAS.mail.free;
+    const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
+    if (!user.unlimited && mailQuota.storage > 0 && storedCount >= mailQuota.storage) {
+      return bad(422, 'storage_full', `邮箱容量已满（${mailQuota.storage} 封）`);
+    }
     const item = {
       id: `msg_${hash(String(Date.now()) + Math.random())}`,
       folder: 'drafts',
@@ -963,7 +1104,11 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.to || ''))) return bad(422, 'invalid_recipient', '收件人无效');
     if (!String(body.subject || '').trim()) return bad(422, 'missing_subject', '缺少主题');
-    const quota = QUOTAS.mail[user.plans.mail || 'free'];
+    const quota = QUOTAS.mail[user.plans.mail || 'free'] || QUOTAS.mail.free;
+    const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
+    if (!user.unlimited && quota.storage > 0 && storedCount >= quota.storage) {
+      return bad(422, 'storage_full', `邮箱容量已满（${quota.storage} 封）`);
+    }
     const attachments = (Array.isArray(body.attachments) ? body.attachments : []).map((file) => ({
       name: String(file.name || '附件').slice(0, 120),
       size: Number(file.size) || 0,
@@ -1114,7 +1259,42 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/api/studio/search' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    return ok({ results: searchStudio(user, search.get('q')) });
+    const plan = user.plans.studio || 'free';
+    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
+    if (!user.unlimited && quota.search > 0 && Number(user.usage.studio.search || 0) >= quota.search) {
+      return bad(429, 'QUOTA_EXCEEDED', '资料查阅额度已用完');
+    }
+    user.usage.studio.search = Number(user.usage.studio.search || 0) + 1;
+    save();
+    return ok({ results: searchStudio(user, search.get('q')), usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+  }
+
+  if (route === '/api/studio/suggest' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const plan = user.plans.studio || 'free';
+    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
+    const used = Number(user.usage.studio.suggestion || 0);
+    if (!user.unlimited && quota.suggestion > 0 && used >= quota.suggestion) {
+      return bad(429, 'QUOTA_EXCEEDED', '建议额度已用完');
+    }
+    const code = String(body.code || '').slice(0, 8000);
+    const language = String(body.language || 'javascript').slice(0, 20);
+    const model = modelById('Think-1');
+    const messages = [{
+      role: 'user',
+      content: `当前文件语言是 ${language}。根据这段代码给出下一段实现建议，只给可执行的下一步，不要整段重写。\n\n${code}`,
+    }];
+    const reply = buildReply({ model, thinking: 'high', messages, user });
+    user.usage.studio.suggestion = used + 1;
+    user.usage.studio.credits = Number(((user.usage.studio.credits || 0) + reply.usage.credits).toFixed(4));
+    save();
+    return ok({
+      suggestion: reply.answer,
+      thinking: reply.thinking,
+      model: reply.model,
+      usage: reply.usage,
+      studio: JSON.parse(JSON.stringify(user.usage.studio)),
+    });
   }
 
   if (route === '/api/studio/usage' && method === 'POST') {
@@ -1298,7 +1478,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 });
+    if (!processVisible(apiUser, model)) reply.thinking = null;
+    const log = () => { if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 }); };
+    if (body.stream) return streamV1(reply, log);
+    log();
     return json(200, {
       id: `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`,
       object: 'chat.completion',
@@ -1319,7 +1502,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 });
+    if (!processVisible(apiUser, model)) reply.thinking = null;
+    const log = () => { if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 }); };
+    if (body.stream) return streamAnthropic(reply, log);
+    log();
     return json(200, {
       id: `msg_${hash(String(Date.now())).slice(0, 10)}`,
       type: 'message',
