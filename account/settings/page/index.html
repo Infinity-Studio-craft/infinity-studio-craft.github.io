@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infinity.Inc</title>
+<meta name="description" content="Infinity.Inc：账号、邮件、Studio、InfinityOS 与 InfinityAI。">
+<script>
+(function () {
+  var root = document.documentElement;
+  var appearance = {};
+  var raw = null;
+  try {
+    raw = localStorage.getItem('infinity.appearance.v1');
+    appearance = raw ? (JSON.parse(raw) || {}) : {};
+  } catch (e) {
+    appearance = {};
+  }
+  var theme = appearance.theme || 'default';
+  if (theme === 'system') {
+    theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'default';
+  }
+  if (!raw) {
+    try {
+      var legacy = localStorage.getItem('infinity.theme');
+      if (legacy === 'dark') theme = 'black';
+      if (legacy === 'light') theme = 'default';
+    } catch (e) { /* 忽略 */ }
+  }
+  root.dataset.theme = theme;
+  if (appearance.material) root.dataset.material = appearance.material;
+  if (appearance.renderer) root.dataset.renderer = appearance.renderer;
+  if (appearance.ui3d) root.dataset.ui3d = 'on';
+  if (appearance.immersive) root.dataset.immersive = 'on';
+  if (appearance.floating) root.dataset.floating = 'on';
+  if (appearance.buttonLift === false) root.dataset.buttonLift = 'off';
+  try {
+    var motion = localStorage.getItem('infinity.local.motion');
+    root.dataset.motion = motion === 'off' ? 'off' : 'on';
+  } catch (e) {
+    root.dataset.motion = 'on';
+  }
+})();
+</script>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="bg-grid" aria-hidden="true"></div>
+<header id="site-header"></header>
+<main id="app" tabindex="-1"><div class="boot"><span class="boot-dot"></span><span class="boot-dot"></span><span class="boot-dot"></span></div></main>
+<div id="toast-host" aria-live="polite"></div>
+<div id="modal-host"></div>
+<script>window.__INFINITY_STATIC__=true;</script>
+<script type="module" src="/assets/app.js"></script>
+</body>
+</html>

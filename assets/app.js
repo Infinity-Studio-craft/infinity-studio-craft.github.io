@@ -4,6 +4,7 @@ import { boot, render, route } from './core.js';
 import { home, productPage, docsPage, archivePage, versionsPage, releasePage, downloadPage, thankPage, subscribePage, payPage, subscribeFinishPage, signoutPage } from './views/public.js';
 import { authEntry } from './views/auth.js';
 import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
+import { pageSettings } from './views/appearance.js';
 import { mailApp, mailSettings } from './views/mail.js';
 import { studioApp } from './views/studio.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
@@ -75,6 +76,7 @@ export function registerRoutes() {
   route('/account/mydata', myData);
   route('/account/mydata/edit', myDataEdit);
   route('/account/settings', settings);
+  route('/account/settings/page', pageSettings);
   route('/account/close', closeAccount);
   route('/account/close/:sub', closeAccount);
   route('/account/close/:sub/:leaf', closeAccount);

@@ -7,13 +7,38 @@
 <meta name="description" content="Infinity.Inc：账号、邮件、Studio、InfinityOS 与 InfinityAI。">
 <script>
 (function () {
+  var root = document.documentElement;
+  var appearance = {};
+  var raw = null;
   try {
-    var theme = localStorage.getItem('infinity.theme');
-    document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-    var motion = localStorage.getItem('infinity.local.motion');
-    document.documentElement.dataset.motion = motion === 'off' ? 'off' : 'on';
+    raw = localStorage.getItem('infinity.appearance.v1');
+    appearance = raw ? (JSON.parse(raw) || {}) : {};
   } catch (e) {
-    document.documentElement.dataset.theme = 'light';
+    appearance = {};
+  }
+  var theme = appearance.theme || 'default';
+  if (theme === 'system') {
+    theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'default';
+  }
+  if (!raw) {
+    try {
+      var legacy = localStorage.getItem('infinity.theme');
+      if (legacy === 'dark') theme = 'black';
+      if (legacy === 'light') theme = 'default';
+    } catch (e) { /* 忽略 */ }
+  }
+  root.dataset.theme = theme;
+  if (appearance.material) root.dataset.material = appearance.material;
+  if (appearance.renderer) root.dataset.renderer = appearance.renderer;
+  if (appearance.ui3d) root.dataset.ui3d = 'on';
+  if (appearance.immersive) root.dataset.immersive = 'on';
+  if (appearance.floating) root.dataset.floating = 'on';
+  if (appearance.buttonLift === false) root.dataset.buttonLift = 'off';
+  try {
+    var motion = localStorage.getItem('infinity.local.motion');
+    root.dataset.motion = motion === 'off' ? 'off' : 'on';
+  } catch (e) {
+    root.dataset.motion = 'on';
   }
 })();
 </script>

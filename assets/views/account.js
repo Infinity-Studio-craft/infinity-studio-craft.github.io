@@ -17,6 +17,7 @@ function sideNav(active) {
     <a href="/account" class="${active === 'home' ? 'active' : ''}">账户主页</a>
     ${item('/account/mydata', '个人信息', 'mydata')}
     ${item('/account/settings', '设置', 'settings')}
+    ${item('/account/settings/page', '页面', 'page')}
     ${item('/account/myspace', '个人空间', 'myspace')}
     ${item('/account/myspace/project', '项目', 'projects')}
     ${item('/account/myspace/settings', '空间设置', 'spacesettings')}
@@ -32,6 +33,10 @@ function sideNav(active) {
 
 function layout(active, body) {
   return `<div class="account-grid">${sideNav(active)}<div class="stack">${body}</div></div>`;
+}
+
+export function accountLayout(active, body) {
+  return layout(active, body);
 }
 
 function planBadge(plan) {
@@ -149,18 +154,12 @@ export function settings(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const settings = user.settings || {};
-  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 
   root.innerHTML = layout('settings', `
     ${sectionHead('设置', '')}
     <div class="card stack" id="appearance">
       <h3>外观</h3>
-      <div class="row"><span class="small muted" style="width:88px">主题</span>
-        <select id="set-theme" style="max-width:180px">
-          <option value="light" ${theme === 'light' ? 'selected' : ''}>浅色</option>
-          <option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色</option>
-        </select>
-      </div>
+      <div class="row"><span class="small muted" style="width:88px">页面</span><a class="btn sm" href="/account/settings/page">主题、材质与交互</a></div>
       <label class="switch"><input type="checkbox" id="set-motion" ${settings.motion === 'off' ? '' : 'checked'}><span class="track"></span><span>界面动效</span></label>
     </div>
 
@@ -207,12 +206,6 @@ export function settings(root, context) {
     toast('已保存', 'ok');
   };
 
-  root.querySelector('#set-theme').addEventListener('change', (event) => {
-    const value = event.currentTarget.value;
-    document.documentElement.dataset.theme = value;
-    try { localStorage.setItem('infinity.theme', value); } catch (e) { /* ignore */ }
-    save({ theme: value });
-  });
   root.querySelector('#set-motion').addEventListener('change', (event) => {
     const value = event.currentTarget.checked ? 'on' : 'off';
     document.documentElement.dataset.motion = value;

@@ -950,7 +950,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (body.display_name) user.display_name = String(body.display_name).slice(0, 40);
     if (typeof body.bio === 'string') user.bio = body.bio.slice(0, 280);
     if (body.email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) user.email = body.email;
-    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking', 'signature']) if (key in body.settings) user.settings[key] = body.settings[key];
+    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking', 'signature', 'appearance']) if (key in body.settings) user.settings[key] = body.settings[key];
     save();
     return ok({ user: publicUser(user) });
   }

@@ -18,18 +18,240 @@ export function loginPathOf(product) {
   return { mail: '/mail/login', studio: '/studio/login', ai: '/ai/login' }[product] || '/login';
 }
 
+/* ------------------------------------------------------------ 页面外观 */
+
+const APPEARANCE_KEY = 'infinity.appearance.v1';
+const hadLocalAppearance = (() => {
+  try { return Boolean(localStorage.getItem(APPEARANCE_KEY)); } catch { return false; }
+})();
+
+export const THEME_PRESETS = [
+  ['default', '默认'],
+  ['system', '跟随系统'],
+  ['white', '白色'],
+  ['bright', '亮白色'],
+  ['black', '黑色'],
+  ['deepblack', '深黑色'],
+  ['lightgray', '浅灰色'],
+  ['darkgray', '深灰色'],
+];
+
+export const MATERIAL_PRESETS = [
+  ['default', '默认'],
+  ['acrylic', '亚克力'],
+  ['thin', '薄亚克力'],
+  ['frosted', '毛玻璃'],
+  ['mica', '云母'],
+  ['mica-alt', '云母Alt'],
+  ['water', '水波'],
+];
+
+export const WALLPAPER_PRESETS = [
+  ['none', '无', ''],
+  ['aurora', '极光', 'linear-gradient(135deg,#667eea 0%,#764ba2 50%,#f093fb 100%)'],
+  ['sunset', '日落', 'linear-gradient(135deg,#ff9a9e 0%,#fad0c4 50%,#fbc2eb 100%)'],
+  ['ocean', '海洋', 'linear-gradient(135deg,#2193b0 0%,#6dd5ed 100%)'],
+  ['mesh', '网格', 'radial-gradient(at 18% 18%, #a7f3d0 0, transparent 48%), radial-gradient(at 82% 4%, #bfdbfe 0, transparent 50%), radial-gradient(at 62% 92%, #fbcfe8 0, transparent 52%)'],
+];
+
+export const ACCENT_PRESETS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6'];
+
+export const DEFAULT_APPEARANCE = {
+  sync: false,
+  theme: 'default',
+  accent: '',
+  wallpaper: 'none',
+  material: 'default',
+  ripple: true,
+  buttonLift: true,
+  pointerDepth: false,
+  pointerDepthValue: 40,
+  immersive: false,
+  ui3d: false,
+  ui3dDepth: 30,
+  floating: false,
+  floatingHeight: 20,
+  renderer: 'vulkan',
+  renderMode: 'async',
+};
+
+function loadAppearance() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
+    return { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+  } catch {
+    return { ...DEFAULT_APPEARANCE };
+  }
+}
+
+let appearance = loadAppearance();
+
+export function getAppearance() {
+  return { ...appearance };
+}
+
+function colorMix(hex, target, ratio) {
+  const parse = (value) => {
+    const text = String(value || '').replace('#', '');
+    if (text.length !== 6) return [0, 0, 0];
+    return [0, 2, 4].map((index) => parseInt(text.slice(index, index + 2), 16));
+  };
+  const from = parse(hex);
+  const to = parse(target);
+  const blend = from.map((value, index) => Math.round(value + (to[index] - value) * ratio));
+  return `#${blend.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function applyAccent(accent) {
+  const root = document.documentElement;
+  if (!accent) {
+    for (const name of ['--accent', '--accent-hover', '--accent-soft', '--accent-border']) root.style.removeProperty(name);
+    return;
+  }
+  const dark = ['black', 'deepblack', 'darkgray'].includes(root.dataset.theme);
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-hover', colorMix(accent, dark ? '#ffffff' : '#000000', 0.14));
+  root.style.setProperty('--accent-soft', colorMix(accent, dark ? '#101014' : '#ffffff', 0.86));
+  root.style.setProperty('--accent-border', colorMix(accent, dark ? '#101014' : '#ffffff', 0.6));
+}
+
+function resolvedTheme(theme) {
+  if (theme !== 'system') return theme;
+  try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'default'; } catch { return 'default'; }
+}
+
+function applyWallpaper() {
+  const value = appearance.wallpaper || 'none';
+  const preset = WALLPAPER_PRESETS.find(([id]) => id === value);
+  const custom = value.startsWith('data:image/');
+  const image = preset ? preset[2] : custom ? `url("${value}")` : 'none';
+  document.documentElement.style.setProperty('--wallpaper-image', image);
+  document.documentElement.dataset.wallpaper = preset ? value : custom ? 'custom' : 'none';
+  const layer = document.getElementById('wallpaper');
+  if (layer) layer.style.opacity = image === 'none' ? '0' : custom ? '0.62' : '0.55';
+}
+
+let appearanceBound = false;
+let rippleBound = false;
+
+function onPointerMove(event) {
+  const root = document.documentElement;
+  if (appearance.pointerDepth) {
+    root.style.setProperty('--mx', `${event.clientX}px`);
+    root.style.setProperty('--my', `${event.clientY}px`);
+  }
+  if (appearance.ui3d) {
+    const intensity = (Number(appearance.ui3dDepth) || 30) / 100 * 6;
+    root.style.setProperty('--tilt-x', `${(0.5 - event.clientY / window.innerHeight) * intensity}deg`);
+    root.style.setProperty('--tilt-y', `${(event.clientX / window.innerWidth - 0.5) * intensity}deg`);
+  }
+}
+
+function onRipple(event) {
+  if (!appearance.ripple) return;
+  const target = event.target;
+  if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  const node = document.createElement('span');
+  node.className = 'click-ripple';
+  node.style.left = `${event.clientX}px`;
+  node.style.top = `${event.clientY}px`;
+  document.body.appendChild(node);
+  setTimeout(() => node.remove(), 700);
+}
+
+function ensureLayers() {
+  if (document.body && !document.getElementById('wallpaper')) {
+    const layer = document.createElement('div');
+    layer.id = 'wallpaper';
+    layer.className = 'wallpaper';
+    document.body.prepend(layer);
+  }
+  if (document.body && !document.getElementById('pointer-glow')) {
+    const glow = document.createElement('div');
+    glow.id = 'pointer-glow';
+    glow.className = 'pointer-glow';
+    document.body.appendChild(glow);
+  }
+  if (!appearanceBound) {
+    appearanceBound = true;
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+  }
+  if (!rippleBound) {
+    rippleBound = true;
+    document.addEventListener('pointerdown', onRipple, true);
+  }
+  const existing = document.getElementById('immersive-exit');
+  if (appearance.immersive && !existing) {
+    const button = document.createElement('button');
+    button.id = 'immersive-exit';
+    button.className = 'immersive-exit';
+    button.type = 'button';
+    button.textContent = '退出沉浸';
+    button.addEventListener('click', () => saveAppearance({ immersive: false }));
+    document.body.appendChild(button);
+  }
+  if (!appearance.immersive && existing) existing.remove();
+}
+
+export function applyAppearance() {
+  const root = document.documentElement;
+  root.dataset.theme = resolvedTheme(appearance.theme);
+  root.dataset.appearance = appearance.theme;
+  root.dataset.material = appearance.material || 'default';
+  root.dataset.renderer = appearance.renderer || 'vulkan';
+  root.dataset.renderMode = appearance.renderMode || 'async';
+  root.dataset.ripple = appearance.ripple ? 'on' : 'off';
+  root.dataset.buttonLift = appearance.buttonLift ? 'on' : 'off';
+  root.dataset.pointerDepth = appearance.pointerDepth ? 'on' : 'off';
+  root.dataset.ui3d = appearance.ui3d ? 'on' : 'off';
+  root.dataset.floating = appearance.floating ? 'on' : 'off';
+  root.dataset.immersive = appearance.immersive ? 'on' : 'off';
+  root.style.setProperty('--pointer-depth', String(Number(appearance.pointerDepthValue) || 0));
+  root.style.setProperty('--pointer-opacity', appearance.pointerDepth ? String((Number(appearance.pointerDepthValue) || 0) / 100 * 0.4) : '0');
+  root.style.setProperty('--ui3d-depth', String(Number(appearance.ui3dDepth) || 0));
+  root.style.setProperty('--float-height', String(Number(appearance.floatingHeight) || 0));
+  applyAccent(appearance.accent);
+  ensureLayers();
+  applyWallpaper();
+}
+
+export function saveAppearance(patch) {
+  appearance = { ...appearance, ...patch };
+  try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
+  applyAppearance();
+  if (state.session && state.session.authenticated && (appearance.sync || patch.sync === false)) {
+    api('/api/account', { method: 'PATCH', body: { settings: { appearance } } }).catch(() => null);
+  }
+  return { ...appearance };
+}
+
+export function resetAppearance() {
+  appearance = { ...DEFAULT_APPEARANCE };
+  try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
+  applyAppearance();
+  if (state.session && state.session.authenticated) {
+    api('/api/account', { method: 'PATCH', body: { settings: { appearance } } }).catch(() => null);
+  }
+  return { ...appearance };
+}
+
 export function applyUserSettings(session) {
   const user = session && session.authenticated ? session.user : null;
-  if (!user || !user.settings) return;
-  const theme = user.settings.theme;
-  if (theme === 'light' || theme === 'dark') {
-    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('infinity.theme', theme); } catch { /* 忽略 */ }
+  if (user && user.settings) {
+    const cloud = user.settings.appearance;
+    if (cloud && typeof cloud === 'object' && cloud.sync) {
+      appearance = { ...DEFAULT_APPEARANCE, ...cloud };
+      try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
+    } else if (!hadLocalAppearance && !cloud) {
+      if (user.settings.theme === 'dark') appearance.theme = 'black';
+      if (user.settings.theme === 'light') appearance.theme = 'default';
+    }
+    if (user.settings.motion === 'on' || user.settings.motion === 'off') {
+      document.documentElement.dataset.motion = user.settings.motion;
+      try { localStorage.setItem('infinity.local.motion', user.settings.motion); } catch { /* 忽略 */ }
+    }
   }
-  if (user.settings.motion === 'on' || user.settings.motion === 'off') {
-    document.documentElement.dataset.motion = user.settings.motion;
-    try { localStorage.setItem('infinity.local.motion', user.settings.motion); } catch { /* 忽略 */ }
-  }
+  applyAppearance();
 }
 
 export function signupPathOf(product) {
@@ -277,6 +499,29 @@ export function skeletonBlock(lines = 3) {
 // 先把所有小块挂上去，再各自加载；任何一块慢或失败都不影响其他块和页面操作。
 export function mountChunks(host, chunks) {
   if (!host) return;
+  if (getAppearance().renderMode === 'sync') {
+    host.innerHTML = `<section class="chunk">${skeletonBlock(6)}</section>`;
+    (async () => {
+      const parts = [];
+      const hooks = [];
+      for (const chunk of chunks) {
+        try {
+          const html = chunk.load ? await chunk.load(document.createElement('section')) : chunk.html;
+          parts.push(`<section class="chunk"${chunk.span ? ' style="grid-column:1 / -1"' : ''}>${typeof html === 'string' ? html : chunk.placeholder || ''}</section>`);
+          hooks.push(chunk.after || null);
+        } catch {
+          parts.push(`<section class="chunk"><div class="chunk-error">${esc(chunk.error || '这一块加载失败')}</div></section>`);
+          hooks.push(null);
+        }
+      }
+      if (!host.isConnected) return;
+      host.innerHTML = parts.join('');
+      hooks.forEach((hook, index) => {
+        if (hook && host.children[index]) hook(host.children[index]);
+      });
+    })();
+    return;
+  }
   host.innerHTML = chunks.map((chunk, index) => `<section class="chunk" data-chunk="${index}">${chunk.placeholder || skeletonBlock(chunk.lines || 3)}</section>`).join('');
   chunks.forEach((chunk, index) => {
     const node = host.querySelector(`[data-chunk="${index}"]`);
@@ -350,12 +595,7 @@ export async function render() {
   if (token !== renderToken) return;
 
   if (!state.session || !state.session.authenticated) {
-    try {
-      const theme = localStorage.getItem('infinity.theme');
-      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
-      const motion = localStorage.getItem('infinity.local.motion');
-      document.documentElement.dataset.motion = motion === 'off' ? 'off' : 'on';
-    } catch { /* 忽略 */ }
+    applyAppearance();
   }
 
   let matched = null;
@@ -412,14 +652,14 @@ function paintHeader(path) {
     ['/ai', 'InfinityAI', '/ai'],
   ];
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
-  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const isDark = ['black', 'deepblack', 'darkgray'].includes(document.documentElement.dataset.theme);
   header.innerHTML = `<div class="nav">
     <a class="brand" href="/"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></a>
     <nav class="nav-links">
       ${links.map(([href, label, base]) => `<a href="${href}" class="${active(base)}">${label}</a>`).join('')}
     </nav>
     <div class="nav-right">
-      <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${theme === 'light' ? '☾' : '☀'}</button>
+      <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${isDark ? '☀' : '☾'}</button>
       <button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 2a4 4 0 0 0-4 4v2.6L2.8 10.8a.55.55 0 0 0 .46.87h9.48a.55.55 0 0 0 .46-.87L12 8.6V6a4 4 0 0 0-4-4Z"/>
@@ -443,12 +683,8 @@ function paintHeader(path) {
   const toggle = document.getElementById('theme-toggle');
   if (toggle) {
     toggle.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-      document.documentElement.dataset.theme = next;
-      try { localStorage.setItem('infinity.theme', next); } catch { /* 忽略 */ }
-      if (state.session && state.session.authenticated) {
-        api('/api/account', { method: 'PATCH', body: { settings: { theme: next } } }).catch(() => null);
-      }
+      const dark = ['black', 'deepblack', 'darkgray'].includes(document.documentElement.dataset.theme);
+      saveAppearance({ theme: dark ? 'default' : 'black' });
       paintHeader(path);
     });
   }
@@ -518,10 +754,19 @@ export function sectionHead(title, description, action = '') {
 
 export async function boot() {
   try {
-    const stored = localStorage.getItem('infinity.theme');
-    if (stored === 'light' || stored === 'dark') document.documentElement.dataset.theme = stored;
     const motion = localStorage.getItem('infinity.local.motion');
     document.documentElement.dataset.motion = motion === 'off' ? 'off' : 'on';
+    if (!hadLocalAppearance) {
+      const legacy = localStorage.getItem('infinity.theme');
+      if (legacy === 'dark') appearance.theme = 'black';
+      if (legacy === 'light') appearance.theme = 'default';
+    }
+  } catch { /* 忽略 */ }
+  applyAppearance();
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (appearance.theme === 'system') applyAppearance();
+    });
   } catch { /* 忽略 */ }
 
   const [session, catalog] = await Promise.all([
