@@ -1,9 +1,15 @@
 // InfinityAI 对话页：/ai/chat。历史存进 GitHub 私有仓库的 Release。
 
-import { api, esc, fmtDate, toast } from '../core.js';
+import { api, esc, fmtDate, toast, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
+import { renderMarkdown } from '../markdown.js';
 
 const LOCAL_KEY = 'infinity.chat.local';
+
+function chatSettings() {
+  const session = sessionState.session;
+  return (session && session.authenticated && session.user && session.user.settings) || {};
+}
 
 const state = {
   token: '',
@@ -27,30 +33,9 @@ function escText(value) {
     .replace(/>/g, '&gt;');
 }
 
-function showThinkingEnabled() {
-  try { return (localStorage.getItem('infinity.local.show_thinking') || 'on') !== 'off'; } catch { return true; }
-}
+function showThinkingEnabled() { return chatSettings().show_thinking !== 'off'; }
 
-function preferredThinking() {
-  try { return localStorage.getItem('infinity.local.thinking') || 'high'; } catch { return 'high'; }
-}
-
-function renderBody(text) {
-  const parts = String(text).split(/```/);
-  let out = '';
-  parts.forEach((part, index) => {
-    if (index % 2 === 1) {
-      const lines = part.replace(/^\n/, '').split('\n');
-      const first = lines[0].trim();
-      const hasLang = /^[a-zA-Z0-9+#]+$/.test(first);
-      const code = hasLang ? lines.slice(1).join('\n') : lines.join('\n');
-      out += `<pre class="code">${escText(code)}</pre>`;
-    } else {
-      out += escText(part).replace(/`([^`]+)`/g, '<code>$1</code>');
-    }
-  });
-  return out;
-}
+function preferredThinking() { return chatSettings().thinking || 'high'; }
 
 function localStore() {
   try {
@@ -163,7 +148,7 @@ export function chatView(root) {
     thread.innerHTML = state.messages.map((message) => `<div class="msg ${message.role}">
       <div class="who">${message.role === 'user' ? '你' : 'InfinityAI'}</div>
       ${message.thinking && showThinkingEnabled() ? `<details class="think"><summary>思考过程</summary><div>${escText(message.thinking)}</div></details>` : ''}
-      <div class="body">${renderBody(message.content)}</div>
+      <div class="body">${message.role === 'user' ? escText(message.content) : renderMarkdown(message.content)}</div>
     </div>`).join('');
     thread.scrollTop = thread.scrollHeight;
   };
@@ -317,7 +302,7 @@ export function chatView(root) {
             }
           } else if (event.type === 'delta') {
             bubble.content += event.delta;
-            bodyBox.innerHTML = renderBody(bubble.content);
+            bodyBox.innerHTML = renderMarkdown(bubble.content);
             thread.scrollTop = thread.scrollHeight;
           } else if (event.type === 'notice') {
             status.textContent = event.text;

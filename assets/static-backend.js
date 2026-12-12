@@ -448,6 +448,35 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ ...sessionPayload(target), github: { login: identity.login, avatar: identity.avatar } });
   }
 
+  if (route === '/api/auth/provider' && method === 'POST') {
+    const mode = body.mode === 'signup' ? 'signup' : 'login';
+    if (!verify(body.gate, mode).valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
+    const provider = ['github', 'discord', 'microsoft', 'google'].includes(body.provider) ? body.provider : null;
+    if (!provider) return bad(400, 'UNSUPPORTED_PROVIDER', '不支持的登录方式');
+    const profile = body.profile || {};
+    const raw = String(profile.login || String(profile.email || '').split('@')[0] || '').toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 30);
+    if (!raw) return bad(422, 'INVALID_PROFILE', '无法识别账号');
+    let target = findUser(ns, raw);
+    if (!target) {
+      target = makeUserRecord(ns, {
+        username: raw,
+        displayName: profile.name || profile.login || raw,
+        email: profile.email || `${provider}@infinity.inc`,
+        password: null,
+        provider,
+      });
+      db.users[ns][raw] = target;
+      save();
+    } else if (target.provider !== provider && target.role !== 'developer') {
+      return bad(409, 'USERNAME_TAKEN', '该用户名已被占用');
+    }
+    const gate = await secondFactor(target, body.code);
+    if (gate) return gate;
+    db.sessions[ns] = target.username;
+    save();
+    return ok(sessionPayload(target));
+  }
+
   if (route === '/api/auth/totp' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     return ok({ enabled: Boolean(user.totp && user.totp.enabled) });
@@ -542,7 +571,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (body.display_name) user.display_name = String(body.display_name).slice(0, 40);
     if (typeof body.bio === 'string') user.bio = body.bio.slice(0, 280);
     if (body.email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) user.email = body.email;
-    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language']) if (key in body.settings) user.settings[key] = body.settings[key];
+    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking']) if (key in body.settings) user.settings[key] = body.settings[key];
     save();
     return ok({ user: publicUser(user) });
   }

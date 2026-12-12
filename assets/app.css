@@ -720,3 +720,95 @@ hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
   transition: none !important;
   animation: none !important;
 }
+
+/* ------------------------------------------------------------------ 细节与动效 */
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+main > * { animation: page-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+.btn, .icon-btn, .product-tile, .chat-item, .mail-item, .side-nav a {
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.16s ease, transform 0.08s ease, color 0.12s ease;
+}
+.btn:active, .icon-btn:active { transform: scale(0.985); }
+
+.nav-links a { transition: color 0.12s ease, background 0.12s ease; }
+.nav-links a.active::after { transition: transform 0.18s ease; }
+
+.card { transition: box-shadow 0.18s ease, border-color 0.18s ease; }
+.grid > .card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07); }
+[data-theme="dark"] .grid > .card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36); }
+
+.product-tile { overflow: hidden; }
+.product-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 0.18s ease;
+}
+.product-tile { position: relative; }
+.product-tile:hover::before { transform: scaleY(1); }
+
+tbody tr { transition: background 0.1s ease; }
+tbody tr:hover { background: var(--layer-2); }
+
+main a:not(.btn):not(.product-tile):not(.brand):not(.card) {
+  text-decoration: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0 1px;
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  transition: background-size 0.16s ease;
+}
+main a:not(.btn):not(.product-tile):not(.brand):not(.card):hover { background-size: 100% 1px; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 45%, transparent); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.modal { animation: modal-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modal-mask { animation: fade-in 0.16s ease both; }
+@keyframes fade-in { from { opacity: 0; } }
+
+.toast { animation: toast-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+.msg .body, .mail-read .body { transition: none; }
+
+.step-dot { transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }
+
+.avatar { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+/* ------------------------------------------------------------------ 对话 Markdown */
+
+.msg.assistant .body { white-space: normal; }
+.msg .body p { margin: 0 0 8px; }
+.msg .body p:last-child { margin-bottom: 0; }
+.msg .body h2, .msg .body h3, .msg .body h4, .msg .body h5 { margin: 12px 0 6px; font-size: 15px; }
+.msg .body ul, .msg .body ol { margin: 6px 0 8px; padding-left: 20px; }
+.msg .body li { margin: 2px 0; }
+.msg .body blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--line-strong); color: var(--text-2); }
+.msg .body table { font-size: 13px; margin: 8px 0; }
+.msg .body th, .msg .body td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.msg .body pre.code { margin: 8px 0; }
+.msg .body code { background: var(--layer-3); padding: 1px 4px; border-radius: 3px; font-family: var(--mono); font-size: 12.5px; }
+.msg .body pre.code code { background: none; padding: 0; }
+.msg .body a { text-decoration: underline; }
+.msg .body hr { margin: 10px 0; }

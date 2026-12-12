@@ -19,7 +19,7 @@ export function aiHome(root, context) {
   <section class="hero" style="padding-bottom:24px">
     <div class="eyebrow">InfinityAI</div>
     <h1>对话、<span class="gradient-text">平台</span>，两种接口格式。</h1>
-    <p class="lede">同一份模型目录，既能在这里对话，也能用 OpenAI 或 Anthropic 的格式接入你自己的服务。</p>
+    <p class="lede">同一份模型目录，对话与接口共用。</p>
     <div class="hero-actions">
       <a class="btn primary" href="/ai/chat">打开对话</a>
       <a class="btn" href="/ai/platform">API 平台</a>
@@ -77,7 +77,7 @@ export function aiPlatform(root, context) {
   <section class="hero" style="padding-bottom:20px">
     <div class="eyebrow">InfinityAI Platform</div>
     <h1>API 平台</h1>
-    <p class="lede">把模型接进你自己的服务：控制台看用量与模型范围，文档给请求与错误码。</p>
+    <p class="lede">控制台与文档。</p>
     <div class="hero-actions">
       <a class="btn primary" href="/ai/platform/console">打开控制台</a>
       <a class="btn" href="/ai/platform/docs">接口文档</a>

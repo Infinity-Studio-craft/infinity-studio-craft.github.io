@@ -80,7 +80,7 @@ export function home(root) {
   </section>
 
   <section class="section" id="products">
-    ${sectionHead('产品', '每个产品都可以单独订阅，账号与邮件跟随主账号。')}
+    ${sectionHead('产品', '')}
     <div class="grid auto">
       ${SUITE.map((item) => `<a class="product-tile" href="${item.href}">
         <div class="name">${esc(item.name)}</div>
@@ -91,7 +91,7 @@ export function home(root) {
   </section>
 
   <section class="section">
-    ${sectionHead('同一套账号', '一个身份走完所有产品。')}
+    ${sectionHead('同一套账号', '')}
     <div class="grid cols-3">
       <div class="card">
         <h3>一次登录</h3>
@@ -109,7 +109,7 @@ export function home(root) {
   </section>
 
   <section class="section">
-    ${sectionHead('模型目录', '按规格开放，思考档位可选。')}
+    ${sectionHead('模型目录', '')}
     <div class="card" style="padding:0;overflow:hidden">
       <table>
         <thead><tr><th>模型</th><th>上下文</th><th>思考档位</th><th>开源</th></tr></thead>
@@ -220,7 +220,7 @@ export function docsPage(productId) {
       <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a></div>
       <div class="eyebrow">文档</div>
       <h1>${esc(meta.name)} 文档</h1>
-      <p class="lede">四件事：装好、登录、选模型、出问题怎么查。</p>
+      
       <div class="stack" style="margin-top:10px">
         ${meta.docs.map(([title, text], index) => `<div class="card">
           <div class="row" style="align-items:flex-start"><span class="badge accent">${String(index + 1).padStart(2, '0')}</span><h3 style="margin:0">${esc(title)}</h3></div>

@@ -149,62 +149,36 @@ export function myDataEdit(root, context) {
 export function settings(root, context) {
   const user = requireUser(context);
   if (!user) return;
-  const local = {
-    get(key, fallback) {
-      try {
-        const value = localStorage.getItem(`infinity.local.${key}`);
-        return value === null ? fallback : value;
-      } catch { return fallback; }
-    },
-    set(key, value) {
-      try { localStorage.setItem(`infinity.local.${key}`, String(value)); } catch { /* 忽略 */ }
-    },
-  };
+  const settings = user.settings || {};
   const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-  const motion = local.get('motion', 'on');
 
   root.innerHTML = layout('settings', `
     ${sectionHead('设置', '')}
-
-    <div class="card stack" id="page-settings">
-      <h3>页面设置</h3>
-      <div class="small faint">只影响这台设备的浏览器。</div>
-      <label class="field"><span>主题</span>
-        <select name="theme">
+    <div class="card stack" id="appearance">
+      <h3>外观</h3>
+      <div class="row"><span class="small muted" style="width:88px">主题</span>
+        <select id="set-theme" style="max-width:180px">
           <option value="light" ${theme === 'light' ? 'selected' : ''}>浅色</option>
           <option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色</option>
         </select>
-      </label>
-      <label class="switch"><input type="checkbox" name="motion" ${motion === 'on' ? 'checked' : ''}><span class="track"></span><span>界面动效</span></label>
+      </div>
+      <label class="switch"><input type="checkbox" id="set-motion" ${settings.motion === 'off' ? '' : 'checked'}><span class="track"></span><span>界面动效</span></label>
     </div>
 
-    <form class="card stack" id="account-settings">
-      <h3>个人设置</h3>
-      <div class="small faint">跟着账号保存在云端，换设备也保留。</div>
-      <label class="switch"><input type="checkbox" name="notifications" ${user.settings.notifications ? 'checked' : ''}><span class="track"></span><span>产品更新与安全提醒</span></label>
-      <label class="field"><span>语言</span>
-        <select name="language">
-          <option value="zh" ${user.settings.language !== 'en' ? 'selected' : ''}>中文</option>
-          <option value="en" ${user.settings.language === 'en' ? 'selected' : ''}>English</option>
+    <div class="card stack" id="conversation">
+      <h3>对话</h3>
+      <div class="row"><span class="small muted" style="width:88px">思考档位</span>
+        <select id="set-thinking" style="max-width:180px">
+          ${['off', 'low', 'high', 'xhigh', 'max', 'full'].map((level) => `<option value="${level}" ${(settings.thinking || 'high') === level ? 'selected' : ''}>${level}</option>`).join('')}
         </select>
-      </label>
-      <div class="row"><button class="btn primary" type="submit">保存到云端</button></div>
-    </form>
+      </div>
+      <label class="switch"><input type="checkbox" id="set-showthinking" ${settings.show_thinking === 'off' ? '' : 'checked'}><span class="track"></span><span>展示思考过程</span></label>
+      <label class="switch"><input type="checkbox" id="set-notify" ${settings.notifications ? 'checked' : ''}><span class="track"></span><span>更新与安全提醒</span></label>
+    </div>
 
     <div class="card stack" id="security-card">
       <h3>两步验证</h3>
       <div id="totp-state"></div>
-    </div>
-
-    <div class="card stack" id="local-settings">
-      <h3>本机设置</h3>
-      <div class="small faint">只保存在这台设备，不随账号同步。</div>
-      <label class="field"><span>对话默认思考档位</span>
-        <select name="thinking">
-          ${['off', 'low', 'high', 'xhigh', 'max', 'full'].map((level) => `<option value="${level}" ${local.get('thinking', 'high') === level ? 'selected' : ''}>${level}</option>`).join('')}
-        </select>
-      </label>
-      <label class="switch"><input type="checkbox" name="show_thinking" ${local.get('show_thinking', 'on') === 'on' ? 'checked' : ''}><span class="track"></span><span>对话页展示思考过程</span></label>
     </div>
 
     ${user.role === 'developer' ? `<form class="card stack" id="dev-form">
@@ -215,59 +189,43 @@ export function settings(root, context) {
             ${['free', 'go', 'pro', 'proplus', 'ultra', 'max'].map((plan) => `<option value="${plan}" ${user.plans[key] === plan ? 'selected' : ''}>${esc(PLAN_LABEL[plan])}</option>`).join('')}
           </select></label>`).join('')}
       </div>
-      <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量使用全部模型</span></label>
+      <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量</span></label>
       <div class="row"><button class="btn primary" type="submit">应用</button></div>
     </form>` : ''}
+
     <div class="card">
       <h3>会话</h3>
-      <p class="muted small">当前浏览器的会话有效期七天；退出登录会立即让它失效。</p>
       <a class="btn sm" href="/signout">退出登录</a>
     </div>`);
   document.title = '设置 · Infinity.Inc';
 
-  const pageForm = root.querySelector('#page-settings');
-  pageForm.querySelector('[name=theme]').addEventListener('change', (event) => {
+  const save = async (patch, apply) => {
+    const response = await api('/api/account', { method: 'PATCH', body: { settings: patch } }).catch(() => null);
+    if (!response || !response.ok) { toast('保存失败', 'bad'); return; }
+    if (apply) apply();
+    const { refreshSession } = await import('../core.js');
+    await refreshSession();
+    toast('已保存', 'ok');
+  };
+
+  root.querySelector('#set-theme').addEventListener('change', (event) => {
     const value = event.currentTarget.value;
     document.documentElement.dataset.theme = value;
-    try { localStorage.setItem('infinity.theme', value); } catch { /* 忽略 */ }
-    toast('主题已切换', 'ok');
+    save({ theme: value });
   });
-  pageForm.querySelector('[name=motion]').addEventListener('change', (event) => {
+  root.querySelector('#set-motion').addEventListener('change', (event) => {
     const value = event.currentTarget.checked ? 'on' : 'off';
-    local.set('motion', value);
-    document.documentElement.dataset.motion = value === 'off' ? 'off' : 'on';
-    toast('已保存', 'ok');
+    document.documentElement.dataset.motion = value;
+    save({ motion: value });
   });
-
-  const accountForm = root.querySelector('#account-settings');
-  accountForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const data = new FormData(accountForm);
-    await busy(accountForm.querySelector('button[type=submit]'), async () => {
-      const response = await api('/api/account', {
-        method: 'PATCH',
-        body: {
-          settings: {
-            notifications: data.get('notifications') === 'on',
-            language: data.get('language'),
-          },
-        },
-      });
-      if (!response.ok) { toast('保存失败', 'bad'); return; }
-      const { refreshSession } = await import('../core.js');
-      await refreshSession();
-      toast('已保存到云端', 'ok');
-    });
+  root.querySelector('#set-thinking').addEventListener('change', (event) => {
+    save({ thinking: event.currentTarget.value });
   });
-
-  const localForm = root.querySelector('#local-settings');
-  localForm.querySelector('[name=thinking]').addEventListener('change', (event) => {
-    local.set('thinking', event.currentTarget.value);
-    toast('已保存到本机', 'ok');
+  root.querySelector('#set-showthinking').addEventListener('change', (event) => {
+    save({ show_thinking: event.currentTarget.checked ? 'on' : 'off' });
   });
-  localForm.querySelector('[name=show_thinking]').addEventListener('change', (event) => {
-    local.set('show_thinking', event.currentTarget.checked ? 'on' : 'off');
-    toast('已保存到本机', 'ok');
+  root.querySelector('#set-notify').addEventListener('change', (event) => {
+    save({ notifications: event.currentTarget.checked });
   });
 
   const devForm = root.querySelector('#dev-form');
@@ -284,7 +242,7 @@ export function settings(root, context) {
         if (!response.ok) { toast('保存失败', 'bad'); return; }
         const { refreshSession } = await import('../core.js');
         await refreshSession();
-        toast('开发者设置已应用', 'ok');
+        toast('已应用', 'ok');
       });
     });
   }

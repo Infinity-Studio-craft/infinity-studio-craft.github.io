@@ -18,6 +18,13 @@ export function loginPathOf(product) {
   return { mail: '/mail/login', studio: '/studio/login', ai: '/ai/login' }[product] || '/login';
 }
 
+export function applyUserSettings(session) {
+  const user = session && session.authenticated ? session.user : null;
+  if (!user || !user.settings) return;
+  document.documentElement.dataset.theme = user.settings.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.motion = user.settings.motion === 'off' ? 'off' : 'on';
+}
+
 export function signupPathOf(product) {
   return { mail: '/mail/signup', studio: '/studio/signup', ai: '/ai/signup' }[product] || '/signup';
 }
@@ -197,10 +204,20 @@ export async function render() {
   try {
     const current = await api(`/api/session?product=${product}`);
     state.session = current.data;
+    applyUserSettings(current.data);
   } catch {
     state.session = { authenticated: false };
   }
   if (token !== renderToken) return;
+
+  if (!state.session || !state.session.authenticated) {
+    try {
+      const theme = localStorage.getItem('infinity.theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      const motion = localStorage.getItem('infinity.local.motion');
+      document.documentElement.dataset.motion = motion === 'off' ? 'off' : 'on';
+    } catch { /* 忽略 */ }
+  }
 
   let matched = null;
   let params = {};
@@ -276,6 +293,9 @@ function paintHeader(path) {
       const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
       document.documentElement.dataset.theme = next;
       try { localStorage.setItem('infinity.theme', next); } catch { /* 忽略 */ }
+      if (state.session && state.session.authenticated) {
+        api('/api/account', { method: 'PATCH', body: { settings: { theme: next } } }).catch(() => null);
+      }
       paintHeader(path);
     });
   }

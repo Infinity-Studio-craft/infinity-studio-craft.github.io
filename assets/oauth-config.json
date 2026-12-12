@@ -1,0 +1,6 @@
+{
+  "github": { "clientId": "", "exchangeUrl": "" },
+  "discord": { "clientId": "" },
+  "microsoft": { "clientId": "" },
+  "google": { "clientId": "" }
+}

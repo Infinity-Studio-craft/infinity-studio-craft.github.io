@@ -1,6 +1,7 @@
 // 登录 / 注册 / 在线验证 / 在线登录。
 
 import { api, esc, navigate, toast, busy, refreshSession } from '../core.js';
+import * as oauth from '../oauth.js';
 
 const FLOWS = {
   infinity: { login: '/login', signup: '/signup', entry: '/account', label: 'Infinity' },
@@ -35,18 +36,25 @@ async function verifyToken(token, kind) {
   return { status: result.status, ...result.data };
 }
 
-function beginTimer(path, seconds) {
-  const key = `infinity.flow:${path}`;
+function flowKey(base, token) {
+  return `infinity.flow:${base}:${token}`;
+}
+
+function beginTimer(key, startAt) {
   try {
-    if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, String(Date.now()));
+    if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, String(startAt || Date.now()));
     return Number(sessionStorage.getItem(key));
   } catch {
-    return Date.now();
+    return startAt || Date.now();
   }
 }
 
-function clearTimer(path) {
-  try { sessionStorage.removeItem(`infinity.flow:${path}`); } catch { /* 忽略 */ }
+function clearFlowTimers(base) {
+  try {
+    Object.keys(sessionStorage).forEach((name) => {
+      if (name.startsWith(`infinity.flow:${base}:`)) sessionStorage.removeItem(name);
+    });
+  } catch { /* 忽略 */ }
 }
 
 export async function authEntry(root, context) {
@@ -61,6 +69,7 @@ export async function authEntry(root, context) {
   const sub = segments[0] || '';
   const leaf = segments[1] || '';
 
+  if (sub === 'oauth2' && leaf === 'callback') return handleCallback(root, context);
   if (sub === 'oauth' || sub === 'ologin') return renderDelegate(root, context, flow, sub, leaf);
   if (sub === 'timeout') return renderTimeout(root, flow);
   if (sub === 'finish') return renderFinish(root, context, flow);
@@ -102,14 +111,17 @@ export async function authEntry(root, context) {
   }
 
   if (step > 1) {
-    const started = beginTimer(base, timeout);
+    const started = beginTimer(flowKey(base, token), check.issued_at);
     if (Date.now() - started > timeout * 1000) {
       navigate(`${base}/timeout`);
       return;
     }
   }
 
-  if (step === 1) return renderStep1(root, context, flow, { token, timeout, base, check });
+  if (step === 1) {
+    beginTimer(flowKey(base, token), check.issued_at);
+    return renderStep1(root, context, flow, { token, timeout, base, check });
+  }
   if (kind === 'login' && step === 2) return renderGithubGate(root, context, flow, base);
   if (kind === 'login' && step === 3) return renderLoginForm(root, context, flow, { token, base });
   if (kind === 'signup' && step === 2) return renderProvider(root, context, flow, { token, base });
@@ -148,13 +160,27 @@ function stepUrl(base, step, context) {
 
 /* ------------------------------------------------------------------ 四步 */
 
-function renderStep1(root, context, flow, { base }) {
+function renderStep1(root, context, flow, { token, timeout, base, check }) {
   root.innerHTML = shell({
     flow,
     step: 1,
     title: '继续',
-    body: `<a class="btn primary block" href="${stepUrl(base, 2, context)}">继续</a>`,
+    body: `<a class="btn primary block" href="${stepUrl(base, 2, context)}">继续</a>
+      <div class="small faint center" id="countdown"></div>`,
   });
+
+  const issued = Number(check && check.issued_at ? check.issued_at : Date.now());
+  const tick = () => {
+    const left = Math.max(0, timeout - Math.round((Date.now() - issued) / 1000));
+    const node = root.querySelector('#countdown');
+    if (node) node.textContent = `链接有效期 ${left} 秒`;
+    if (left <= 0) {
+      clearInterval(timer);
+      navigate(`${base}/timeout`);
+    }
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
 }
 
 function renderGithubGate(root, context, flow, base) {
@@ -170,56 +196,69 @@ function renderGithubGate(root, context, flow, base) {
   });
 }
 
-function githubBlock(mode) {
-  return `<div class="stack" id="gh-panel" style="gap:8px">
-    <label class="field"><span class="required">GitHub 访问令牌</span><input name="gh_token" placeholder="ghp_… 或 github_pat_…" autocomplete="off"></label>
-    <div class="row"><button class="btn primary" type="button" id="gh-verify">使用 GitHub ${mode === 'signup' ? '创建' : '登录'}</button>
-      <span class="small faint">在 GitHub 设置里创建只读令牌即可</span></div>
-    <div id="gh-result"></div>
-  </div>`;
-}
-
-function bindGithub(root, context, flow, { gate, mode }) {
-  const button = root.querySelector('#gh-verify');
-  if (!button) return;
-  const result = root.querySelector('#gh-result');
-  button.addEventListener('click', async () => {
-    const token = root.querySelector('input[name=gh_token]').value.trim();
-    const code = (root.querySelector('input[name=code]') || {}).value || '';
-    if (!token) { result.innerHTML = '<div class="notice warn">请先填入令牌。</div>'; return; }
-    await busy(button, async () => {
-      const response = await api('/api/auth/github/verify', {
-        method: 'POST',
-        body: { gate, gh_token: token, mode, code, product: flow.key },
-      }).catch((error) => ({ status: error.status || 0, data: error.data }));
-      if (response.status === 401) {
-        result.innerHTML = '<div class="notice bad">令牌无效或已过期。</div>';
-        return;
-      }
-      if (response.status === 409) {
-        result.innerHTML = '<div class="notice warn">该 GitHub 账号对应的用户名已被占用。</div>';
-        return;
-      }
-      if (response.status === 428) {
-        const field = root.querySelector('#code-field');
-        if (field) { field.hidden = false; field.querySelector('input').focus(); }
-        result.innerHTML = '<div class="notice warn">该账号开启了两步验证，请填入验证码后再试。</div>';
-        return;
-      }
-      if (response.status === 404) {
-        const { notFoundView } = await import('../core.js');
-        root.innerHTML = notFoundView(context.path);
-        return;
-      }
-      if (!response.ok) {
-        result.innerHTML = `<div class="notice warn">${esc((response.data && response.data.message) || '验证失败')}</div>`;
-        return;
-      }
-      await refreshSession();
-      clearTimer(flow.config[flow.mode]);
-      navigate(`${flow.config[flow.mode]}/finish?redirect=${encodeURIComponent(flow.config.entry)}`);
+function providerButtons(root, flow, { mode, base, gate }) {
+  const host = root.querySelector('#providers');
+  if (!host) return;
+  oauth.availableProviders().then((list) => {
+    const divider = root.querySelector('#provider-divider');
+    if (!list.length) {
+      host.innerHTML = '';
+      if (divider) divider.hidden = true;
+      return;
+    }
+    if (divider) divider.hidden = false;
+    host.innerHTML = list.map((item) => `<button type="button" class="btn block" data-provider="${item.id}">使用 ${esc(item.name)} ${mode === 'signup' ? '注册' : '登录'}</button>`).join('');
+    host.querySelectorAll('[data-provider]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const result = await oauth.begin(button.dataset.provider, { base, entry: flow.config.entry, gate, mode });
+        if (!result.ok) { toast('该方式尚未配置', 'bad'); return; }
+        location.href = result.url;
+      });
     });
   });
+}
+
+async function handleCallback(root, context) {
+  root.innerHTML = '<div class="auth-card card center" style="padding:40px"><span class="muted small">正在完成登录…</span></div>';
+  const failure = (text, base) => {
+    root.innerHTML = `<div class="auth-card card stack center">
+      <h1 style="font-size:20px">登录未完成</h1>
+      <p class="muted small">${esc(text)}</p>
+      ${base ? `<a class="btn primary" href="${esc(base)}">重新开始</a>` : '<a class="btn primary" href="/login">重新开始</a>'}
+    </div>`;
+  };
+  if (context.query.get('error')) return failure('第三方返回了错误。', null);
+  const result = await oauth.complete(context.query.get('code'), context.query.get('state')).catch(() => ({ ok: false, reason: 'network' }));
+  if (!result.ok) return failure(result.reason === 'state' ? '状态校验失败，请重新发起。' : '无法完成第三方校验。', null);
+
+  const record = result.record;
+  const product = record.base.startsWith('/mail') ? 'mail'
+    : record.base.startsWith('/studio') ? 'studio'
+      : record.base.startsWith('/ai/platform') ? 'platform'
+        : record.base.startsWith('/ai') ? 'ai'
+          : record.base.startsWith('/server') ? 'server'
+            : record.base.startsWith('/infinityos') ? 'infinityos'
+              : 'infinity';
+
+  const response = await api('/api/auth/provider', {
+    method: 'POST',
+    body: { provider: record.provider, profile: result.profile, gate: record.gate, mode: record.mode || 'login', product },
+  }).catch((error) => ({ status: error.status || 0, data: error.data }));
+
+  if (response.status === 428) {
+    root.innerHTML = `<div class="auth-card card stack">
+      <h1 style="font-size:20px">需要两步验证</h1>
+      <p class="muted small">该账号开启了两步验证，请回到登录页用验证码完成。</p>
+      <a class="btn primary" href="${esc(record.base)}">回到登录页</a>
+    </div>`;
+    return;
+  }
+  if (response.status === 409) return failure('该用户名已被占用。', record.base);
+  if (response.status === 404) return failure('链接已失效，请重新发起。', record.base);
+  if (!response.ok) return failure('登录失败。', record.base);
+
+  await refreshSession();
+  navigate(`${record.base}/finish?redirect=${encodeURIComponent(record.entry || '/')}`);
 }
 
 function renderLoginForm(root, context, flow, { token, base }) {
@@ -232,8 +271,8 @@ function renderLoginForm(root, context, flow, { token, base }) {
       <label class="field"><span class="required">密码</span><input name="password" type="password" autocomplete="current-password" required></label>
       <label class="field" id="code-field" hidden><span>两步验证码或恢复码</span><input name="code" autocomplete="one-time-code" placeholder="6 位数字，或恢复码"></label>
       <button class="btn primary" type="submit">登录</button>
-      <div class="row"><span class="small faint">或</span></div>
-      ${githubBlock('login')}
+      <div class="row" id="provider-divider" hidden><span class="small faint">或</span></div>
+      <div class="stack" id="providers" style="gap:8px"></div>
       <div id="cred-result"></div>
     </form>`,
   });
@@ -281,13 +320,13 @@ function renderLoginForm(root, context, flow, { token, base }) {
         return;
       }
       await refreshSession();
-      clearTimer(base);
+      clearFlowTimers(base);
       const redirect = context.query.get('redirect');
       navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
     });
   });
 
-  bindGithub(root, context, flow, { gate: token, mode: 'login' });
+  providerButtons(root, flow, { mode: 'login', base, gate: token });
 }
 
 function renderStepDone(root, flow, base) {
@@ -304,10 +343,12 @@ function renderProvider(root, context, flow, { token, base }) {
     flow,
     step: 2,
     title: '注册方式',
-    body: `<button class="btn primary block" id="github">使用 GitHub 注册</button>
+    body: `<div class="stack" id="providers" style="gap:8px"></div>
+      <button class="btn block" id="local">使用 Infinity 账号</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
-  root.querySelector('#github').addEventListener('click', () => navigate(stepUrl(base, 3, context)));
+  root.querySelector('#local').addEventListener('click', () => navigate(stepUrl(base, 3, context)));
+  providerButtons(root, flow, { mode: 'signup', base, gate: token });
 }
 
 function renderSignupForm(root, context, flow, { token, base }) {
@@ -315,9 +356,7 @@ function renderSignupForm(root, context, flow, { token, base }) {
     flow,
     step: 3,
     title: '创建账号',
-    body: `${githubBlock('signup')}
-      <hr>
-      <form class="stack" id="signup-form">
+    body: `<form class="stack" id="signup-form">
         <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位"></label>
         <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com"></label>
         <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" placeholder="至少 8 位"></label>
@@ -357,12 +396,10 @@ function renderSignupForm(root, context, flow, { token, base }) {
         return;
       }
       await refreshSession();
-      clearTimer(base);
+      clearFlowTimers(base);
       navigate(`${base}/finish?redirect=${encodeURIComponent(flow.config.entry)}`);
     });
   });
-
-  bindGithub(root, context, flow, { gate: token, mode: 'signup' });
 }
 
 /* --------------------------------------------------------------- 子流程 */
@@ -469,7 +506,7 @@ async function renderDelegate(root, context, flow, kind, leaf) {
     };
     root.querySelector('#approve').addEventListener('click', () => go('approved'));
     root.querySelector('#deny').addEventListener('click', () => go('denied'));
-    const started = beginTimer(base, timeout);
+    const started = beginTimer(flowKey(base, token), check.issued_at);
     if (Date.now() - started > timeout * 1000) navigate(`${base}/timeout`);
     return;
   }
@@ -510,6 +547,6 @@ function renderFinish(root, context, flow) {
     <h1 style="font-size:24px">${flow.mode === 'login' ? '已登录' : '账号已创建'}</h1>
     <a class="btn primary" href="${esc(safe)}">继续</a>
   </div>`;
-  clearTimer(base);
+  clearFlowTimers(base);
   document.title = '完成 · Infinity';
 }
