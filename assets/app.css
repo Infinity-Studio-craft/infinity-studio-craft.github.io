@@ -2361,3 +2361,15 @@ html[data-page-era="2"] .card {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 html[data-page-era="2"] .repo-page { max-width: 1100px; }
+
+/* 已弃用功能：可见但点击没有效果 */
+html[data-page-deprecated="on"] .nav-links a[href="/arc"],
+html[data-page-deprecated="on"] #msg-btn,
+html[data-page-deprecated="on"] .repo-actions button,
+html[data-page-deprecated="on"] #repo-zip,
+html[data-page-deprecated="on"] .repo-row-dl,
+html[data-page-deprecated="on"] #repo-add {
+  opacity: 0.4;
+  pointer-events: none;
+  cursor: default;
+}

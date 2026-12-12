@@ -272,6 +272,7 @@ export function applyAppearance() {
   applyWallpaper();
   root.dataset.pageVersion = activeVersion();
   root.dataset.pageEra = String(versionInfo(activeVersion()).era || 3);
+  root.dataset.pageDeprecated = versionInfo(activeVersion()).deprecated ? 'on' : 'off';
   const badge = document.getElementById('site-version');
   if (badge) badge.textContent = `v${activeVersion()}`;
   const footer = document.getElementById('site-footer');

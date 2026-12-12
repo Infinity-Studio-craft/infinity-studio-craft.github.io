@@ -27,13 +27,27 @@ export const ARC_SERVICES = [
 
 const REGION_TEXT = '中国非大陆地区、南美洲、非洲、德国、加拿大';
 
+const SERVICE_SITES = {
+  credit: 'https://arc-cloud.github.io',
+  wkr: 'https://worker-arc.github.io',
+  'sto-1': 'https://stotage-arc.github.io',
+  'sto-2': 'https://stotage-arc.github.io',
+  'sto-3': 'https://stotage-arc.github.io',
+  'sto-4': 'https://stotage-arc.github.io',
+  pages: 'https://page-arc.github.io',
+  tnl: 'https://tunnel-arc.github.io',
+  server: 'https://server-arc.github.io',
+};
+
 function servicesTable() {
   return `<div class="card" style="padding:0;overflow:hidden">
     <table>
       <thead><tr><th>服务</th><th>全名</th><th>按量付费</th><th>说明</th><th>不支持地区</th></tr></thead>
       <tbody>
         ${ARC_SERVICES.map((service) => `<tr>
-          <td><strong>${esc(service.name)}</strong><div class="small faint mono">${esc(service.id)}</div></td>
+          <td>${SERVICE_SITES[service.id]
+            ? `<a href="${esc(SERVICE_SITES[service.id])}" target="_blank" rel="noreferrer"><strong>${esc(service.name)}</strong></a>`
+            : `<strong>${esc(service.name)}</strong>`}<div class="small faint mono">${esc(service.id)}</div></td>
           <td class="small muted">${esc(service.full)}</td>
           <td class="small">${esc(service.price)}</td>
           <td class="small muted">${esc(service.desc)}</td>
@@ -55,6 +69,7 @@ export function arcHome(root) {
       <a class="btn primary" href="/arc/console">打开控制台</a>
       <a class="btn" href="/arc/docs">查看文档</a>
       <a class="btn ghost" href="/arc/subscribe">计费方式</a>
+      <a class="btn ghost" href="https://arc-cloud.github.io" target="_blank" rel="noreferrer">arc-cloud.github.io</a>
     </div>
     <div class="stat-row">
       <div class="stat"><div class="v">20</div><div class="k">服务</div></div>
