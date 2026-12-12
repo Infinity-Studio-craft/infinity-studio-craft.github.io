@@ -138,7 +138,7 @@ export async function aiConsole(root, context) {
       const response = await fetch('/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({ product: 'ai', model, messages: [{ role: 'user', content: prompt }] }),
       });
       const data = await response.json().catch(() => ({}));
       const message = data.choices && data.choices[0] ? data.choices[0].message.content : JSON.stringify(data);

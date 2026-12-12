@@ -4,7 +4,23 @@ export const state = {
   session: null,
   catalog: null,
   booted: false,
+  product: 'infinity',
 };
+
+export function productOf(path) {
+  if (path === '/mail' || path.startsWith('/mail/')) return 'mail';
+  if (path === '/studio' || path.startsWith('/studio/')) return 'studio';
+  if (path === '/ai' || path.startsWith('/ai/')) return 'ai';
+  return 'infinity';
+}
+
+export function loginPathOf(product) {
+  return { mail: '/mail/login', studio: '/studio/login', ai: '/ai/login' }[product] || '/login';
+}
+
+export function signupPathOf(product) {
+  return { mail: '/mail/signup', studio: '/studio/signup', ai: '/ai/signup' }[product] || '/signup';
+}
 
 export function esc(value) {
   return String(value == null ? '' : value)
@@ -41,16 +57,27 @@ export function initials(name) {
 }
 
 export async function api(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const product = state.product || 'infinity';
+  let target = path;
+  let payload = options.body;
+
+  if (method === 'GET' || method === 'DELETE') {
+    target = `${path}${path.includes('?') ? '&' : '?'}product=${encodeURIComponent(product)}`;
+  } else if (payload && typeof payload === 'object') {
+    payload = { product, ...payload };
+  }
+
   const init = {
-    method: options.method || 'GET',
+    method,
     headers: { ...(options.headers || {}) },
     credentials: 'same-origin',
   };
-  if (options.body !== undefined) {
+  if (payload !== undefined) {
     init.headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(options.body);
+    init.body = JSON.stringify(payload);
   }
-  const response = await fetch(path, init);
+  const response = await fetch(target, init);
   let data = null;
   const type = response.headers.get('content-type') || '';
   if (type.includes('application/json')) data = await response.json().catch(() => null);
@@ -164,6 +191,16 @@ export async function render() {
   const url = new URL(location.href);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : '/';
   const app = document.getElementById('app');
+  const product = productOf(path);
+  state.product = product;
+
+  try {
+    const current = await api(`/api/session?product=${product}`);
+    state.session = current.data;
+  } catch {
+    state.session = { authenticated: false };
+  }
+  if (token !== renderToken) return;
 
   let matched = null;
   let params = {};
@@ -229,8 +266,8 @@ function paintHeader(path) {
     <div class="nav-right">
       <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${theme === 'light' ? '☾' : '☀'}</button>
       ${user
-        ? `<a class="row" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
-        : '<a class="btn sm" href="/login">登录</a><a class="btn sm primary" href="/signup">注册</a>'}
+        ? `<a class="row" href="${state.product === 'infinity' ? '/account' : state.product === 'mail' ? '/mail' : state.product === 'studio' ? '/studio' : '/ai'}" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
+        : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
     </div>
   </div>`;
   const toggle = document.getElementById('theme-toggle');
@@ -321,7 +358,7 @@ export async function boot() {
 }
 
 export async function refreshSession() {
-  const result = await api('/api/session');
+  const result = await api(`/api/session?product=${state.product || 'infinity'}`);
   state.session = result.data;
   return state.session;
 }

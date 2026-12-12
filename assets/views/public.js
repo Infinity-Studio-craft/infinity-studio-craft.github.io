@@ -1,6 +1,6 @@
 // 公共页面：主页、产品页、文档、版本、下载、订阅、退出登录。
 
-import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPathOf } from '../core.js';
 
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
@@ -403,18 +403,36 @@ function planLevel(product, planId) {
 export function subscribePage(product) {
   return (root, context) => {
     const current = context.user ? context.user.plans[product] : 'free';
-    const rows = [
-      ['对话与补全', (rank) => (rank >= 3 ? '不限制' : rank >= 1 ? '按规格' : '基础额度')],
-      ['模型范围', (rank) => planLevel(product, PLAN_ORDER[rank])],
-      ['思考档位', (rank) => (rank >= 2 ? '全部档位' : '基础档位')],
-      ['批量与缓存', (rank) => (rank >= 2 ? '支持' : '不支持')],
-    ];
+    const rows = {
+      mail: [
+        ['邮箱容量', (rank) => (rank >= 4 ? '不限' : rank >= 2 ? '大容量' : '基础')],
+        ['附件', (rank) => (rank >= 2 ? '大附件' : '标准附件')],
+        ['邮件翻译', (rank) => (rank >= 2 ? '不限量' : '按规格')],
+        ['安全链接', (rank) => (rank >= 4 ? '不限量' : rank >= 1 ? '可用' : '基础')],
+        ['邮件建议', (rank) => (rank >= 3 ? '高额度' : rank >= 1 ? '可用' : '基础')],
+        ['模型范围', (rank) => planLevel(product, PLAN_ORDER[rank])],
+      ],
+      studio: [
+        ['代码补全', (rank) => (rank >= 3 ? '不限量' : '按规格')],
+        ['对话', (rank) => (rank >= 3 ? '高额度' : '按规格')],
+        ['视频粗剪', (rank) => (rank >= 1 ? '可用' : '基础')],
+        ['图片粗修', (rank) => (rank >= 5 ? '不限量' : rank >= 1 ? '可用' : '基础')],
+        ['模型范围', (rank) => planLevel(product, PLAN_ORDER[rank])],
+        ['思考档位', (rank) => (rank >= 2 ? '全部档位' : '基础档位')],
+      ],
+      ai: [
+        ['对话额度', (rank) => (rank >= 3 ? '高额度' : rank >= 1 ? '按规格' : '基础额度')],
+        ['模型范围', (rank) => planLevel(product, PLAN_ORDER[rank])],
+        ['思考档位', (rank) => (rank >= 2 ? '全部档位' : '基础档位')],
+        ['API 平台', (rank) => (rank >= 2 ? '支持' : '只读')],
+      ],
+    }[product] || [];
     root.innerHTML = `
     <div class="mid stack">
       <div class="row"><a class="btn sm ghost" href="/${product}">← 返回产品</a></div>
       <div class="eyebrow">订阅</div>
       <h1>${esc(productName(product))} 订阅规格</h1>
-      <p class="lede">规格决定额度与可选模型；当前账号在 ${esc(productName(product))} 上使用 <span class="plan-chip">${esc(PLAN_LABEL[current])}</span>。</p>
+      <p class="lede">当前账号在 ${esc(productName(product))} 上使用 <span class="plan-chip">${esc(PLAN_LABEL[current])}</span>。</p>
       <div class="grid cols-3" style="margin-top:8px">
         ${PLAN_ORDER.map((plan) => {
           const rank = PLAN_ORDER.indexOf(plan);
@@ -440,7 +458,7 @@ function productName(product) {
 export function payPage(product) {
   return (root, context) => {
     if (!context.user) {
-      root.innerHTML = `<div class="narrow stack"><div class="empty">支付前需要登录。<div style="margin-top:14px"><a class="btn primary" href="/login?redirect=${encodeURIComponent(`/${product}/subscribe/pay?plan=${context.query.get('plan') || 'pro'}`)}">去登录</a></div></div></div>`;
+      root.innerHTML = `<div class="narrow stack"><div class="empty">支付前需要登录。<div style="margin-top:14px"><a class="btn primary" href="${loginPathOf(product)}?redirect=${encodeURIComponent(`/${product}/subscribe/pay?plan=${context.query.get('plan') || 'pro'}`)}">去登录</a></div></div></div>`;
       return;
     }
     const plan = PLAN_LABEL[context.query.get('plan')] ? context.query.get('plan') : 'pro';

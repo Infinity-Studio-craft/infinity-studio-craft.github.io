@@ -1,18 +1,29 @@
-// 静态站点后端：在浏览器里实现与站点服务一致的接口，供 GitHub Pages 版本使用。
+// 静态站点后端：四个产品各自独立的账号与会话。
 
 import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS } from './lib/catalog.mjs';
 import { buildReply, splitChunks, sseEvent } from './lib/ai.mjs';
 
-const STORE_KEY = 'infinity.state.v3';
+const STORE_KEY = 'infinity.state.v4';
 const UTC8 = 8 * 3600e3;
 const TTL = { login: 600, signup: 900 };
 
-const DEV = {
-  username: 'zssx',
-  passwords: ['%key-infinity-dev%', '%key-mail-dev%', '%key-ai-dev%'],
+const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
+const DEV_PASSWORDS = {
+  infinity: '%key-infinity-dev%',
+  mail: '%key-mail-dev%',
+  studio: '%key-infinity-dev%',
+  ai: '%key-ai-dev%',
+};
+const NAMESPACE_OF = {
+  infinity: 'infinity', server: 'infinity', infinityos: 'infinity',
+  mail: 'mail', studio: 'studio', ai: 'ai', platform: 'ai',
 };
 
 let db = null;
+
+function namespaceOf(product) {
+  return NAMESPACE_OF[product] || 'infinity';
+}
 
 function hash(text) {
   let h1 = 0xdeadbeef;
@@ -39,37 +50,45 @@ function unb64(text) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function blankPlans(value = 'free') {
-  return { infinity: 'free', mail: value, studio: value, server: value, infinityos: value, ai: value };
+  return { infinity: value, mail: value, studio: value, server: value, infinityos: value, ai: value };
 }
 
 function blankUsage() {
   return { ai: { dayKey: '', day: 0, coins: 0 }, mail: { translate: 0, suggestion: 0, sent: 0 }, studio: { completion: 0, credits: 0 } };
 }
 
-function seed() {
-  const now = Date.now();
-  const dev = {
-    username: DEV.username,
+function devUser(ns) {
+  return {
+    username: 'zssx',
     display_name: 'zssx',
     email: 'zssx@infinity.inc',
     bio: '',
     role: 'developer',
     unlimited: true,
-    created_at: now - 400 * 86400000,
+    created_at: Date.now() - 400 * 86400000,
     password: null,
-    plans: { infinity: 'max', mail: 'max', studio: 'max', server: 'max', infinityos: 'max', ai: 'max' },
+    plans: blankPlans('max'),
     usage: blankUsage(),
     settings: { theme: 'dark', notifications: true, two_factor: true, language: 'zh' },
-    projects: ['prj_portal', 'prj_router'],
+    projects: ns === 'infinity' ? ['prj_portal', 'prj_router'] : [],
   };
+}
+
+function seed() {
+  const now = Date.now();
   return {
     seq: 3,
-    session: null,
-    users: { [DEV.username]: dev },
+    sessions: { infinity: null, mail: null, studio: null, ai: null },
+    users: {
+      infinity: { zssx: devUser('infinity') },
+      mail: { zssx: devUser('mail') },
+      studio: { zssx: devUser('studio') },
+      ai: { zssx: devUser('ai') },
+    },
     projects: {
       prj_portal: {
         id: 'prj_portal',
-        owner: DEV.username,
+        owner: 'zssx',
         name: 'Infinity Portal',
         description: '门户与账号系统的前端实现。',
         visibility: 'public',
@@ -79,7 +98,7 @@ function seed() {
       },
       prj_router: {
         id: 'prj_router',
-        owner: DEV.username,
+        owner: 'zssx',
         name: 'Genius Router',
         description: '模型路由与配额结算。',
         visibility: 'private',
@@ -104,7 +123,7 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.users) return parsed;
+      if (parsed && parsed.users && parsed.users.infinity) return parsed;
     }
   } catch {
     /* 忽略 */
@@ -160,17 +179,24 @@ function seedMail(username) {
 }
 
 function boxOf(user) {
-  if (!db.mail[user.username]) db.mail[user.username] = seedMail(user.username);
-  return db.mail[user.username];
+  const key = `${user.namespace}:${user.username}`;
+  if (!db.mail[key]) db.mail[key] = seedMail(user.username);
+  return db.mail[key];
 }
 
-function findUser(username) {
+function findUser(ns, username) {
   if (!username) return null;
-  return db.users[String(username).trim().toLowerCase()] || null;
+  const bucket = db.users[ns];
+  if (!bucket) return null;
+  const user = bucket[String(username).trim().toLowerCase()];
+  if (!user) return null;
+  user.namespace = ns;
+  return user;
 }
 
-function currentUser() {
-  return db.session ? findUser(db.session) : null;
+function currentUser(ns) {
+  const name = db.sessions[ns];
+  return name ? findUser(ns, name) : null;
 }
 
 function publicUser(user) {
@@ -182,6 +208,7 @@ function publicUser(user) {
     bio: user.bio,
     role: user.role,
     unlimited: Boolean(user.unlimited),
+    namespace: user.namespace,
     created_at: user.created_at,
     plans: { ...user.plans },
     usage: JSON.parse(JSON.stringify(user.usage)),
@@ -190,20 +217,15 @@ function publicUser(user) {
   };
 }
 
-function modelsFor(user) {
-  const plan = user ? (user.plans.ai || 'free') : 'free';
-  return { plan, models: modelsForPlan(plan) };
-}
-
 function sessionPayload(user) {
   if (!user) return { authenticated: false };
   return {
     authenticated: true,
     user: publicUser(user),
     access: {
-      mail: modelsForPlan((user.plans.mail) || 'free').map((m) => m.id),
-      studio: modelsForPlan((user.plans.studio) || 'free').map((m) => m.id),
-      ai: modelsForPlan((user.plans.ai) || 'free').map((m) => m.id),
+      mail: modelsForPlan(user.plans.mail || 'free').map((m) => m.id),
+      studio: modelsForPlan(user.plans.studio || 'free').map((m) => m.id),
+      ai: modelsForPlan(user.plans.ai || 'free').map((m) => m.id),
     },
   };
 }
@@ -266,7 +288,8 @@ function catalog() {
 async function streamChat(user, body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-  const { plan, models } = modelsFor(user);
+  const plan = user ? (user.plans.ai || 'free') : 'free';
+  const models = modelsForPlan(plan);
   const requested = body.model;
   const allowed = models.find((model) => model.id === requested);
   const fallback = models.find((model) => model.id === 'Think-1') || models[0];
@@ -317,7 +340,9 @@ function translateMail(item) {
 }
 
 async function handle(method, pathname, search, body) {
-  const user = currentUser();
+  const queryProduct = search.get('product') || body.product || 'infinity';
+  const ns = namespaceOf(queryProduct);
+  const user = currentUser(ns);
   const route = pathname;
 
   if (route === '/api/health') return ok({ uptime: 0 });
@@ -334,12 +359,12 @@ async function handle(method, pathname, search, body) {
   }
   if (route === '/api/auth/login' && method === 'POST') {
     if (!verify(body.token, 'login').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
-    const target = findUser(body.username);
-    const passwordOk = target && (target.username === DEV.username
-      ? DEV.passwords.includes(body.password)
+    const target = findUser(ns, body.username);
+    const passwordOk = target && (target.role === 'developer'
+      ? DEV_PASSWORDS[ns] === body.password
       : target.password && hash(`${target.password.salt}:${body.password}`) === target.password.hash);
     if (!passwordOk) return bad(513, 'account_data_wrong', '用户名或密码不正确');
-    db.session = target.username;
+    db.sessions[ns] = target.username;
     save();
     return ok(sessionPayload(target));
   }
@@ -348,7 +373,7 @@ async function handle(method, pathname, search, body) {
     if (body.provider === 'microsoft') return json(239, { ok: false, error_code: 'Microsoft Auth', message: '需要额外验证' });
     const name = String(body.username || '').trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(name)) return bad(422, 'invalid_username', '用户名不符合要求');
-    if (findUser(name)) return bad(409, 'username_taken', '用户名已被占用');
+    if (findUser(ns, name)) return bad(409, 'username_taken', '用户名已被占用');
     if (String(body.password || '').length < 8) return bad(422, 'weak_password', '密码至少 8 位');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.email || ''))) return bad(422, 'invalid_email', '邮箱无效');
     const salt = Math.random().toString(36).slice(2, 10);
@@ -366,13 +391,13 @@ async function handle(method, pathname, search, body) {
       settings: { theme: 'dark', notifications: true, two_factor: false, language: 'zh' },
       projects: [],
     };
-    db.users[name] = created;
-    db.session = name;
+    db.users[ns][name] = created;
+    db.sessions[ns] = name;
     save();
-    return ok(sessionPayload(created));
+    return ok(sessionPayload(findUser(ns, name)));
   }
   if (route === '/api/auth/signout' && method === 'POST') {
-    db.session = null;
+    db.sessions[ns] = null;
     save();
     return ok({});
   }
@@ -392,7 +417,7 @@ async function handle(method, pathname, search, body) {
   if (route === '/api/account/close' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (String(body.confirm || '').toLowerCase() !== user.username) return bad(400, 'CONFIRM_MISMATCH', '需要输入完整用户名');
-    db.session = null;
+    db.sessions[ns] = null;
     save();
     return ok({ closed: true });
   }
@@ -546,21 +571,22 @@ async function handle(method, pathname, search, body) {
   }
 
   if (route === '/api/ai/models') {
-    const info = modelsFor(user);
-    return ok({ plan: info.plan, models: info.models, all: MODEL_CATALOG.map(publicModel) });
+    const plan = user ? (user.plans.ai || 'free') : 'free';
+    return ok({ plan, models: modelsForPlan(plan), all: MODEL_CATALOG.map(publicModel) });
   }
   if (route === '/api/ai/chat' && method === 'POST') return streamChat(user, body);
 
   if (route === '/v1/models') {
-    const info = modelsFor(user);
-    return json(200, { object: 'list', data: info.models.map((model) => ({ id: model.id, object: 'model', owned_by: 'infinity' })) });
+    const plan = user ? (user.plans.ai || 'free') : 'free';
+    return json(200, { object: 'list', data: modelsForPlan(plan).map((model) => ({ id: model.id, object: 'model', owned_by: 'infinity' })) });
   }
   if (route === '/v1/chat/completions' && method === 'POST') {
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const info = modelsFor(user);
-    const allowed = info.models.find((model) => model.id === body.model);
-    const fallback = info.models.find((model) => model.id === 'Think-1') || info.models[0];
+    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const models = modelsForPlan(plan);
+    const allowed = models.find((model) => model.id === body.model);
+    const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user });
     return json(200, {
@@ -570,15 +596,16 @@ async function handle(method, pathname, search, body) {
       model: reply.model,
       choices: [{ index: 0, message: { role: 'assistant', content: reply.answer, reasoning_content: reply.thinking || '' }, finish_reason: 'stop' }],
       usage: { prompt_tokens: reply.usage.prompt_tokens, completion_tokens: reply.usage.completion_tokens, total_tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens },
-      infinity: { plan: info.plan, downgraded: !allowed && Boolean(body.model), credits: reply.usage.credits },
+      infinity: { plan, downgraded: !allowed && Boolean(body.model), credits: reply.usage.credits },
     });
   }
   if (route === '/anthropic/v1/messages' && method === 'POST') {
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const info = modelsFor(user);
-    const allowed = info.models.find((model) => model.id === body.model);
-    const fallback = info.models.find((model) => model.id === 'Think-1') || info.models[0];
+    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const models = modelsForPlan(plan);
+    const allowed = models.find((model) => model.id === body.model);
+    const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user });
     return json(200, {

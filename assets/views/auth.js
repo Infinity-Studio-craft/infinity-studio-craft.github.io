@@ -277,6 +277,7 @@ function renderSignupForm(root, context, flow, { token, base }) {
         body: {
           token,
           provider: 'github',
+          product: flow.key,
           username: data.get('username'),
           email: data.get('email'),
           password: data.get('password'),
