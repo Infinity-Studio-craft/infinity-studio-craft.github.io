@@ -1,6 +1,6 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
-import { PAGE_VERSION, PAGE_VERSIONS, supports } from './versions.js';
+import { PAGE_VERSION, PAGE_VERSIONS } from './versions.js';
 
 export const state = {
   session: null,
@@ -125,10 +125,6 @@ export function getAppearance() {
 
 export function activeVersion() {
   return appearance.pageVersion || PAGE_VERSION;
-}
-
-export function versionSupports(feature) {
-  return supports(feature, activeVersion());
 }
 
 function colorMix(hex, target, ratio) {
@@ -726,10 +722,9 @@ function paintHeader(path) {
     ['/infinityos', 'InfinityOS', '/infinityos'],
     ['/ai', 'InfinityAI', '/ai'],
     ['/arc', 'Arc Cloud', '/arc'],
-  ].filter(([href]) => href !== '/arc' || versionSupports('arc'));
+  ];
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
   const isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
-  const showMessages = versionSupports('messages');
   header.innerHTML = `<div class="nav">
     <a class="brand" href="/"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></a>
     <nav class="nav-links">
@@ -737,24 +732,24 @@ function paintHeader(path) {
     </nav>
     <div class="nav-right">
       <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${isDark ? '☀' : '☾'}</button>
-      ${showMessages ? `<button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
+      <button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 2a4 4 0 0 0-4 4v2.6L2.8 10.8a.55.55 0 0 0 .46.87h9.48a.55.55 0 0 0 .46-.87L12 8.6V6a4 4 0 0 0-4-4Z"/>
           <path d="M6.4 13.2a1.6 1.6 0 0 0 3.2 0"/>
         </svg>
         <span class="msg-count" hidden>0</span>
-      </button>` : ''}
+      </button>
       ${user
         ? `<a class="row user-chip" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
-      ${showMessages ? `<div class="msg-panel" id="msg-panel" hidden>
+      <div class="msg-panel" id="msg-panel" hidden>
         <div class="msg-panel-head">
           <strong>消息</strong><span class="spacer"></span>
           <button type="button" class="msg-action" data-msg="read">全部已读</button>
           <button type="button" class="msg-action" data-msg="clear">清空</button>
         </div>
         <div class="msg-panel-list" id="msg-panel-list"></div>
-      </div>` : ''}
+      </div>
     </div>
   </div>`;
   const toggle = document.getElementById('theme-toggle');
@@ -787,7 +782,7 @@ function paintFooter() {
         <a href="/studio">Infinity Studio</a>
         <a href="/infinityos">InfinityOS</a>
         <a href="/ai">InfinityAI</a>
-        ${versionSupports('arc') ? '<a href="/arc">Arc Cloud</a>' : ''}
+        <a href="/arc">Arc Cloud</a>
       </div>
       <div><h4>账户</h4>
         <a href="/account">账户主页</a>

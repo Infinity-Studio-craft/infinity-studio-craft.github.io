@@ -39,39 +39,6 @@ export const PAGE_VERSIONS = [
   ['1.2.21', '2026-12-12', '当前版本：水波收敛、设置草稿与页面版本切换。'],
 ].map(([id, date, note]) => ({ id, date, note }));
 
-export const VERSION_FEATURES = {
-  messages: '1.2.4',
-  issues: '1.2.5',
-  repoCode: '1.2.18',
-  arc: '1.2.19',
-  themesFull: '1.2.0',
-  materialsAdvanced: '1.2.13',
-  pageSettings: '1.1.4',
-  fluent2: '1.2.12',
-};
-
-function parts(version) {
-  return String(version || '0.0.0').split('.').map((value) => Number(value) || 0);
-}
-
-export function compareVersion(a, b) {
-  const left = parts(a);
-  const right = parts(b);
-  for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index]) return left[index] - right[index];
-  }
-  return 0;
-}
-
-export function atLeast(version, target) {
-  return compareVersion(version, target) >= 0;
-}
-
-export function supports(feature, version) {
-  const since = VERSION_FEATURES[feature];
-  return since ? atLeast(version, since) : true;
-}
-
 export function versionInfo(id) {
   return PAGE_VERSIONS.find((item) => item.id === id) || PAGE_VERSIONS[PAGE_VERSIONS.length - 1];
 }

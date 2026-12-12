@@ -1,7 +1,8 @@
-// 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
+﻿// 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
 
-import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks, versionSupports } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks } from '../core.js';
 import * as repo from '../repo-cloud.js';
+import { renderMarkdown } from '../markdown.js';
 
 const PRODUCT_PLANS = [
   ['mail', 'Infinity Mail'],
@@ -461,74 +462,206 @@ export async function projectDetail(root, context) {
   const id = context.params.id;
   const result = await api(`/api/projects/${id}`).catch(() => null);
   if (!result || !result.ok) {
-    root.innerHTML = layout('projects', '<div class="empty">项目不存在</div>');
+    root.innerHTML = '<div class="mid stack"><div class="empty">项目不存在。<a href="/account/myspace">返回个人空间</a></div></div>';
     return;
   }
   const project = result.data.project;
-  const tab = context.params.tab || 'overview';
+  const rawTab = context.params.tab || 'code';
+  const tab = rawTab === 'overview' ? 'code' : rawTab;
+  const base = `/account/myspace/project/${id}`;
+  const owner = project.owner || user.username;
   const tabs = [
-    ['overview', '概览', `/account/myspace/project/${id}`],
-    ['code', '代码', `/account/myspace/project/${id}/code`],
-    ['issues', '问题报告', `/account/myspace/project/${id}/issues`],
-    ['repo', '项目反馈', `/account/myspace/project/${id}/repo`],
-    ['settings', '设置', `/account/myspace/project/${id}/settings`],
-  ].filter(([key]) => key !== 'code' || versionSupports('repoCode'));
-  root.innerHTML = layout('projects', `
-    <div class="row"><a class="btn sm ghost" href="/account/myspace">← 个人空间</a><span class="spacer"></span>
-      ${project.visibility === 'public' ? '<span class="badge ok">公开</span>' : '<span class="badge">私有</span>'}</div>
-    <div>
-      <h1 style="font-size:26px;margin-bottom:4px">${esc(project.name)}</h1>
-      <p class="muted small">${esc(project.description || '没有描述')} · 创建于 ${esc(fmtDate(project.created_at))}</p>
-    </div>
-    <div class="row wrap" style="gap:6px">
-      ${tabs.map(([key, label, href]) => `<a class="btn sm ${tab === key ? 'primary' : ''}" href="${href}">${label}</a>`).join('')}
-    </div>
-    <div id="project-panel"></div>`);
-
-  const panel = root.querySelector('#project-panel');
-  if (tab === 'overview') {
-    panel.innerHTML = `<div class="grid cols-3">
-      ${versionSupports('repoCode') ? `<div class="card"><h3>代码</h3><div class="small muted">文件保存在 GitHub Releases。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/code">打开仓库</a></div>` : ''}
-      <div class="card"><h3>问题</h3><div class="small muted">${project.issues.length} 个问题，${project.issues.filter((i) => i.status === 'open').length} 个未关闭。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/issues">查看</a></div>
-      <div class="card"><h3>反馈</h3><div class="small muted">${project.feedback.length} 条反馈。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/repo">查看</a></div>
-    </div>`;
-    return;
-  }
-  if (tab === 'code') {
-    panel.innerHTML = `<div class="stack">
-      <form class="card stack" id="repo-upload">
-        <div class="row"><h3 style="margin:0">上传文件</h3><span class="spacer"></span><span class="badge accent">GitHub Releases</span></div>
-        <div class="grid cols-2">
-          <label class="field"><span class="required">路径</span><input name="path" required maxlength="200" placeholder="src/main.js"></label>
-          <label class="field"><span class="required">文件</span><input name="file" type="file" required></label>
-        </div>
-        <label class="field"><span>提交说明</span><input name="message" maxlength="200" placeholder="更新说明"></label>
-        <div class="row"><button class="btn primary" type="submit">上传</button><span class="small faint" id="repo-state"></span></div>
-      </form>
-      <div class="card" style="padding:0;overflow:hidden">
-        <div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line)">
-          <h3 style="margin:0">文件</h3><span class="spacer"></span>
-          <button class="btn sm" type="button" id="repo-refresh">刷新</button>
-        </div>
-        <div id="repo-list"><div class="empty" style="border:none">读取仓库…</div></div>
+    ['code', '代码', `${base}/code`],
+    ['commits', '提交', `${base}/commits`],
+    ['issues', 'Issues', `${base}/issues`],
+    ['repo', '反馈', `${base}/repo`],
+    ['settings', '设置', `${base}/settings`],
+  ];
+  root.innerHTML = `<div class="repo-page">
+    <div class="repo-head">
+      <div class="repo-title">
+        <span class="repo-mark">◈</span>
+        <a class="repo-owner" href="/account/myspace">${esc(owner)}</a>
+        <span class="repo-slash">/</span>
+        <a class="repo-name" href="${base}">${esc(project.name)}</a>
+        <span class="repo-vis">${project.visibility === 'public' ? 'Public' : 'Private'}</span>
       </div>
-    </div>`;
+      <div class="repo-actions">
+        <button class="btn sm" type="button" data-repo-action="watch">Watch</button>
+        <button class="btn sm" type="button" data-repo-action="fork">Fork</button>
+        <button class="btn sm" type="button" data-repo-action="star">Star</button>
+      </div>
+    </div>
+    <nav class="repo-tabs">
+      ${tabs.map(([key, label, href]) => `<a class="repo-tab ${tab === key || (key === 'commits' && tab === 'commit') ? 'active' : ''}" href="${href}">${esc(label)}</a>`).join('')}
+    </nav>
+    <div class="repo-body">
+      <div class="repo-main" id="project-panel"></div>
+      <aside class="repo-side" id="project-side"></aside>
+    </div>
+  </div>`;
+  document.title = `${project.name} · ${owner}`;
+  const panel = root.querySelector('#project-panel');
+  const side = root.querySelector('#project-side');
+
+  const formatSize = (size) => (Number(size) < 1024 ? `${Number(size) || 0} B` : `${Math.max(1, Math.round(Number(size) / 1024))} KB`);
+  const aboutBlock = `<div class="repo-side-block">
+    <h3>About</h3>
+    <p class="small muted">${esc(project.description || '还没有描述')}</p>
+    <div class="repo-facts">
+      <span>${project.visibility === 'public' ? '公开仓库' : '私有仓库'}</span>
+      <span id="repo-file-count">— 个文件</span>
+      <span>${project.issues.length} 个 Issues</span>
+      <span>${project.feedback.length} 条反馈</span>
+    </div>
+  </div>`;
+  const paintSide = (files, commits) => {
+    const latest = commits && commits[0];
+    side.innerHTML = `${aboutBlock}
+      <div class="repo-side-block">
+        <div class="row"><h3 style="margin:0">Releases</h3><span class="spacer"></span><span class="badge">${commits ? commits.length : 0}</span></div>
+        ${latest
+          ? `<a class="repo-release" href="${base}/commit/${latest.id}"><strong>${esc(latest.message)}</strong><span class="small faint">${esc(fmtDate(latest.created_at))}</span></a>`
+          : '<p class="small faint">还没有发布。</p>'}
+      </div>`;
+    const counter = side.querySelector('#repo-file-count');
+    if (counter) counter.textContent = `${files.length} 个文件`;
+  };
+  paintSide([], []);
+
+  const bumpStat = (key) => {
+    const storageKey = `infinity.repo.${key}.${id}`;
+    const next = Number(localStorage.getItem(storageKey) || 0) + 1;
+    try { localStorage.setItem(storageKey, String(next)); } catch { /* 忽略 */ }
+    return next;
+  };
+  const readStat = (key) => {
+    try { return Number(localStorage.getItem(`infinity.repo.${key}.${id}`) || 0); } catch { return 0; }
+  };
+  root.querySelectorAll('[data-repo-action]').forEach((button) => {
+    const key = button.dataset.repoAction;
+    const label = { watch: 'Watch', fork: 'Fork', star: 'Star' }[key];
+    const count = key === 'fork' ? readStat('fork') : readStat(key);
+    if (key !== 'fork') button.textContent = `${label}${count ? ` ${count}` : ''}`;
+    button.addEventListener('click', () => {
+      const value = bumpStat(key);
+      if (key !== 'fork') button.textContent = `${label} ${value}`;
+      toast(key === 'star' ? '已收藏这个项目' : key === 'watch' ? '已开始关注' : '已创建复刻', 'ok');
+    });
+  });
+
+  if (tab === 'code') {
+    let currentPath = '';
+    let filesCache = [];
+    let commitsCache = [];
+    panel.innerHTML = `
+      <div class="repo-toolbar">
+        <span class="repo-branch">main</span>
+        <span class="repo-crumb" id="repo-crumb"></span>
+        <span class="spacer"></span>
+        <button class="btn sm primary" type="button" id="repo-add">添加文件</button>
+        <button class="btn sm" type="button" id="repo-refresh">刷新</button>
+      </div>
+      <form class="repo-upload" id="repo-upload" hidden>
+        <div class="row"><strong>提交更改</strong><span class="spacer"></span><button class="btn sm ghost" type="button" id="repo-cancel">取消</button></div>
+        <label class="field"><span class="required">文件</span><input name="files" type="file" multiple required></label>
+        <label class="field"><span>目录</span><input name="dir" placeholder="留空为根目录"></label>
+        <label class="field"><span>提交说明</span><input name="message" maxlength="200" placeholder="提交说明"></label>
+        <div class="row"><button class="btn primary" type="submit">提交</button><span class="small faint" id="repo-state"></span></div>
+      </form>
+      <div class="repo-latest" id="repo-latest"></div>
+      <div class="repo-filelist" id="repo-list"><div class="repo-loading">读取仓库…</div></div>
+      <div class="repo-readme" id="repo-readme"></div>`;
     const listHost = panel.querySelector('#repo-list');
+    const crumbHost = panel.querySelector('#repo-crumb');
+    const latestHost = panel.querySelector('#repo-latest');
+    const readmeHost = panel.querySelector('#repo-readme');
+    const uploadForm = panel.querySelector('#repo-upload');
     const stateHost = panel.querySelector('#repo-state');
-    const paint = (files) => {
-      if (!files.length) {
-        listHost.innerHTML = '<div class="empty" style="border:none">仓库里还没有文件</div>';
+
+    const paintCrumb = () => {
+      const parts = currentPath ? currentPath.split('/') : [];
+      crumbHost.innerHTML = `<button type="button" data-path="">${esc(project.name)}</button>${parts.map((part, index) => `<span>/</span><button type="button" data-path="${esc(parts.slice(0, index + 1).join('/'))}">${esc(part)}</button>`).join('')}`;
+      crumbHost.querySelectorAll('[data-path]').forEach((button) => {
+        button.addEventListener('click', () => {
+          currentPath = button.dataset.path;
+          paintCrumb();
+          paintList();
+        });
+      });
+    };
+
+    const paintLatest = () => {
+      const latest = commitsCache[0];
+      latestHost.innerHTML = latest
+        ? `<span class="repo-avatar">${esc((latest.author || 'z').slice(0, 1).toUpperCase())}</span>
+           <a class="repo-latest-msg" href="${base}/commit/${latest.id}">${esc(latest.message)}</a>
+           <span class="spacer"></span>
+           <span class="small faint">${esc(latest.author || '')}</span>
+           <span class="small faint">${esc(fmtDate(latest.created_at))}</span>
+           <a class="mono small" href="${base}/commit/${latest.id}">${esc(String(latest.hash).slice(-7))}</a>`
+        : '<span class="small faint">还没有提交</span>';
+    };
+
+    const paintReadme = async () => {
+      if (currentPath) { readmeHost.innerHTML = ''; return; }
+      const readme = filesCache.find((file) => file.path.toLowerCase() === 'readme.md');
+      if (!readme) { readmeHost.innerHTML = ''; return; }
+      readmeHost.innerHTML = `<div class="repo-readme-head">README.md</div><div class="repo-readme-body">加载中…</div>`;
+      try {
+        const file = await repo.readFile(id, readme.path);
+        readmeHost.querySelector('.repo-readme-body').innerHTML = renderMarkdown(file.text);
+      } catch {
+        readmeHost.innerHTML = '';
+      }
+    };
+
+    const paintList = () => {
+      const prefix = currentPath ? `${currentPath}/` : '';
+      const entries = new Map();
+      for (const file of filesCache) {
+        if (!file.path.startsWith(prefix)) continue;
+        const rest = file.path.slice(prefix.length);
+        if (!rest) continue;
+        const segments = rest.split('/');
+        const head = segments[0];
+        if (!head) continue;
+        if (segments.length > 1) entries.set(`dir:${head}`, { type: 'dir', name: head });
+        else entries.set(`file:${head}`, { type: 'file', name: head, file });
+      }
+      const items = Array.from(entries.values()).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+      if (!items.length) {
+        listHost.innerHTML = `<div class="repo-empty">这个目录还没有文件。<button class="btn sm primary" type="button" id="repo-empty-add">添加文件</button></div>`;
+        const emptyAdd = listHost.querySelector('#repo-empty-add');
+        if (emptyAdd) emptyAdd.addEventListener('click', () => openUpload());
         return;
       }
-      listHost.innerHTML = `<table><thead><tr><th>路径</th><th class="num">大小</th><th>更新</th><th>说明</th><th></th></tr></thead><tbody>
-        ${files.map((file) => `<tr>
-          <td class="mono small">${esc(file.path)}</td>
-          <td class="num muted small">${file.size < 1024 ? `${file.size} B` : `${Math.max(1, Math.round(file.size / 1024))} KB`}</td>
-          <td class="muted small">${esc(fmtDate(file.updated_at))}</td>
-          <td class="muted small">${esc(file.message || '—')}</td>
-          <td class="num"><button class="btn sm" data-download="${esc(file.path)}">下载</button> <button class="btn sm danger" data-remove="${esc(file.path)}">删除</button></td>
-        </tr>`).join('')}
-      </tbody></table>`;
+      listHost.innerHTML = items.map((entry) => {
+        if (entry.type === 'dir') {
+          return `<button class="repo-row dir" type="button" data-dir="${esc(entry.name)}">
+            <span class="repo-row-icon">▸</span>
+            <span class="repo-row-name">${esc(entry.name)}</span>
+            <span class="spacer"></span>
+            <span class="repo-row-meta">目录</span>
+          </button>`;
+        }
+        const file = entry.file;
+        return `<div class="repo-row">
+          <span class="repo-row-icon">▤</span>
+          <button class="repo-row-name" type="button" data-download="${esc(file.path)}">${esc(entry.name)}</button>
+          <span class="spacer"></span>
+          <span class="repo-row-meta repo-row-msg">${esc(file.message || '')}</span>
+          <span class="repo-row-meta">${formatSize(file.size)}</span>
+          <button class="repo-row-del" type="button" data-remove="${esc(file.path)}" title="删除">×</button>
+        </div>`;
+      }).join('');
+      listHost.querySelectorAll('[data-dir]').forEach((button) => {
+        button.addEventListener('click', () => {
+          currentPath = currentPath ? `${currentPath}/${button.dataset.dir}` : button.dataset.dir;
+          paintCrumb();
+          paintList();
+        });
+      });
       listHost.querySelectorAll('[data-download]').forEach((button) => {
         button.addEventListener('click', async () => {
           await busy(button, async () => {
@@ -540,7 +673,7 @@ export async function projectDetail(root, context) {
         button.addEventListener('click', () => {
           modal({
             title: '删除文件',
-            body: `<p class="small muted" style="margin:0">将从 GitHub Releases 删除 ${esc(button.dataset.remove)}。</p>`,
+            body: `<p class="small muted" style="margin:0">删除 ${esc(button.dataset.remove)} 后会生成一条删除记录。</p>`,
             actions: [
               { label: '取消', kind: 'ghost' },
               {
@@ -555,53 +688,134 @@ export async function projectDetail(root, context) {
         });
       });
     };
+
+    const openUpload = () => {
+      uploadForm.hidden = false;
+      uploadForm.querySelector('input[name=dir]').value = currentPath;
+      uploadForm.querySelector('input[name=files]').focus();
+    };
+
     const load = async () => {
-      listHost.innerHTML = '<div class="empty" style="border:none">读取仓库…</div>';
+      listHost.innerHTML = '<div class="repo-loading">读取仓库…</div>';
       try {
-        paint(await repo.listFiles(id));
+        const [files, commits] = await Promise.all([repo.listFiles(id), repo.listCommits(id, 1).catch(() => [])]);
+        filesCache = files;
+        commitsCache = commits;
+        paintLatest();
+        paintSide(files, commits);
+        paintCrumb();
+        paintList();
+        paintReadme();
       } catch (error) {
-        listHost.innerHTML = `<div class="notice bad">${esc(error.message || '仓库不可用')}</div>`;
+        listHost.innerHTML = `<div class="repo-empty bad">${esc(error.message || '仓库不可用')}</div>`;
       }
     };
-    panel.querySelector('#repo-upload').addEventListener('submit', async (event) => {
+
+    panel.querySelector('#repo-add').addEventListener('click', openUpload);
+    panel.querySelector('#repo-cancel').addEventListener('click', () => { uploadForm.hidden = true; });
+    panel.querySelector('#repo-refresh').addEventListener('click', load);
+    uploadForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const form = event.currentTarget;
-      const data = new FormData(form);
-      const file = form.querySelector('input[name=file]').files[0];
-      const filePath = String(data.get('path') || '').trim() || (file ? file.name : '');
-      if (!file || !filePath) { toast('选择文件并填写路径', 'bad'); return; }
-      await busy(form.querySelector('button[type=submit]'), async () => {
-        stateHost.textContent = '上传中…';
+      const data = new FormData(uploadForm);
+      const input = uploadForm.querySelector('input[name=files]');
+      const dir = String(data.get('dir') || '').trim().replace(/^\/+|\/+$/g, '');
+      const files = Array.from(input.files || []);
+      if (!files.length) { toast('选择要提交的文件', 'bad'); return; }
+      const entries = files.map((file) => ({ file, path: dir ? `${dir}/${file.name}` : file.name }));
+      await busy(uploadForm.querySelector('button[type=submit]'), async () => {
+        stateHost.textContent = '提交中…';
         try {
-          await repo.uploadFile(id, file, filePath, data.get('message') || `上传 ${filePath}`);
-          stateHost.textContent = '已上传';
-          form.reset();
+          await repo.uploadCommit(id, entries, data.get('message') || '提交更改', user.username);
+          stateHost.textContent = '';
+          uploadForm.reset();
+          uploadForm.hidden = true;
+          toast('已提交', 'ok');
           await load();
-          toast('已上传到 GitHub Releases', 'ok');
         } catch (error) {
           stateHost.textContent = '';
-          toast(error.message || '上传失败', 'bad');
+          toast(error.message || '提交失败', 'bad');
         }
       });
     });
-    panel.querySelector('#repo-refresh').addEventListener('click', load);
     load();
     return;
   }
+
+  if (tab === 'commits') {
+    panel.innerHTML = '<div class="repo-loading">读取提交…</div>';
+    try {
+      const commits = await repo.listCommits(id, 40);
+      const files = await repo.listFiles(id).catch(() => []);
+      paintSide(files, commits);
+      panel.innerHTML = commits.length
+        ? `<div class="repo-commit-list">${commits.map((commit) => `<a class="repo-commit-row" href="${base}/commit/${commit.id}">
+            <span class="repo-commit-dot"></span>
+            <div class="repo-commit-main">
+              <strong>${esc(commit.message)}</strong>
+              <div class="small faint">${esc(commit.author || 'unknown')} 提交于 ${esc(fmtDate(commit.created_at))}</div>
+            </div>
+            <span class="repo-commit-files">${commit.files.length} 个文件</span>
+            <span class="mono small">${esc(String(commit.hash).slice(-7))}</span>
+          </a>`).join('')}</div>`
+        : '<div class="repo-empty">还没有提交。</div>';
+    } catch (error) {
+      panel.innerHTML = `<div class="repo-empty bad">${esc(error.message || '提交读取失败')}</div>`;
+    }
+    return;
+  }
+
+  if (tab === 'commit') {
+    panel.innerHTML = '<div class="repo-loading">读取提交…</div>';
+    try {
+      const commit = await repo.getCommit(id, context.params.leaf);
+      const files = await repo.listFiles(id).catch(() => []);
+      paintSide(files, [commit]);
+      panel.innerHTML = `<div class="repo-commit-detail">
+        <div class="repo-commit-head">
+          <strong>${esc(commit.message)}</strong>
+          <div class="small faint">${esc(commit.author || 'unknown')} 提交于 ${esc(fmtDate(commit.created_at))} · <span class="mono">${esc(String(commit.hash).slice(-7))}</span></div>
+        </div>
+        <div class="repo-filelist">${commit.files.map((file) => `<div class="repo-row">
+          <span class="repo-row-icon">▤</span>
+          <button class="repo-row-name" type="button" data-download="${esc(file.path)}">${esc(file.path)}</button>
+          <span class="spacer"></span>
+          <span class="repo-row-meta">${formatSize(file.size)}</span>
+        </div>`).join('')}</div>
+      </div>`;
+      panel.querySelectorAll('[data-download]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          await busy(button, async () => {
+            try { await repo.downloadFile(id, button.dataset.download); } catch (error) { toast(error.message || '下载失败', 'bad'); }
+          });
+        });
+      });
+    } catch (error) {
+      panel.innerHTML = `<div class="repo-empty bad">${esc(error.message || '提交不存在')}</div>`;
+    }
+    return;
+  }
+
   if (tab === 'issues') {
-    panel.innerHTML = `<div class="stack">
-      <form class="card stack" id="issue-form">
-        <h3>提交问题</h3>
+    panel.innerHTML = `<div class="repo-stack">
+      <div class="repo-issue-head">
+        <strong>Issues</strong>
+        <span class="spacer"></span>
+        <button class="btn sm primary" type="button" id="issue-new">新建 Issue</button>
+      </div>
+      <form class="card stack" id="issue-form" hidden>
         <label class="field"><span class="required">标题</span><input name="title" required maxlength="120"></label>
         <label class="field"><span>类型</span><select name="kind"><option value="bug">缺陷</option><option value="idea">建议</option><option value="question">提问</option></select></label>
         <label class="field"><span>详情</span><textarea name="body" maxlength="2000"></textarea></label>
         <div class="row"><button class="btn primary" type="submit">提交</button></div>
       </form>
-      ${project.issues.length ? `<div class="card" style="padding:0;overflow:hidden"><table><thead><tr><th>标题</th><th>类型</th><th>状态</th><th>时间</th></tr></thead><tbody>
-        ${project.issues.map((issue) => `<tr><td>${esc(issue.title)}</td><td class="muted small">${esc(issue.kind)}</td><td><span class="badge ok">${esc(issue.status)}</span></td><td class="muted small">${esc(fmtDate(issue.created_at))}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="empty">还没有问题</div>'}
+      ${project.issues.length ? `<div class="repo-issue-list">${project.issues.map((issue, index) => `<div class="repo-issue-row">
+        <span class="repo-issue-dot ${issue.status === 'open' ? 'open' : ''}"></span>
+        <div class="repo-issue-main"><strong>${esc(issue.title)}</strong><div class="small faint">#${project.issues.length - index} · ${esc(issue.kind)} · ${esc(fmtDate(issue.created_at))}</div></div>
+        <span class="badge ${issue.status === 'open' ? 'ok' : ''}">${issue.status === 'open' ? 'open' : 'closed'}</span>
+      </div>`).join('')}</div>` : '<div class="repo-empty">还没有 Issue。</div>'}
     </div>`;
     const form = panel.querySelector('#issue-form');
+    panel.querySelector('#issue-new').addEventListener('click', () => { form.hidden = !form.hidden; });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const data = new FormData(form);
@@ -609,20 +823,26 @@ export async function projectDetail(root, context) {
         const response = await api(`/api/projects/${id}/issues`, { method: 'POST', body: { title: data.get('title'), kind: data.get('kind'), body: data.get('body') } });
         if (!response.ok) { toast('提交失败', 'bad'); return; }
         toast('已提交', 'ok');
-        navigate(`/account/myspace/project/${id}/issues`);
+        navigate(`${base}/issues`);
       });
     });
+    repo.listFiles(id).then((files) => paintSide(files, [])).catch(() => null);
     return;
   }
+
   if (tab === 'repo') {
-    panel.innerHTML = `<div class="stack">
+    panel.innerHTML = `<div class="repo-stack">
+      <div class="repo-issue-head"><strong>反馈</strong><span class="spacer"></span><span class="small faint">${project.feedback.length} 条</span></div>
       <form class="card stack" id="feedback-form">
-        <h3>给项目反馈</h3>
         <label class="field"><span class="required">内容</span><textarea name="body" required maxlength="1000" placeholder="哪里好用，哪里卡住"></textarea></label>
         <label class="field"><span>评分</span><select name="rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
         <div class="row"><button class="btn primary" type="submit">提交反馈</button></div>
       </form>
-      ${project.feedback.length ? `<div class="stack">${project.feedback.map((item) => `<div class="card tight"><div class="row"><span class="badge accent">${item.rating} 分</span><span class="spacer"></span><span class="small faint">${esc(fmtDate(item.created_at))}</span></div><p class="small" style="margin:8px 0 0">${esc(item.body)}</p></div>`).join('')}</div>` : '<div class="empty">还没有反馈</div>'}
+      ${project.feedback.length ? `<div class="repo-issue-list">${project.feedback.map((item) => `<div class="repo-issue-row">
+        <span class="repo-issue-dot open"></span>
+        <div class="repo-issue-main"><strong>${esc(item.body)}</strong><div class="small faint">${esc(fmtDate(item.created_at))}</div></div>
+        <span class="badge accent">${item.rating} 分</span>
+      </div>`).join('')}</div>` : '<div class="repo-empty">还没有反馈。</div>'}
     </div>`;
     const form = panel.querySelector('#feedback-form');
     form.addEventListener('submit', async (event) => {
@@ -632,21 +852,29 @@ export async function projectDetail(root, context) {
         const response = await api(`/api/projects/${id}/feedback`, { method: 'POST', body: { body: data.get('body'), rating: Number(data.get('rating')) } });
         if (!response.ok) { toast('提交失败', 'bad'); return; }
         toast('反馈已记录', 'ok');
-        navigate(`/account/myspace/project/${id}/repo`);
+        navigate(`${base}/repo`);
       });
     });
+    repo.listFiles(id).then((files) => paintSide(files, [])).catch(() => null);
     return;
   }
-  panel.innerHTML = `<form class="card stack" id="psettings">
-    <h3>项目设置</h3>
-    <label class="field"><span>项目名</span><input name="name" value="${esc(project.name)}"></label>
-    <label class="field"><span>描述</span><textarea name="description">${esc(project.description)}</textarea></label>
-    <label class="field"><span>可见性</span><select name="visibility">
-      <option value="private" ${project.visibility === 'private' ? 'selected' : ''}>私有</option>
-      <option value="public" ${project.visibility === 'public' ? 'selected' : ''}>公开</option>
-    </select></label>
-    <div class="row"><button class="btn primary" type="submit">保存</button><button class="btn danger" type="button" id="delete-project">删除项目</button></div>
-  </form>`;
+
+  panel.innerHTML = `<div class="repo-stack">
+    <form class="card stack" id="psettings">
+      <h3>常规</h3>
+      <label class="field"><span>项目名</span><input name="name" value="${esc(project.name)}"></label>
+      <label class="field"><span>描述</span><textarea name="description">${esc(project.description)}</textarea></label>
+      <label class="field"><span>可见性</span><select name="visibility">
+        <option value="private" ${project.visibility === 'private' ? 'selected' : ''}>私有</option>
+        <option value="public" ${project.visibility === 'public' ? 'selected' : ''}>公开</option>
+      </select></label>
+      <div class="row"><button class="btn primary" type="submit">保存</button></div>
+    </form>
+    <div class="card stack repo-danger">
+      <h3>危险区域</h3>
+      <div class="row"><span class="small muted">删除项目、问题与反馈，无法恢复。</span><span class="spacer"></span><button class="btn danger" type="button" id="delete-project">删除项目</button></div>
+    </div>
+  </div>`;
   panel.querySelector('#psettings').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -654,7 +882,7 @@ export async function projectDetail(root, context) {
       const response = await api(`/api/projects/${id}`, { method: 'PATCH', body: { name: data.get('name'), description: data.get('description'), visibility: data.get('visibility') } });
       if (!response.ok) { toast('保存失败', 'bad'); return; }
       toast('已保存', 'ok');
-      navigate(`/account/myspace/project/${id}`);
+      navigate(base);
     });
   });
   panel.querySelector('#delete-project').addEventListener('click', () => {
@@ -676,7 +904,7 @@ export async function projectDetail(root, context) {
       ],
     });
   });
-  document.title = `${project.name} · Infinity.Inc`;
+  repo.listFiles(id).then((files) => paintSide(files, [])).catch(() => null);
 }
 
 export function mySpaceSettings(root, context) {

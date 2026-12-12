@@ -1,4 +1,4 @@
-// 项目仓库：文件保存在 GitHub Releases，经由站点服务端代理。
+// 项目仓库：以提交为单位写入 GitHub Releases，经站点服务端代理。
 
 const API_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -9,11 +9,13 @@ const MESSAGES = {
   missing_project: '缺少项目',
   invalid_file: '路径或文件无效',
   invalid_content: '文件内容无效',
-  file_too_large: '单个文件不能超过 10 MB',
-  release_failed: '创建发布失败',
-  asset_failed: '上传资产失败',
+  invalid_commit: '提交参数无效',
+  file_too_large: '单次提交不能超过 10 MB',
+  release_failed: '创建提交失败',
+  asset_failed: '上传文件失败',
   download_failed: '下载失败',
   file_not_found: '文件不存在',
+  commit_not_found: '提交不存在',
 };
 
 async function request(path, init = {}) {
@@ -39,20 +41,55 @@ function readDataUrl(file) {
   });
 }
 
+function decodeBase64(base64) {
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new TextDecoder().decode(bytes);
+}
+
 export async function listFiles(project) {
   const data = await request(`/repo/files?project=${encodeURIComponent(project)}`);
   return data.files || [];
 }
 
-export async function uploadFile(project, file, filePath, message) {
-  if (!file) throw new Error('没有选择文件');
-  if (file.size > MAX_BYTES) throw new Error('单个文件不能超过 10 MB');
-  const content = await readDataUrl(file);
+export async function listCommits(project, limit = 30) {
+  const data = await request(`/repo/commits?project=${encodeURIComponent(project)}&limit=${limit}`);
+  return data.commits || [];
+}
+
+export async function getCommit(project, id) {
+  const data = await request(`/repo/commit?project=${encodeURIComponent(project)}&id=${encodeURIComponent(id)}`);
+  return data.commit;
+}
+
+export async function uploadCommit(project, entries, message, author) {
+  if (!Array.isArray(entries) || !entries.length) throw new Error('没有选择文件');
+  let total = 0;
+  const files = [];
+  for (const entry of entries) {
+    const file = entry.file;
+    if (!file) throw new Error('没有选择文件');
+    if (file.size > MAX_BYTES) throw new Error(`${entry.path || file.name} 超过 10 MB`);
+    total += file.size;
+    if (total > MAX_BYTES) throw new Error('单次提交不能超过 10 MB');
+    files.push({ path: entry.path || file.name, content: await readDataUrl(file) });
+  }
   const data = await request('/repo/upload', {
     method: 'POST',
-    body: JSON.stringify({ project, path: filePath, content, message }),
+    body: JSON.stringify({ project, files, message, author }),
   });
-  return data.file;
+  return data.commit;
+}
+
+export async function uploadFile(project, file, filePath, message, author) {
+  const commit = await uploadCommit(project, [{ file, path: filePath }], message, author);
+  return { ...(commit.files && commit.files[0]), message: commit.message, updated_at: commit.created_at, release_id: commit.id, commit_id: commit.id };
+}
+
+export async function readFile(project, filePath) {
+  const data = await request(`/repo/download?project=${encodeURIComponent(project)}&path=${encodeURIComponent(filePath)}`);
+  return { ...data.file, text: decodeBase64(data.file.content) };
 }
 
 export async function downloadFile(project, filePath) {

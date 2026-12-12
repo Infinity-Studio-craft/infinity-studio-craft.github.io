@@ -15,7 +15,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../core.js';
 import { accountLayout } from './account.js';
-import { PAGE_VERSIONS, versionInfo, supports } from '../versions.js';
+import { PAGE_VERSIONS, versionInfo } from '../versions.js';
 
 function toggleRow(id, label, checked) {
   return `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="track"></span><span>${esc(label)}</span></label>`;
@@ -64,10 +64,6 @@ export function pageSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const appearance = pendingAppearance || getAppearance();
-  const themes = supports('themesFull', appearance.pageVersion) ? THEME_PRESETS : THEME_PRESETS.slice(0, 8);
-  const materials = supports('materialsAdvanced', appearance.pageVersion) ? MATERIAL_PRESETS : MATERIAL_PRESETS.slice(0, 5);
-  const showMaterials = supports('pageSettings', appearance.pageVersion);
-  const showInteraction = supports('themesFull', appearance.pageVersion);
   const currentVersion = versionInfo(appearance.pageVersion);
 
   root.innerHTML = accountLayout('page', `
@@ -80,7 +76,7 @@ export function pageSettings(root, context) {
         </select>
         <span class="small faint">${esc(currentVersion.note)}</span>
       </div>
-      <div class="small faint">默认打开最新版本；版本只保存在这台设备的 localStorage。</div>
+      <div class="small faint">默认打开最新版本；版本只记录页面标识，不改变页面内容与功能，保存在这台设备的 localStorage。</div>
     </div>
 
     <div class="card stack">
@@ -98,7 +94,7 @@ export function pageSettings(root, context) {
       <h3>主题</h3>
       <div class="row"><span class="small muted" style="width:88px">主题配色</span>
         <select id="set-theme" style="max-width:180px">
-          ${themes.map(([id, label]) => `<option value="${id}" ${appearance.theme === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+          ${THEME_PRESETS.map(([id, label]) => `<option value="${id}" ${appearance.theme === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
         </select>
       </div>
       <div class="row wrap"><span class="small muted" style="width:88px">主题色调</span>
@@ -117,14 +113,14 @@ export function pageSettings(root, context) {
       </div>
     </div>
 
-    ${showMaterials ? `<div class="card stack">
+    <div class="card stack">
       <h3>页面材质</h3>
       <div class="segmented" id="materials">
-        ${materials.map(([id, label]) => `<button type="button" class="${appearance.material === id ? 'active' : ''}" data-material="${id}">${esc(label)}</button>`).join('')}
+        ${MATERIAL_PRESETS.map(([id, label]) => `<button type="button" class="${appearance.material === id ? 'active' : ''}" data-material="${id}">${esc(label)}</button>`).join('')}
       </div>
-    </div>` : ''}
+    </div>
 
-    ${showInteraction ? `<div class="card stack">
+    <div class="card stack">
       <h3>交互设置</h3>
       <div class="settings-group">
         <div class="group-title">鼠标</div>
@@ -147,16 +143,16 @@ export function pageSettings(root, context) {
         ${toggleRow('set-light', '光照高亮', appearance.light)}
         ${rangeRow('set-light-scale', '大小', appearance.lightScale, !appearance.light, 1, 10)}
       </div>
-    </div>` : ''}
+    </div>
 
-    ${showMaterials ? `<div class="card stack">
+    <div class="card stack">
       <h3>性能</h3>
       <label class="switch"><input type="checkbox" id="set-vulkan" ${appearance.renderer === 'vulkan' ? 'checked' : ''}><span class="track"></span><span>使用Vulkan进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-opengl" ${appearance.renderer === 'opengl' ? 'checked' : ''}><span class="track"></span><span>使用OpenGL进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-nogpu" ${appearance.renderer === 'nogpu' ? 'checked' : ''}><span class="track"></span><span>不使用GPU进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-sync-render" ${appearance.renderMode === 'sync' ? 'checked' : ''}><span class="track"></span><span>等待页面完全渲染后再进行加载</span></label>
       <label class="switch"><input type="checkbox" id="set-async-render" ${appearance.renderMode === 'async' ? 'checked' : ''}><span class="track"></span><span>异步渲染</span></label>
-    </div>` : ''}
+    </div>
 
     <div class="row"><button class="btn" type="button" id="reset-appearance">恢复默认</button></div>
     <div class="settings-actions">
