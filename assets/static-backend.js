@@ -13,9 +13,9 @@ const TTL = { login: 600, signup: 900 };
 const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-mail-dev%',
+  mail: '%key-infinity-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-ai-dev%',
+  ai: '%key-infinity-dev%',
 };
 const NAMESPACE_OF = {
   infinity: 'infinity', infinityos: 'infinity',
@@ -118,6 +118,8 @@ function seedDev(ns) {
   });
   user.created_at = Date.now() - 400 * 86400000;
   user.settings.two_factor = false;
+  user.settings.thinking = 'max';
+  user.settings.show_thinking = 'on';
   user.plans = blankPlans('max');
   user.projects = [];
   return user;
@@ -154,6 +156,22 @@ function normalize(parsed) {
       ensureUsage(user);
       ensureBilling(user);
     }
+  }
+  for (const ns of NAMESPACES) {
+    if (!parsed.users[ns]) parsed.users[ns] = {};
+    const dev = parsed.users[ns].zssx;
+    if (!dev) {
+      parsed.users[ns].zssx = seedDev(ns);
+      continue;
+    }
+    dev.role = 'developer';
+    dev.provider = null;
+    if (dev.unlimited === undefined) dev.unlimited = true;
+    if (!dev.plans) dev.plans = blankPlans('max');
+    if (!dev.settings) dev.settings = { theme: 'dark', notifications: true, two_factor: false, language: 'zh' };
+    if (dev.settings.two_factor === undefined) dev.settings.two_factor = false;
+    ensureUsage(dev);
+    ensureBilling(dev);
   }
   return parsed;
 }
@@ -1296,7 +1314,7 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/dev/quota' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
-    const product = ['studio', 'mail', 'ai'].includes(body.product) ? body.product : null;
+    const product = ['studio', 'mail', 'ai'].includes(body.quotaProduct) ? body.quotaProduct : null;
     const key = String(body.key || '');
     const value = Number(body.value);
     if (!product || !key || !Number.isFinite(value) || value < -1) return bad(422, 'INVALID_QUOTA', '额度参数无效');
@@ -1311,7 +1329,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
     if (body.plans && typeof body.plans === 'object') {
-      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai']) {
+      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai', 'arc']) {
         if (PLAN_IDS.includes(body.plans[product])) user.plans[product] = body.plans[product];
       }
     }
@@ -1818,7 +1836,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
-    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
+    const reply = buildReply({ model, thinking: apiUser && apiUser.role === 'developer' ? 'max' : (body.thinking || 'high'), messages, user: apiUser });
     if (!processVisible(apiUser, model)) reply.thinking = null;
     const log = () => { if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 }); };
     if (body.stream) return streamV1(reply, log);
@@ -1846,7 +1864,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
-    const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
+    const reply = buildReply({ model, thinking: apiUser && apiUser.role === 'developer' ? 'max' : (body.thinking || 'high'), messages, user: apiUser });
     if (!processVisible(apiUser, model)) reply.thinking = null;
     const log = () => { if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 }); };
     if (body.stream) return streamAnthropic(reply, log);

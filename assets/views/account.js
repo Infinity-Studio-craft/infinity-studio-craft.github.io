@@ -195,7 +195,7 @@ export function settings(root, context) {
     ${user.role === 'developer' ? `<form class="card stack" id="dev-form">
       <h3>开发者</h3>
       <div class="grid cols-3">
-        ${[['mail', 'Infinity Mail'], ['studio', 'Infinity Studio'], ['ai', 'InfinityAI']].map(([key, label]) => `<label class="field"><span>${esc(label)}</span>
+        ${[['infinity', 'Infinity'], ['mail', 'Infinity Mail'], ['studio', 'Infinity Studio'], ['infinityos', 'InfinityOS'], ['ai', 'InfinityAI'], ['arc', 'Arc Cloud']].map(([key, label]) => `<label class="field"><span>${esc(label)}</span>
           <select data-plan="${key}">
             ${['free', 'go', 'pro', 'proplus', 'ultra', 'max'].map((plan) => `<option value="${plan}" ${user.plans[key] === plan ? 'selected' : ''}>${esc(PLAN_LABEL[plan])}</option>`).join('')}
           </select></label>`).join('')}
@@ -203,9 +203,26 @@ export function settings(root, context) {
       <label class="switch"><input type="checkbox" name="unlimited" ${user.unlimited ? 'checked' : ''}><span class="track"></span><span>不限量</span></label>
       <div class="grid cols-3">
         <label class="field"><span>额度产品</span><select id="quota-product"><option value="studio">Studio</option><option value="mail">Mail</option><option value="ai">AI</option></select></label>
-        <label class="field"><span>额度项</span><input id="quota-key" placeholder="completion"></label>
+        <label class="field"><span>额度项</span><select id="quota-key">
+          <option value="completion" data-product="studio">代码补全</option>
+          <option value="credits" data-product="studio">对话 credits</option>
+          <option value="suggestion" data-product="studio">建议</option>
+          <option value="video" data-product="studio">视频粗剪</option>
+          <option value="image" data-product="studio">图片粗修</option>
+          <option value="search" data-product="studio">资料查阅</option>
+          <option value="storage" data-product="mail">邮箱存储</option>
+          <option value="translate" data-product="mail">邮件翻译</option>
+          <option value="safelink" data-product="mail">安全链接</option>
+          <option value="suggestion" data-product="mail">邮件建议</option>
+          <option value="attachmentCount" data-product="mail">附件数量</option>
+          <option value="attachmentMb" data-product="mail">附件总量</option>
+          <option value="day" data-product="ai">24 小时额度</option>
+          <option value="week" data-product="ai">7 天额度</option>
+          <option value="month" data-product="ai">30 天额度</option>
+        </select></label>
         <label class="field"><span>额度值</span><input id="quota-value" type="number" value="-1"></label>
       </div>
+      <div class="small faint">额度值 -1 表示不限量；修改后下一轮请求按新额度检查。</div>
       <div class="row"><button class="btn primary" type="submit">应用</button><button class="btn" type="button" id="apply-quota">设置额度</button><button class="btn" type="button" id="reset-usage">重置全部用量</button></div>
     </form>` : ''}
 
@@ -258,13 +275,27 @@ export function settings(root, context) {
     });
 
     const quotaButton = root.querySelector('#apply-quota');
+    const quotaProduct = root.querySelector('#quota-product');
+    const quotaKey = root.querySelector('#quota-key');
+    const syncQuotaKeys = () => {
+      let first = null;
+      quotaKey.querySelectorAll('option').forEach((option) => {
+        const match = option.dataset.product === quotaProduct.value;
+        option.hidden = !match;
+        option.disabled = !match;
+        if (match && !first) first = option;
+      });
+      if (first) quotaKey.value = first.value;
+    };
+    quotaProduct.addEventListener('change', syncQuotaKeys);
+    syncQuotaKeys();
     if (quotaButton) {
       quotaButton.addEventListener('click', async () => {
         await busy(quotaButton, async () => {
           const response = await api('/api/dev/quota', {
             method: 'POST',
             body: {
-              product: root.querySelector('#quota-product').value,
+              quotaProduct: root.querySelector('#quota-product').value,
               key: root.querySelector('#quota-key').value.trim(),
               value: Number(root.querySelector('#quota-value').value),
             },
