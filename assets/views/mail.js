@@ -222,7 +222,7 @@ export async function mailApp(root, context) {
         <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}" placeholder="name@example.com"></label>
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
         <label class="field"><span>正文</span><textarea name="body" required>${esc(presetBody)}</textarea></label>
-        <label class="field"><span>附件</span><input name="attachment" placeholder="附件文件名（可选）"></label>
+        <label class="field"><span>附件</span><input name="attachment" type="file" multiple></label>
         <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button></div>
       </form>`,
       actions: [],
@@ -246,13 +246,14 @@ export async function mailApp(root, context) {
       event.preventDefault();
       const data = new FormData(form);
       await busy(form.querySelector('button[type=submit]'), async () => {
+        const files = Array.from(form.querySelector('input[name=attachment]').files || []);
         const response = await api('/api/mail/send', {
           method: 'POST',
           body: {
             to: data.get('to'),
             subject: data.get('subject'),
             body: data.get('body'),
-            attachments: data.get('attachment') ? [{ name: data.get('attachment'), size: 2048 }] : [],
+            attachments: files.map((file) => ({ name: file.name, size: file.size })),
           },
         });
         if (!response.ok) {

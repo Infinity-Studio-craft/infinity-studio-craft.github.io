@@ -124,9 +124,38 @@ export function home(root) {
       </table>
     </div>
     <div class="row" style="margin-top:14px"><a class="btn sm" href="/ai">完整目录</a></div>
+  </section>
+
+  <section class="section">
+    ${sectionHead('最新发布', '')}
+    <div class="card flat" id="latest-body"><div class="empty" style="border:none">读取中…</div></div>
   </section>`;
 
   document.title = 'Infinity.Inc — 账号、邮件、工作台与推理';
+
+  Promise.all([
+    loadReleases('studio').then((list) => ({ product: 'studio', name: 'Infinity Studio', list })),
+    loadReleases('server').then((list) => ({ product: 'server', name: 'Infinity Server', list })),
+  ]).then((groups) => {
+    const host = root.querySelector('#latest-body');
+    if (!host) return;
+    const rows = groups.filter((group) => group.list.length);
+    if (!rows.length) {
+      host.innerHTML = '<div class="empty" style="border:none">暂无发布</div>';
+      return;
+    }
+    host.innerHTML = `<table><thead><tr><th>产品</th><th>版本</th><th>时间</th><th></th></tr></thead><tbody>
+      ${rows.map((group) => {
+        const latest = group.list[0];
+        return `<tr>
+          <td><a href="/${group.product}">${esc(group.name)}</a></td>
+          <td class="mono">${esc(latest.version)}</td>
+          <td class="muted">${esc(fmtDate(latest.published_at))}</td>
+          <td><a class="small" href="${esc(latest.url)}" target="_blank" rel="noreferrer">发布记录</a></td>
+        </tr>`;
+      }).join('')}
+    </tbody></table>`;
+  });
 }
 
 /* ------------------------------------------------------------------ 产品页 */
