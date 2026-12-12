@@ -1,12 +1,11 @@
 // 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
 
-import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks } from '../core.js';
 
 const PRODUCT_PLANS = [
   ['mail', 'Infinity Mail'],
   ['studio', 'Infinity Studio'],
   ['ai', 'InfinityAI'],
-  ['server', 'Infinity Server'],
   ['infinityos', 'InfinityOS'],
 ];
 
@@ -66,7 +65,7 @@ export function accountHome(root, context) {
         <div class="row"><span class="small muted">${esc(label)}</span><span class="spacer"></span>${planBadge(user.plans[key])}</div>
         <div class="small faint" style="margin-top:8px">${key === 'mail' ? `已发送 ${mailUsage.sent || 0} 封 · 翻译 ${mailUsage.translate || 0} 次`
           : key === 'ai' ? `今日对话 ${ai.day || 0} 次 · credits ${Number(ai.coins || 0).toFixed(2)}`
-          : key === 'server' || key === 'infinityos' ? '许可证按节点登记'
+          : key === 'infinityos' ? '镜像按发布记录提供'
           : `补全 ${((usage.studio || {}).completion || 0)} 次 · 对话 ${((usage.studio || {}).credits || 0)} credits`}</div>
       </div>`).join('')}
     </div>
@@ -328,19 +327,28 @@ export function closeAccount(root, context) {
 
 /* --------------------------------------------------------------- 个人空间 */
 
-export async function mySpace(root, context) {
+export function mySpace(root, context) {
   const user = requireUser(context);
   if (!user) return;
-  const result = await api('/api/projects').catch(() => ({ data: { projects: [] } }));
-  const projects = result.data.projects || [];
   root.innerHTML = layout('myspace', `
     ${sectionHead('个人空间', '项目、问题与反馈都挂在这里。', '<a class="btn primary sm" href="/account/myspace/project/new">新建项目</a>')}
-    ${projects.length ? `<div class="grid cols-2">${projects.map((project) => `<a class="card hover" href="/account/myspace/project/${esc(project.id)}">
-      <div class="row"><strong>${esc(project.name)}</strong><span class="spacer"></span>${project.visibility === 'public' ? '<span class="badge ok">公开</span>' : '<span class="badge">私有</span>'}</div>
-      <p class="muted small" style="margin:8px 0 0">${esc(project.description || '没有描述')}</p>
-      <div class="row small faint" style="margin-top:10px"><span>${project.issues.length} 个问题</span><span>·</span><span>${project.feedback.length} 条反馈</span></div>
-    </a>`).join('')}</div>` : '<div class="empty">还没有项目。<a href="/account/myspace/project/new">新建一个</a></div>'}`);
+    <div class="chunk-grid" id="space-chunks"></div>`);
   document.title = '个人空间 · Infinity.Inc';
+  mountChunks(root.querySelector('#space-chunks'), [{
+    lines: 5,
+    error: '项目加载失败',
+    load: async () => {
+      const result = await api('/api/projects');
+      if (!result.ok) throw new Error('projects');
+      const projects = result.data.projects || [];
+      if (!projects.length) return '<div class="empty">还没有项目。<a href="/account/myspace/project/new">新建一个</a></div>';
+      return projects.map((project) => `<a class="card hover" href="/account/myspace/project/${esc(project.id)}">
+        <div class="row"><strong>${esc(project.name)}</strong><span class="spacer"></span>${project.visibility === 'public' ? '<span class="badge ok">公开</span>' : '<span class="badge">私有</span>'}</div>
+        <p class="muted small" style="margin:8px 0 0">${esc(project.description || '没有描述')}</p>
+        <div class="row small faint" style="margin-top:10px"><span>${project.issues.length} 个问题</span><span>·</span><span>${project.feedback.length} 条反馈</span></div>
+      </a>`).join('');
+    },
+  }]);
 }
 
 export async function projectList(root, context) {

@@ -6,7 +6,6 @@ import { authEntry } from './views/auth.js';
 import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
 import { mailApp, mailSettings } from './views/mail.js';
 import { studioApp } from './views/studio.js';
-import { serverConsole } from './views/server.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
 import { chatView } from './views/chat.js';
 
@@ -31,7 +30,6 @@ function registerAuth() {
     infinity: { login: '/login', signup: '/signup' },
     mail: { login: '/mail/login', signup: '/mail/signup' },
     studio: { login: '/studio/login', signup: '/studio/signup' },
-    server: { login: '/server/login', signup: '/server/signup' },
     infinityos: { login: '/infinityos/login', signup: '/infinityos/signup' },
     ai: { login: '/ai/login', signup: '/ai/signup' },
     platform: { login: '/ai/platform/login', signup: '/ai/platform/signup' },
@@ -50,7 +48,6 @@ export function registerRoutes() {
   route('/signout', signoutPage);
 
   registerProduct('studio');
-  registerProduct('server');
   registerProduct('infinityos');
   registerSubscription('studio');
   registerSubscription('mail');
@@ -61,9 +58,6 @@ export function registerRoutes() {
 
   route('/studio/app', studioApp);
   route('/studio/app/:module', studioApp);
-
-  route('/server/console', serverConsole);
-  route('/server/console/:tab', serverConsole);
 
   route('/ai', aiHome);
   route('/ai/models', aiModels);

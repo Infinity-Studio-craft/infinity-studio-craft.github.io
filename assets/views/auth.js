@@ -8,7 +8,6 @@ const FLOWS = {
   infinity: { login: '/login', signup: '/signup', entry: '/account', label: 'Infinity' },
   mail: { login: '/mail/login', signup: '/mail/signup', entry: '/mail', label: 'Infinity Mail' },
   studio: { login: '/studio/login', signup: '/studio/signup', entry: '/studio', label: 'Infinity Studio' },
-  server: { login: '/server/login', signup: '/server/signup', entry: '/server', label: 'Infinity Server' },
   infinityos: { login: '/infinityos/login', signup: '/infinityos/signup', entry: '/infinityos', label: 'InfinityOS' },
   ai: { login: '/ai/login', signup: '/ai/signup', entry: '/ai', label: 'InfinityAI' },
   platform: { login: '/ai/platform/login', signup: '/ai/platform/signup', entry: '/ai/platform/console', label: 'InfinityAI Platform' },
@@ -254,9 +253,8 @@ async function handleCallback(root, context) {
     : record.base.startsWith('/studio') ? 'studio'
       : record.base.startsWith('/ai/platform') ? 'platform'
         : record.base.startsWith('/ai') ? 'ai'
-          : record.base.startsWith('/server') ? 'server'
-            : record.base.startsWith('/infinityos') ? 'infinityos'
-              : 'infinity';
+          : record.base.startsWith('/infinityos') ? 'infinityos'
+            : 'infinity';
 
   const response = await api('/api/auth/provider', {
     method: 'POST',

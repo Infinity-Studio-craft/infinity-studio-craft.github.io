@@ -5,7 +5,6 @@ import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPath
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
   { id: 'studio', name: 'Infinity Studio', desc: '代码补全、对话与素材处理的桌面工作台。', href: '/studio' },
-  { id: 'server', name: 'Infinity Server', desc: '把同一套模型能力放进自己的机房。', href: '/server' },
   { id: 'infinityos', name: 'InfinityOS', desc: '为本地推理整理的桌面系统镜像。', href: '/infinityos' },
   { id: 'ai', name: 'InfinityAI', desc: '对话、API 平台与两种接口格式。', href: '/ai' },
 ];
@@ -27,20 +26,6 @@ const PRODUCT_META = {
       ['安装', '安装包与同目录资源一起落盘，安装后不需要额外运行时。'],
       ['登录', '使用 Infinity Studio 账号或 GitHub 登录。'],
       ['模型', '可用模型由订阅规格决定，思考档位在对话里选择。'],
-    ],
-  },
-  server: {
-    name: 'Infinity Server',
-    tag: '私有部署',
-    lead: '同一套模型调度放进自己的机房：请求排队、优先级、缓存与配额都在你自己的控制面上。',
-    features: [
-      ['私有部署', '一个进程承载调度与转发。'],
-      ['OpenAI 兼容', '/v1/chat/completions 与 /v1/models。'],
-      ['Anthropic 兼容', '/anthropic/v1/messages。'],
-    ],
-    docs: [
-      ['部署', '单机单进程启动，监听一个端口。'],
-      ['接口', '提供 OpenAI 与 Anthropic 两种格式。'],
     ],
   },
   infinityos: {
@@ -65,7 +50,7 @@ export function home(root) {
   root.innerHTML = `
   <section class="hero">
     <div class="eyebrow">Infinity.Inc</div>
-    <h1>一个账号，<span class="gradient-text">五个产品</span>。</h1>
+    <h1>一个账号，<span class="gradient-text">四个产品</span>。</h1>
     <p class="lede">邮件、工作台、私有部署、系统镜像与 API 平台，共用同一个身份与订阅。</p>
     <div class="hero-actions">
       <a class="btn primary" href="/signup">创建账号</a>
@@ -101,7 +86,7 @@ export function home(root) {
 
   Promise.all([
     loadReleases('studio').then((list) => ({ product: 'studio', name: 'Infinity Studio', list })),
-    loadReleases('server').then((list) => ({ product: 'server', name: 'Infinity Server', list })),
+    loadReleases('infinityos').then((list) => ({ product: 'infinityos', name: 'InfinityOS', list })),
   ]).then((groups) => {
     const host = root.querySelector('#latest-body');
     if (!host) return;
@@ -137,9 +122,9 @@ export function productPage(productId) {
       <p class="lede">${esc(meta.lead)}</p>
       <div class="hero-actions">
         ${productId === 'studio' ? '<a class="btn primary" href="/studio/app">打开工作台</a>' : ''}
-        ${productId === 'server' ? '<a class="btn primary" href="/server/console">打开控制台</a>' : ''}
-        <a class="btn ${productId === 'studio' || productId === 'server' ? '' : 'primary'}" href="/${productId}/download">下载</a>
-        <a class="btn" href="/${productId}/docs">文档</a>
+        ${productId === 'ai' ? '<a class="btn primary" href="/ai/chat">打开对话</a>' : ''}
+        ${RELEASE_REPO[productId] ? `<a class="btn ${productId === 'studio' || productId === 'ai' ? '' : 'primary'}" href="/${productId}/download">下载</a>` : ''}
+        <a class="btn ${RELEASE_REPO[productId] || productId === 'studio' || productId === 'ai' ? '' : 'primary'}" href="/${productId}/docs">文档</a>
         ${productId === 'studio' ? `<a class="btn ghost" href="/${productId}/subscribe">订阅规格</a>` : ''}
         <a class="btn ghost" href="/${productId}/versions">所有版本</a>
       </div>
@@ -178,7 +163,6 @@ export function productPage(productId) {
 
 const RELEASE_REPO = {
   studio: 'zssx-2026/Infinity-Studio',
-  server: 'zssx-2026/Infinity-Server',
   infinityos: '',
 };
 
@@ -309,64 +293,114 @@ export function releasePage(productId) {
 
 /* -------------------------------------------------------------------- 下载 */
 
+function platformOf(name) {
+  const text = String(name || '').toLowerCase();
+  if (/win|windows/.test(text)) return 'Windows';
+  if (/mac|darwin|osx/.test(text)) return 'macOS';
+  if (/linux|appimage|\.deb|\.rpm/.test(text)) return 'Linux';
+  return '其他';
+}
+
+function sizeText(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024 * 1024) return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function downloadPage(productId) {
-  return (root) => {
+  return async (root) => {
     const meta = PRODUCT_META[productId] || { name: productId };
-    root.innerHTML = `
-    <div class="mid stack">
-      <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a></div>
-      <div class="eyebrow">下载</div>
-      <h1>下载 ${esc(meta.name)}</h1>
-      <p class="lede">Windows 10/11 x64。</p>
-      <div class="grid cols-2">
-        <div class="card">
-          <h3>Windows x64</h3>
-          <p class="muted small">安装包与同目录资源一起落盘，安装后不需要额外运行时。</p>
-          <a class="btn primary" href="/${productId}/download/thank?platform=win64">继续</a>
-        </div>
-        <div class="card">
-          <h3>校验信息</h3>
-          <p class="muted small">每个安装包的字节数与 SHA-256 随发布记录给出，下载后可以逐字节核对。</p>
-          <a class="btn" href="/${productId}/versions">版本记录</a>
-        </div>
+    const repo = RELEASE_REPO[productId];
+    const header = (body) => `
+      <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a>
+        <span class="spacer"></span>
+        <a class="btn sm" href="/${productId}/versions">所有版本</a>
+        <a class="btn sm ghost" href="/${productId}/docs">安装文档</a>
       </div>
-    </div>`;
+      <div class="eyebrow">下载</div>
+      <h1>${esc(meta.name)}</h1>
+      ${body}`;
+
+    root.innerHTML = `<div class="mid stack">${header('<div class="empty">读取发布记录…</div>')}</div>`;
     document.title = `下载 ${meta.name} · Infinity.Inc`;
+
+    if (!repo) {
+      root.innerHTML = `<div class="mid stack">${header(`<div class="empty">${esc(meta.name)} 还没有可下载的镜像。发布后会在这里列出文件与校验信息。</div>`)}</div>`;
+      return;
+    }
+
+    const releases = await loadReleases(productId);
+    const latest = releases[0];
+    const assets = latest ? latest.assets || [] : [];
+    if (!latest) {
+      root.innerHTML = `<div class="mid stack">${header('<div class="empty">还没有发布记录</div>')}</div>`;
+      return;
+    }
+
+    const groups = new Map();
+    assets.forEach((asset) => {
+      const platform = platformOf(asset.name);
+      if (!groups.has(platform)) groups.set(platform, []);
+      groups.get(platform).push(asset);
+    });
+
+    root.innerHTML = `<div class="mid stack">${header(`
+      <p class="lede">${esc(latest.version)} · ${latest.channel === 'beta' ? '预览版' : '正式版'} · ${esc(fmtDate(latest.published_at))}</p>
+      ${assets.length ? `<div class="stack">
+        ${Array.from(groups.entries()).map(([platform, list]) => `<div class="card">
+          <h3>${esc(platform)}</h3>
+          <table><thead><tr><th>文件</th><th class="num">大小</th><th></th></tr></thead><tbody>
+            ${list.map((asset) => `<tr>
+              <td class="mono small">${esc(asset.name)}</td>
+              <td class="num muted small">${sizeText(asset.size)}</td>
+              <td class="num"><a class="btn sm primary" href="/${productId}/download/thank?asset=${encodeURIComponent(asset.name)}">下载</a></td>
+            </tr>`).join('')}
+          </tbody></table>
+        </div>`).join('')}
+      </div>` : '<div class="empty">这个版本没有附带文件</div>'}
+      <div class="notice">文件由 GitHub Releases 直接提供。校验值与发布说明在版本记录里。</div>
+    `)}</div>`;
   };
 }
 
 export function thankPage(productId) {
-  return (root) => {
+  return async (root, context) => {
     const meta = PRODUCT_META[productId] || { name: productId };
+    const assetName = context.query.get('asset') || '';
     root.innerHTML = `
     <div class="narrow stack">
+      <div class="row"><a class="btn sm ghost" href="/${productId}/download">← 下载</a></div>
       <div class="eyebrow">下载</div>
       <h1>${esc(meta.name)}</h1>
-      <div class="card stack">
-        <div class="row"><span class="badge">正在开始下载</span><span class="small faint">下载会自动开始</span></div>
-        <div id="direct-result"><div class="small faint">请求中…</div></div>
-        <div class="row"><a class="btn sm ghost" href="/${productId}/versions">版本记录</a><a class="btn sm ghost" href="/${productId}/docs">安装文档</a></div>
-      </div>
+      <div class="card stack" id="thank-body"><div class="small faint">准备下载…</div></div>
     </div>`;
-    document.title = `下载 · ${meta.name}`;
+    document.title = `下载 ${meta.name} · Infinity.Inc`;
 
-    const result = root.querySelector('#direct-result');
-    api(`/api/download/${productId}`)
-      .then((response) => {
-        if (response.ok) {
-          result.innerHTML = '<div class="notice ok">已开始下载。</div>';
-          if (response.data && response.data.url) location.href = response.data.url;
-          return;
-        }
-        if (response.status === 403) {
-          result.innerHTML = '<div class="notice warn">下载暂未开放。</div>';
-          return;
-        }
-        result.innerHTML = `<div class="notice warn">下载失败（HTTP ${response.status}）。</div>`;
-      })
-      .catch(() => {
-        result.innerHTML = '<div class="notice warn">下载失败，请稍后重试。</div>';
-      });
+    const body = root.querySelector('#thank-body');
+    const repo = RELEASE_REPO[productId];
+    if (!repo) {
+      body.innerHTML = '<div class="empty">还没有可下载的文件</div>';
+      return;
+    }
+    const releases = await loadReleases(productId);
+    const latest = releases[0];
+    if (!latest || !(latest.assets || []).length) {
+      body.innerHTML = '<div class="empty">当前没有可下载的文件</div>';
+      return;
+    }
+    const asset = latest.assets.find((item) => item.name === assetName) || latest.assets[0];
+    const url = asset.browser_download_url || asset.url || '';
+    body.innerHTML = `
+      <div class="row"><span class="badge">${esc(latest.version)}</span><span class="small faint">${esc(fmtDate(latest.published_at))}</span></div>
+      <div class="mono small" style="word-break:break-all">${esc(asset.name)}</div>
+      <div class="small faint">${sizeText(asset.size)}</div>
+      <div class="notice">下载会自动开始；如果浏览器拦截，点下面的按钮。</div>
+      <div class="row wrap">
+        <a class="btn primary" href="${esc(url)}" rel="noreferrer">开始下载</a>
+        <a class="btn ghost" href="/${productId}/versions">版本记录</a>
+        <a class="btn ghost" href="/${productId}/docs">安装文档</a>
+      </div>`;
+    if (url) setTimeout(() => { location.href = url; }, 600);
   };
 }
 

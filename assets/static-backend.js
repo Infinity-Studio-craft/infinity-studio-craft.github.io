@@ -18,7 +18,7 @@ const DEV_PASSWORDS = {
   ai: '%key-ai-dev%',
 };
 const NAMESPACE_OF = {
-  infinity: 'infinity', server: 'infinity', infinityos: 'infinity',
+  infinity: 'infinity', infinityos: 'infinity',
   mail: 'mail', studio: 'studio', ai: 'ai', platform: 'ai',
 };
 
@@ -53,7 +53,7 @@ function unb64(text) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function blankPlans(value = 'free') {
-  return { infinity: value, mail: value, studio: value, server: value, infinityos: value, ai: value };
+  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value };
 }
 
 function blankUsage() {
@@ -112,7 +112,6 @@ function seed() {
     mail: {},
     keys: { ai: {} },
     studio: {},
-    server: {},
     aistore: {},
   };
 }
@@ -122,7 +121,6 @@ function normalize(parsed) {
   if (!parsed.keys) parsed.keys = { ai: {} };
   if (!parsed.keys.ai) parsed.keys.ai = {};
   if (!parsed.studio) parsed.studio = {};
-  if (!parsed.server) parsed.server = {};
   if (!parsed.aistore) parsed.aistore = {};
   if (!parsed.mail) parsed.mail = {};
   return parsed;
@@ -164,10 +162,10 @@ function seedMail(username) {
       labels: ['安全'], unread: false, attachments: [],
     },
     {
-      folder: 'inbox', from: { name: 'Infinity Server', email: 'server@infinity.mail' },
-      subject: '许可证续期',
-      body: '你的私有部署许可证将在 30 天后到期，续期不会中断现有服务。',
-      labels: ['账单'], unread: false, attachments: [],
+      folder: 'inbox', from: { name: 'InfinityOS', email: 'os@infinity.mail' },
+      subject: '镜像更新',
+      body: '新的系统镜像已经发布，版本记录里可以查看变更与校验信息。',
+      labels: ['产品'], unread: false, attachments: [],
     },
     {
       folder: 'sent', from: { name: '我', email: `${username}@infinity.mail` },
@@ -216,26 +214,7 @@ function userFromKey(header) {
   return findUser('ai', record.username);
 }
 
-function userFromServerKey(header) {
-  const match = /^Bearer\s+(isv_[A-Za-z0-9_-]+)$/i.exec(header || '');
-  if (!match) return null;
-  const target = match[1].trim();
-  for (const [scope, store] of Object.entries(db.server || {})) {
-    if (!store || !Array.isArray(store.keys)) continue;
-    if (!store.keys.some((item) => item.key === target)) continue;
-    const [ns, username] = scope.split(':');
-    return findUser(ns, username);
-  }
-  return null;
-}
 
-function keyAuth(header) {
-  const ai = userFromKey(header);
-  if (ai) return { user: ai, slot: 'ai' };
-  const server = userFromServerKey(header);
-  if (server) return { user: server, slot: 'server' };
-  return null;
-}
 
 function createKey(user, label) {
   if (!db.keys) db.keys = { ai: {} };
@@ -485,70 +464,6 @@ function searchStudio(user, query) {
   return results.slice(0, 30);
 }
 
-/* ---------------------------------------------------------------- Server */
-
-function serverStore(user) {
-  const key = `${user.namespace}:${user.username}`;
-  if (!db.server[key]) db.server[key] = { nodes: [], keys: [], logs: [], models: [] };
-  const store = db.server[key];
-  for (const field of ['nodes', 'keys', 'logs', 'models']) if (!Array.isArray(store[field])) store[field] = [];
-  return store;
-}
-
-function serverPlan(user) {
-  return (user.plans && user.plans.server) || 'free';
-}
-
-function serverLog(store, entry) {
-  store.logs.unshift({ id: `log_${hash(String(Date.now()) + Math.random()).slice(0, 6)}`, at: Date.now(), ...entry });
-  if (store.logs.length > 300) store.logs.length = 300;
-}
-
-function serverUsage(store) {
-  const today = dayKeyOf();
-  const rows = store.logs.filter((log) => dayKeyOf(log.at) === today);
-  return {
-    requests: rows.filter((log) => log.kind === 'request').length,
-    probes: rows.filter((log) => log.kind === 'probe').length,
-    tokens: rows.reduce((sum, log) => sum + (Number(log.tokens) || 0), 0),
-  };
-}
-
-function serverKeyCreate(user, label) {
-  const store = serverStore(user);
-  const key = `isv_${hash(String(Date.now()) + Math.random())}${hash(Math.random().toString(36)).slice(0, 10)}`;
-  store.keys.unshift({ id: `sk_${hash(String(Date.now())).slice(0, 6)}`, key, label: String(label || '接入密钥').slice(0, 32), created_at: Date.now() });
-  if (store.keys.length > 20) store.keys.length = 20;
-  save();
-  return store.keys[0];
-}
-
-function serverConfig(user) {
-  const store = serverStore(user);
-  const plan = serverPlan(user);
-  const all = modelsForPlan(plan).map((model) => model.id);
-  const enabled = store.models.length ? all.filter((id) => store.models.includes(id)) : all;
-  const key = store.keys[0] ? store.keys[0].key : '';
-  const base = location.origin;
-  return {
-    base_url: `${base}/v1`,
-    anthropic_url: `${base}/anthropic/v1/messages`,
-    models_url: `${base}/v1/models`,
-    api_key: key,
-    models: enabled,
-    plan,
-    nodes: store.nodes.map((node) => ({ name: node.name, url: node.url })),
-    config: JSON.stringify({
-      base_url: `${base}/v1`,
-      anthropic_base_url: `${base}/anthropic`,
-      api_key: key || '先创建接入密钥',
-      models: enabled,
-      plan,
-    }, null, 2),
-    curl: `curl ${base}/v1/chat/completions \\\n  -H "Authorization: Bearer ${key || '$INFINITY_KEY'}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${enabled[0] || 'Think-1'}","messages":[{"role":"user","content":"你好"}]}'`,
-  };
-}
-
 /* ------------------------------------------------------------------ 邮件 */
 
 function mailView(item, full = false) {
@@ -644,7 +559,6 @@ function catalog() {
   return {
     products: [{ id: 'mail', name: 'Infinity Mail', short: 'Mail', tagline: '带模型的邮箱。', entry: '/mail' },
       { id: 'studio', name: 'Infinity Studio', short: 'Studio', tagline: '桌面工作台。', entry: '/studio' },
-      { id: 'server', name: 'Infinity Server', short: 'Server', tagline: '私有部署。', entry: '/server' },
       { id: 'infinityos', name: 'InfinityOS', short: 'OS', tagline: '系统镜像。', entry: '/infinityos' },
       { id: 'ai', name: 'InfinityAI', short: 'AI', tagline: '对话与接口。', entry: '/ai' }],
     plans: PLAN_IDS.map((id) => ({ id, name: PLAN_NAMES[id], highlights: PLAN_HIGHLIGHTS })),
@@ -729,9 +643,7 @@ async function handle(method, pathname, search, body, headers = {}) {
   const queryProduct = search.get('product') || body.product || 'infinity';
   const ns = namespaceOf(queryProduct);
   const user = currentUser(ns);
-  const auth = keyAuth(headers.authorization || headers.Authorization || '');
-  const keyUser = auth ? auth.user : null;
-  const keySlot = auth ? auth.slot : 'ai';
+  const keyUser = userFromKey(headers.authorization || headers.Authorization || '');
   const route = pathname;
 
   if (route === '/api/health') return ok({ uptime: 0 });
@@ -949,7 +861,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有权限');
     if (body.plans && typeof body.plans === 'object') {
-      for (const product of ['infinity', 'mail', 'studio', 'server', 'infinityos', 'ai']) {
+      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai']) {
         if (PLAN_IDS.includes(body.plans[product])) user.plans[product] = body.plans[product];
       }
     }
@@ -1218,122 +1130,6 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ usage: JSON.parse(JSON.stringify(user.usage.studio)) });
   }
 
-  /* ------------------------------------------------------------ Server */
-
-  if (route === '/api/server/summary' && method === 'GET') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    const plan = serverPlan(user);
-    const quota = QUOTAS.server[plan] || QUOTAS.server.free;
-    const models = modelsForPlan(plan).map((model) => model.id);
-    const enabled = store.models.length ? models.filter((id) => store.models.includes(id)) : models;
-    return ok({
-      plan,
-      quota,
-      usage: serverUsage(store),
-      nodes: store.nodes,
-      keys: store.keys.map(({ key, ...rest }) => ({ ...rest, masked: `${key.slice(0, 8)}…${key.slice(-4)}` })),
-      models,
-      enabled,
-      logs: store.logs.slice(0, 50),
-    });
-  }
-
-  if (route === '/api/server/nodes' && method === 'POST') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    const plan = serverPlan(user);
-    const quota = QUOTAS.server[plan] || QUOTAS.server.free;
-    if (quota.nodes > 0 && store.nodes.length >= quota.nodes) return bad(429, 'NODE_LIMIT', `当前规格最多 ${quota.nodes} 个节点`);
-    let url;
-    try { url = new URL(String(body.url || '').trim()); } catch { return bad(422, 'INVALID_URL', '地址无效'); }
-    if (!/^https?:$/.test(url.protocol)) return bad(422, 'INVALID_URL', '只支持 http 与 https');
-    const node = {
-      id: `node_${hash(String(Date.now()) + Math.random()).slice(0, 8)}`,
-      name: String(body.name || url.hostname).trim().slice(0, 40) || '未命名节点',
-      url: url.toString().replace(/\/$/, ''),
-      token: String(body.token || '').slice(0, 200),
-      created_at: Date.now(),
-      last_probe: null,
-    };
-    store.nodes.push(node);
-    serverLog(store, { kind: 'node', node: node.name, status: 201, note: '注册节点' });
-    save();
-    return ok({ node });
-  }
-  const serverNodeRoute = /^\/api\/server\/nodes\/([A-Za-z0-9_-]+)$/.exec(route);
-  if (serverNodeRoute) {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    const index = store.nodes.findIndex((node) => node.id === serverNodeRoute[1]);
-    if (index < 0) return bad(404, 'NODE_NOT_FOUND', '节点不存在');
-    if (method === 'DELETE') {
-      const [removed] = store.nodes.splice(index, 1);
-      serverLog(store, { kind: 'node', node: removed.name, status: 200, note: '删除节点' });
-      save();
-      return ok({ deleted: true });
-    }
-    if (method === 'PATCH') {
-      const node = store.nodes[index];
-      if (body.name !== undefined) node.name = String(body.name).slice(0, 40) || node.name;
-      if (body.token !== undefined) node.token = String(body.token).slice(0, 200);
-      node.last_probe = body.last_probe || node.last_probe;
-      save();
-      return ok({ node });
-    }
-  }
-
-  if (route === '/api/server/models' && method === 'POST') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    const plan = serverPlan(user);
-    const available = new Set(modelsForPlan(plan).map((model) => model.id));
-    const picked = (Array.isArray(body.models) ? body.models : []).filter((id) => available.has(id));
-    store.models = picked;
-    save();
-    return ok({ models: picked });
-  }
-
-  if (route === '/api/server/logs' && method === 'GET') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    return ok({ logs: serverStore(user).logs.slice(0, 200) });
-  }
-  if (route === '/api/server/logs' && method === 'POST') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    serverLog(store, {
-      kind: ['probe', 'request', 'node'].includes(body.kind) ? body.kind : 'request',
-      node: String(body.node || '').slice(0, 40),
-      model: String(body.model || '').slice(0, 40),
-      status: Number(body.status) || 0,
-      latency: Number(body.latency) || 0,
-      tokens: Number(body.tokens) || 0,
-      note: String(body.note || '').slice(0, 160),
-    });
-    save();
-    return ok({ log: store.logs[0] });
-  }
-
-  if (route === '/api/server/keys' && method === 'POST') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    return ok({ key: serverKeyCreate(user, body.label) });
-  }
-  const serverKeyRoute = /^\/api\/server\/keys\/([A-Za-z0-9_-]+)$/.exec(route);
-  if (serverKeyRoute && method === 'DELETE') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const store = serverStore(user);
-    const index = store.keys.findIndex((item) => item.id === serverKeyRoute[1]);
-    if (index < 0) return bad(404, 'KEY_NOT_FOUND', '密钥不存在');
-    store.keys.splice(index, 1);
-    save();
-    return ok({ revoked: true });
-  }
-
-  if (route === '/api/server/config' && method === 'GET') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    return ok(serverConfig(user));
-  }
-
   /* ---------------------------------------------------------------- AI */
 
   if (route === '/api/ai/usage' && method === 'GET') {
@@ -1489,20 +1285,20 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/v1/models') {
     const apiUser = keyUser || user;
-    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     return json(200, { object: 'list', data: modelsForPlan(plan).map((model) => ({ id: model.id, object: 'model', owned_by: 'infinity' })) });
   }
   if (route === '/v1/chat/completions' && method === 'POST') {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: keyUser && keySlot === 'server' ? 'server' : 'v1', status: 200 });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 });
     return json(200, {
       id: `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`,
       object: 'chat.completion',
@@ -1517,13 +1313,13 @@ async function handle(method, pathname, search, body, headers = {}) {
     const apiUser = keyUser || user;
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const plan = apiUser ? (apiUser.plans[keyUser ? keySlot : 'ai'] || 'free') : 'free';
+    const plan = apiUser ? (apiUser.plans.ai || 'free') : 'free';
     const models = modelsForPlan(plan);
     const allowed = models.find((model) => model.id === body.model);
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
-    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: keyUser && keySlot === 'server' ? 'server' : 'anthropic', status: 200 });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 });
     return json(200, {
       id: `msg_${hash(String(Date.now())).slice(0, 10)}`,
       type: 'message',

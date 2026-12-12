@@ -107,7 +107,104 @@ export function el(html) {
   return template.content.firstElementChild;
 }
 
+/* ------------------------------------------------------------ 全局消息 */
+
+const MESSAGE_KEY = 'infinity.messages.v1';
+let messageItems = [];
+try {
+  const stored = JSON.parse(localStorage.getItem(MESSAGE_KEY) || '[]');
+  if (Array.isArray(stored)) messageItems = stored.slice(0, 80);
+} catch { messageItems = []; }
+
+function persistMessages() {
+  try { localStorage.setItem(MESSAGE_KEY, JSON.stringify(messageItems.slice(0, 80))); } catch { /* 忽略 */ }
+}
+
+function messageTime(at) {
+  const diff = Date.now() - at;
+  if (diff < 60000) return '刚刚';
+  if (diff < 3600000) return `${Math.max(1, Math.round(diff / 60000))} 分钟前`;
+  if (diff < 86400000) return `${Math.round(diff / 3600000)} 小时前`;
+  return new Date(at).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+}
+
+export function pushMessage(text, kind = '') {
+  messageItems.unshift({
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    text: String(text == null ? '' : text),
+    kind: kind || '',
+    at: Date.now(),
+    read: false,
+  });
+  if (messageItems.length > 80) messageItems.length = 80;
+  persistMessages();
+  refreshMessageUI();
+}
+
+export function markMessagesRead() {
+  messageItems.forEach((item) => { item.read = true; });
+  persistMessages();
+  refreshMessageUI();
+}
+
+export function clearMessages() {
+  messageItems = [];
+  persistMessages();
+  refreshMessageUI();
+}
+
+function paintMessageList() {
+  const list = document.getElementById('msg-panel-list');
+  if (!list) return;
+  if (!messageItems.length) {
+    list.innerHTML = '<div class="msg-empty">没有消息</div>';
+    return;
+  }
+  list.innerHTML = messageItems.map((item) => `<div class="msg-item ${item.read ? '' : 'unread'} ${item.kind}">
+    <span class="msg-text">${esc(item.text)}</span>
+    <span class="msg-time">${esc(messageTime(item.at))}</span>
+  </div>`).join('');
+}
+
+function refreshMessageUI() {
+  const count = messageItems.filter((item) => !item.read).length;
+  document.querySelectorAll('.msg-count').forEach((node) => {
+    node.hidden = count === 0;
+    node.textContent = count > 9 ? '9+' : String(count);
+  });
+  const panel = document.getElementById('msg-panel');
+  if (panel && !panel.hidden) paintMessageList();
+}
+
+let messageOutside = null;
+
+function bindMessages(button, panel) {
+  if (messageOutside) document.removeEventListener('click', messageOutside);
+  messageOutside = (event) => {
+    if (!panel.hidden && !panel.contains(event.target) && !button.contains(event.target)) panel.hidden = true;
+  };
+  setTimeout(() => document.addEventListener('click', messageOutside), 0);
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      paintMessageList();
+      markMessagesRead();
+    }
+  });
+  panel.querySelectorAll('[data-msg]').forEach((action) => {
+    action.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (action.dataset.msg === 'read') markMessagesRead();
+      if (action.dataset.msg === 'clear') clearMessages();
+      paintMessageList();
+    });
+  });
+  refreshMessageUI();
+}
+
 export function toast(message, kind = '') {
+  pushMessage(message, kind);
   const host = document.getElementById('toast-host');
   if (!host) return;
   const node = el(`<div class="toast ${kind}">${esc(message)}</div>`);
@@ -169,6 +266,36 @@ export async function busy(button, task) {
 export function qs(selector, root = document) { return root.querySelector(selector); }
 export function qsa(selector, root = document) { return Array.from(root.querySelectorAll(selector)); }
 
+/* ------------------------------------------------------------ 分块加载 */
+
+export function skeletonBlock(lines = 3) {
+  const rows = [];
+  for (let index = 0; index < lines; index += 1) rows.push('<span></span>');
+  return `<div class="chunk-skeleton" aria-hidden="true">${rows.join('')}</div>`;
+}
+
+// 先把所有小块挂上去，再各自加载；任何一块慢或失败都不影响其他块和页面操作。
+export function mountChunks(host, chunks) {
+  if (!host) return;
+  host.innerHTML = chunks.map((chunk, index) => `<section class="chunk" data-chunk="${index}">${chunk.placeholder || skeletonBlock(chunk.lines || 3)}</section>`).join('');
+  chunks.forEach((chunk, index) => {
+    const node = host.querySelector(`[data-chunk="${index}"]`);
+    if (!node) return;
+    if (chunk.span) node.style.gridColumn = '1 / -1';
+    const run = async () => {
+      try {
+        const html = chunk.load ? await chunk.load(node) : chunk.html;
+        if (!node.isConnected) return;
+        if (typeof html === 'string') node.innerHTML = html;
+        if (chunk.after) chunk.after(node);
+      } catch (error) {
+        if (node.isConnected) node.innerHTML = `<div class="chunk-error">${esc(chunk.error || '这一块加载失败')}</div>`;
+      }
+    };
+    run();
+  });
+}
+
 /* ------------------------------------------------------------------ 路由 */
 
 const routes = [];
@@ -210,7 +337,7 @@ export async function render() {
   document.body.dataset.page = path === '/ai/chat' ? 'chat'
     : path === '/mail' ? 'mail'
       : path.startsWith('/studio/app') ? 'studio'
-        : path.startsWith('/server/console') || path.startsWith('/ai/platform/console') ? 'console'
+        : path.startsWith('/ai/platform/console') ? 'console'
           : 'app';
 
   try {
@@ -281,7 +408,6 @@ function paintHeader(path) {
   const links = [
     ['/mail', 'Mail', '/mail'],
     ['/studio', 'Studio', '/studio'],
-    ['/server', 'Server', '/server'],
     ['/infinityos', 'InfinityOS', '/infinityos'],
     ['/ai', 'InfinityAI', '/ai'],
   ];
@@ -294,9 +420,24 @@ function paintHeader(path) {
     </nav>
     <div class="nav-right">
       <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${theme === 'light' ? '☾' : '☀'}</button>
+      <button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 2a4 4 0 0 0-4 4v2.6L2.8 10.8a.55.55 0 0 0 .46.87h9.48a.55.55 0 0 0 .46-.87L12 8.6V6a4 4 0 0 0-4-4Z"/>
+          <path d="M6.4 13.2a1.6 1.6 0 0 0 3.2 0"/>
+        </svg>
+        <span class="msg-count" hidden>0</span>
+      </button>
       ${user
         ? `<a class="row" href="${state.product === 'infinity' ? '/account' : state.product === 'mail' ? '/mail' : state.product === 'studio' ? '/studio' : '/ai'}" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
+      <div class="msg-panel" id="msg-panel" hidden>
+        <div class="msg-panel-head">
+          <strong>消息</strong><span class="spacer"></span>
+          <button type="button" class="msg-action" data-msg="read">全部已读</button>
+          <button type="button" class="msg-action" data-msg="clear">清空</button>
+        </div>
+        <div class="msg-panel-list" id="msg-panel-list"></div>
+      </div>
     </div>
   </div>`;
   const toggle = document.getElementById('theme-toggle');
@@ -311,6 +452,9 @@ function paintHeader(path) {
       paintHeader(path);
     });
   }
+  const messageButton = document.getElementById('msg-btn');
+  const messagePanel = document.getElementById('msg-panel');
+  if (messageButton && messagePanel) bindMessages(messageButton, messagePanel);
 }
 
 function paintFooter() {
@@ -320,13 +464,12 @@ function paintFooter() {
   footer.innerHTML = `<div class="footer-inner">
     <div>
       <div class="brand" style="margin-bottom:10px"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></div>
-      <div class="small">账号、邮件、Studio、Server、InfinityOS 与 InfinityAI。</div>
+      <div class="small">账号、邮件、Studio、InfinityOS 与 InfinityAI。</div>
     </div>
     <div class="footer-cols">
       <div><h4>产品</h4>
         <a href="/mail">Infinity Mail</a>
         <a href="/studio">Infinity Studio</a>
-        <a href="/server">Infinity Server</a>
         <a href="/infinityos">InfinityOS</a>
         <a href="/ai">InfinityAI</a>
       </div>
@@ -339,7 +482,7 @@ function paintFooter() {
       <div><h4>开发</h4>
         <a href="/ai/platform/docs">API 文档</a>
         <a href="/studio/docs">Studio 文档</a>
-        <a href="/server/docs">Server 文档</a>
+        <a href="/infinityos/docs">InfinityOS 文档</a>
         <a href="/ai/platform">API 平台</a>
       </div>
     </div>
@@ -360,7 +503,6 @@ export function requireUser(context) {
   const path = context.path;
   const base = path.startsWith('/mail') ? '/mail/login'
     : path.startsWith('/studio') ? '/studio/login'
-    : path.startsWith('/server') ? '/server/login'
     : path.startsWith('/infinityos') ? '/infinityos/login'
     : path.startsWith('/ai/platform') ? '/ai/platform/login'
     : path.startsWith('/ai') ? '/ai/login'

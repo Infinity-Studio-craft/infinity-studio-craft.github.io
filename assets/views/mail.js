@@ -428,6 +428,8 @@ export async function mailApp(root, context) {
     paintList();
   });
 
+  // 文件夹与工具栏先可操作，邮件数据到了再填列表。
+  paintFolders();
   await reload();
 }
 

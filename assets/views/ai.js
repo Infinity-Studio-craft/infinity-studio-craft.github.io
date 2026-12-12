@@ -1,6 +1,6 @@
 // InfinityAI：产品主页、模型目录、平台、控制台与接口文档。
 
-import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser } from '../core.js';
+import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -146,14 +146,15 @@ const CONSOLE_TABS = [
   ['playground', '试运行'],
 ];
 
-export async function aiConsole(root, context) {
+function sessionModels() {
+  const session = state.session;
+  return (session && session.access && session.access.ai) || [];
+}
+
+export function aiConsole(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const tab = CONSOLE_TABS.some(([key]) => key === context.params.tab) ? context.params.tab : 'overview';
-  const modelsResult = await api('/api/ai/models').catch(() => null);
-  const plan = modelsResult && modelsResult.ok ? modelsResult.data.plan : 'free';
-  const list = modelsResult && modelsResult.ok ? modelsResult.data.models : [];
-
   root.innerHTML = `
     <div class="console-shell">
       <aside class="console-nav">
@@ -163,84 +164,98 @@ export async function aiConsole(root, context) {
         <a class="rail-link" href="/ai/platform">平台</a>
         <a class="rail-link" href="/ai/platform/docs">文档</a>
       </aside>
-      <section class="console-main" id="console-main"><div class="empty" style="border:none">载入中…</div></section>
+      <section class="console-main"><div class="console-tab" id="console-tab"></div></section>
     </div>`;
-
   root.querySelectorAll('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => navigate(`/ai/platform/console/${button.dataset.tab}`));
   });
   document.title = '控制台 · InfinityAI';
-
-  const main = root.querySelector('#console-main');
-  if (tab === 'keys') return paintKeys(main, list, plan);
-  if (tab === 'usage') return paintUsage(main);
-  if (tab === 'batch') return paintBatch(main, list);
-  if (tab === 'playground') return paintPlayground(main, list);
-  return paintOverview(main, plan, list);
+  const host = root.querySelector('#console-tab');
+  if (tab === 'keys') return paintKeys(host);
+  if (tab === 'usage') return paintUsage(host);
+  if (tab === 'batch') return paintBatch(host);
+  if (tab === 'playground') return paintPlayground(host);
+  return paintOverview(host, user.plans.ai || 'free');
 }
 
-function paintOverview(main, plan, list) {
-  const user = state.session && state.session.authenticated ? state.session.user : null;
+function paintOverview(host, plan) {
+  const user = state.session && state.session.user;
   const usage = (user && user.usage && user.usage.ai) || {};
-  main.innerHTML = `
+  const known = sessionModels();
+  host.innerHTML = `
     <div class="console-head"><div><h2>概览</h2><p>规格、额度与模型范围。</p></div><span class="plan-chip">${esc(String(plan).toUpperCase())}</span></div>
     <div class="stat-cards">
       <div class="stat-card"><div class="k">今日对话</div><div class="v">${usage.day || 0}</div><div class="small faint">每日自动重置</div></div>
       <div class="stat-card"><div class="k">累计 credits</div><div class="v">${Number(usage.coins || 0).toFixed(2)}</div><div class="small faint">按模型倍率估算</div></div>
-      <div class="stat-card"><div class="k">可用模型</div><div class="v">${list.length}</div><div class="small faint">规格内</div></div>
+      <div class="stat-card"><div class="k">可用模型</div><div class="v" id="ov-model-count">${known.length || '—'}</div><div class="small faint">规格内</div></div>
       <div class="stat-card"><div class="k">接口格式</div><div class="v">2</div><div class="small faint">/v1 · /anthropic</div></div>
     </div>
-    <div class="console-grid">
-      <div class="card stack">
-        <h3>可用模型</h3>
-        <div class="row wrap" style="gap:6px">${list.map((model) => `<span class="badge mono">${esc(model.id)}</span>`).join('')}</div>
-        <div class="row" style="gap:6px"><a class="btn sm" href="/ai/models">模型目录</a><a class="btn sm" href="/ai/chat">打开对话</a></div>
-      </div>
-      <div class="card stack">
-        <h3>快捷操作</h3>
-        <a class="btn block" href="/ai/platform/console/keys">管理密钥</a>
-        <a class="btn block" href="/ai/platform/console/usage">查看用量</a>
-        <a class="btn block" href="/ai/platform/console/batch">批量请求</a>
-      </div>
-    </div>`;
+    <div class="chunk-grid wide" id="overview-chunks"></div>`;
+  mountChunks(host.querySelector('#overview-chunks'), [
+    {
+      lines: 4,
+      error: '模型清单加载失败',
+      load: async () => {
+        const response = await api('/api/ai/models');
+        if (!response.ok) throw new Error('models');
+        const list = response.data.models || [];
+        const counter = host.querySelector('#ov-model-count');
+        if (counter) counter.textContent = list.length;
+        return `<div class="card stack"><div class="chunk-head"><h3>可用模型</h3><span class="spacer"></span><span class="small faint">${list.length} 个</span></div>
+          <div class="row wrap chunk-pane" style="gap:6px">${list.map((model) => `<span class="badge mono">${esc(model.id)}</span>`).join('')}</div>
+          <div class="row"><a class="btn sm" href="/ai/models">模型目录</a><a class="btn sm" href="/ai/chat">打开对话</a></div></div>`;
+      },
+    },
+    {
+      lines: 5,
+      error: '用量加载失败',
+      load: async () => {
+        const response = await api('/api/ai/usage');
+        if (!response.ok) throw new Error('usage');
+        const data = response.data;
+        const max = Math.max(1, ...data.series.map((item) => item.count));
+        return `<div class="card stack"><div class="chunk-head"><h3>最近 7 天</h3><span class="spacer"></span><a class="small" href="/ai/platform/console/usage">用量</a></div>
+          <div class="usage-chart">${data.series.map((item) => `<div class="usage-day" title="${esc(item.day)} · ${item.count} 次"><div class="usage-bar"><span style="height:${Math.max(4, Math.round((item.count / max) * 100))}%"></span></div><div class="usage-count">${item.count}</div><div class="usage-label">${esc(item.day.slice(5))}</div></div>`).join('')}</div></div>`;
+      },
+    },
+    {
+      lines: 2,
+      html: `<div class="card stack"><div class="chunk-head"><h3>快捷操作</h3></div><div class="row wrap"><a class="btn sm" href="/ai/platform/console/keys">管理密钥</a><a class="btn sm" href="/ai/platform/console/usage">查看用量</a><a class="btn sm" href="/ai/platform/console/batch">批量请求</a></div></div>`,
+    },
+  ]);
 }
 
-async function paintKeys(main, list, plan) {
-  main.innerHTML = `
-    <div class="console-head">
-      <div><h2>密钥</h2><p>放在 Authorization: Bearer 里调用 /v1 与 /anthropic。</p></div>
-      <button class="btn primary sm" id="new-key">创建密钥</button>
-    </div>
-    <div class="card" style="padding:0;overflow:hidden">
-      <div id="key-list" style="padding:10px"><div class="small faint">读取中…</div></div>
-    </div>
-    <div class="notice" style="margin-top:10px">完整密钥只在创建时显示一次。当前规格 ${esc(String(plan).toUpperCase())} 可使用 ${list.length} 个模型。</div>`;
+function paintKeys(host) {
+  host.innerHTML = `
+    <div class="console-head"><div><h2>密钥</h2><p>放在 Authorization: Bearer 里调用 /v1 与 /anthropic。</p></div><button class="btn primary sm" id="new-key">创建密钥</button></div>
+    <div class="chunk-grid" id="keys-chunks"></div>`;
 
-  const keyHost = main.querySelector('#key-list');
-  const paint = async () => {
-    const response = await api('/api/ai/keys').catch(() => null);
-    const keys = response && response.ok ? response.data.keys : [];
-    if (!keys.length) { keyHost.innerHTML = '<div class="small faint">还没有密钥</div>'; return; }
-    keyHost.innerHTML = `<table><thead><tr><th>标签</th><th>密钥</th><th>创建</th><th>最近使用</th><th></th></tr></thead><tbody>
-      ${keys.map((item) => `<tr>
-        <td>${esc(item.label)}</td>
-        <td class="mono small">${esc(item.masked)}</td>
-        <td class="muted small">${esc(fmtDate(item.created_at))}</td>
-        <td class="muted small">${item.last_used ? esc(fmtDate(item.last_used)) : '—'}</td>
-        <td class="num"><button class="btn sm danger" data-revoke="${esc(item.key)}">撤销</button></td>
-      </tr>`).join('')}
-    </tbody></table>`;
-    keyHost.querySelectorAll('[data-revoke]').forEach((button) => {
-      button.addEventListener('click', async () => {
-        const result = await api(`/api/ai/keys/${button.dataset.revoke}`, { method: 'DELETE' });
-        if (!result.ok) { toast('撤销失败', 'bad'); return; }
-        toast('已撤销', 'ok');
-        paint();
+  const chunks = host.querySelector('#keys-chunks');
+  const refresh = () => mountChunks(chunks, [{
+    lines: 4,
+    error: '密钥列表加载失败',
+    load: async () => {
+      const response = await api('/api/ai/keys');
+      if (!response.ok) throw new Error('keys');
+      const keys = response.data.keys || [];
+      if (!keys.length) return '<div class="card"><div class="small faint">还没有密钥</div></div>';
+      return `<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>标签</th><th>密钥</th><th>创建</th><th>最近使用</th><th></th></tr></thead><tbody>
+        ${keys.map((item) => `<tr><td>${esc(item.label)}</td><td class="mono small">${esc(item.masked)}</td><td class="muted small">${esc(fmtDate(item.created_at))}</td><td class="muted small">${item.last_used ? esc(fmtDate(item.last_used)) : '—'}</td><td class="num"><button class="btn sm danger" data-revoke="${esc(item.key)}">撤销</button></td></tr>`).join('')}
+      </tbody></table></div>`;
+    },
+    after: (node) => {
+      node.querySelectorAll('[data-revoke]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const result = await api(`/api/ai/keys/${button.dataset.revoke}`, { method: 'DELETE' });
+          if (!result.ok) { toast('撤销失败', 'bad'); return; }
+          toast('已撤销', 'ok');
+          refresh();
+        });
       });
-    });
-  };
+    },
+  }]);
 
-  main.querySelector('#new-key').addEventListener('click', async (event) => {
+  host.querySelector('#new-key').addEventListener('click', async (event) => {
     await busy(event.currentTarget, async () => {
       const response = await api('/api/ai/keys', { method: 'POST', body: { label: '控制台密钥' } });
       if (!response.ok) { toast('创建失败', 'bad'); return; }
@@ -263,83 +278,106 @@ async function paintKeys(main, list, plan) {
           { label: '关闭', kind: 'ghost' },
         ],
       });
-      paint();
+      refresh();
     });
   });
 
-  await paint();
+  refresh();
 }
 
-async function paintUsage(main) {
-  main.innerHTML = '<div class="empty" style="border:none">读取用量…</div>';
-  const response = await api('/api/ai/usage').catch(() => null);
-  if (!response || !response.ok) { main.innerHTML = '<div class="empty">用量读取失败</div>'; return; }
-  const data = response.data;
-  const max = Math.max(1, ...data.series.map((item) => item.count));
-  main.innerHTML = `
-    <div class="console-head"><div><h2>用量</h2><p>按真实请求记录统计。</p></div><span class="plan-chip">${esc(String(data.plan).toUpperCase())}</span></div>
-    <div class="stat-cards">
-      <div class="stat-card"><div class="k">今日</div><div class="v">${data.today}<span class="unit">/ ${data.quota.day}</span></div></div>
-      <div class="stat-card"><div class="k">近 7 天</div><div class="v">${data.week}</div></div>
-      <div class="stat-card"><div class="k">近 30 天</div><div class="v">${data.month}<span class="unit">/ ${data.quota.month}</span></div></div>
-      <div class="stat-card"><div class="k">累计 token</div><div class="v">${data.tokens.toLocaleString('zh-CN')}</div></div>
-    </div>
-    <div class="card">
-      <h3>最近 7 天</h3>
-      <div class="usage-chart">
-        ${data.series.map((item) => `<div class="usage-day" title="${esc(item.day)} · ${item.count} 次">
-          <div class="usage-bar"><span style="height:${Math.max(4, Math.round((item.count / max) * 100))}%"></span></div>
-          <div class="usage-count">${item.count}</div>
-          <div class="usage-label">${esc(item.day.slice(5))}</div>
-        </div>`).join('')}
-      </div>
-    </div>
-    <div class="card" style="margin-top:10px;padding:0;overflow:auto">
-      ${data.log.length ? `<table><thead><tr><th>时间</th><th>模型</th><th>来源</th><th class="num">token</th><th class="num">credits</th><th>状态</th></tr></thead><tbody>
-        ${data.log.map((entry) => `<tr>
-          <td class="muted small nowrap">${esc(fmtDateTime(entry.at))}</td>
-          <td class="mono small">${esc(entry.model)}</td>
-          <td><span class="badge">${esc(entry.source)}</span></td>
-          <td class="num">${entry.tokens}</td>
-          <td class="num">${Number(entry.credits || 0).toFixed(3)}</td>
-          <td class="${entry.status >= 400 ? 'bad' : 'ok'}">${entry.status}</td>
-        </tr>`).join('')}
-      </tbody></table>` : '<div class="empty" style="border:none">还没有请求记录</div>'}
-    </div>`;
+function paintUsage(host) {
+  host.innerHTML = `
+    <div class="console-head"><div><h2>用量</h2><p>按真实请求记录统计。</p></div></div>
+    <div class="chunk-grid wide" id="usage-chunks"></div>`;
+  const request = api('/api/ai/usage');
+  const value = async () => {
+    const response = await request;
+    if (!response.ok) throw new Error('usage');
+    return response.data;
+  };
+  mountChunks(host.querySelector('#usage-chunks'), [
+    {
+      lines: 3,
+      span: true,
+      error: '统计加载失败',
+      load: async () => {
+        const data = await value();
+        return `<div class="stat-cards" style="margin:0">
+          <div class="stat-card"><div class="k">今日</div><div class="v">${data.today}<span class="unit">/ ${data.quota.day}</span></div></div>
+          <div class="stat-card"><div class="k">近 7 天</div><div class="v">${data.week}</div></div>
+          <div class="stat-card"><div class="k">近 30 天</div><div class="v">${data.month}<span class="unit">/ ${data.quota.month}</span></div></div>
+          <div class="stat-card"><div class="k">累计 token</div><div class="v">${data.tokens.toLocaleString('zh-CN')}</div></div>
+        </div>`;
+      },
+    },
+    {
+      lines: 4,
+      error: '图表加载失败',
+      load: async () => {
+        const data = await value();
+        const max = Math.max(1, ...data.series.map((item) => item.count));
+        return `<div class="card"><div class="chunk-head"><h3>最近 7 天</h3></div>
+          <div class="usage-chart">${data.series.map((item) => `<div class="usage-day" title="${esc(item.day)} · ${item.count} 次"><div class="usage-bar"><span style="height:${Math.max(4, Math.round((item.count / max) * 100))}%"></span></div><div class="usage-count">${item.count}</div><div class="usage-label">${esc(item.day.slice(5))}</div></div>`).join('')}</div></div>`;
+      },
+    },
+    {
+      lines: 6,
+      error: '日志加载失败',
+      load: async () => {
+        const data = await value();
+        return `<div class="card" style="padding:0;overflow:hidden"><div class="chunk-head" style="padding:8px 10px;margin:0"><h3>请求记录</h3></div>
+          <div class="chunk-pane tall" style="overflow:auto">
+          ${data.log.length ? `<table><thead><tr><th>时间</th><th>模型</th><th>来源</th><th class="num">token</th><th class="num">credits</th><th>状态</th></tr></thead><tbody>
+            ${data.log.map((entry) => `<tr><td class="muted small nowrap">${esc(fmtDateTime(entry.at))}</td><td class="mono small">${esc(entry.model)}</td><td><span class="badge">${esc(entry.source)}</span></td><td class="num">${entry.tokens}</td><td class="num">${Number(entry.credits || 0).toFixed(3)}</td><td class="${entry.status >= 400 ? 'bad' : 'ok'}">${entry.status}</td></tr>`).join('')}
+          </tbody></table>` : '<div class="empty" style="border:none">还没有请求记录</div>'}
+          </div></div>`;
+      },
+    },
+  ]);
 }
 
-function paintBatch(main, list) {
-  main.innerHTML = `
+function paintBatch(host) {
+  const models = sessionModels();
+  host.innerHTML = `
     <div class="console-head"><div><h2>批量</h2><p>一次最多 20 条，按顺序调用 /v1/chat/completions。</p></div></div>
-    <div class="console-grid">
+    <div class="chunk-grid wide">
       <div class="card stack">
-        <label class="field"><span>模型</span><select id="batch-model">${list.map((model) => `<option value="${esc(model.id)}">${esc(model.id)}</option>`).join('')}</select></label>
+        <label class="field"><span>模型</span><select id="batch-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
         <label class="field"><span>思考档位</span><select id="batch-thinking">${['off', 'low', 'high', 'xhigh', 'max', 'full'].map((level) => `<option value="${level}"${level === 'high' ? ' selected' : ''}>${level}</option>`).join('')}</select></label>
-        <label class="field"><span>提示（一行一条）</span><textarea id="batch-prompts" style="min-height:220px" placeholder="用三句话解释缓存&#10;写一个防抖函数&#10;把这段话改得更短"></textarea></label>
+        <label class="field"><span>提示（一行一条）</span><textarea id="batch-prompts" style="min-height:200px" placeholder="用三句话解释缓存&#10;写一个防抖函数&#10;把这段话改得更短"></textarea></label>
         <div class="row"><button class="btn primary" id="batch-run">运行</button><span class="small faint" id="batch-count">0 条</span><span class="spacer"></span><button class="btn sm" id="batch-export" disabled>导出 JSONL</button></div>
       </div>
       <div class="card stack">
-        <h3>结果</h3>
-        <div id="batch-results" class="small faint">还没有运行。</div>
+        <div class="chunk-head"><h3>结果</h3></div>
+        <div id="batch-results" class="chunk-pane tall small faint">还没有运行。</div>
       </div>
     </div>`;
 
-  const textarea = main.querySelector('#batch-prompts');
-  const count = main.querySelector('#batch-count');
-  const results = main.querySelector('#batch-results');
-  const exportButton = main.querySelector('#batch-export');
+  const textarea = host.querySelector('#batch-prompts');
+  const count = host.querySelector('#batch-count');
+  const results = host.querySelector('#batch-results');
+  const exportButton = host.querySelector('#batch-export');
   let lastRun = null;
+
+  api('/api/ai/models').then((response) => {
+    if (!response.ok) return;
+    const list = response.data.models || [];
+    const select = host.querySelector('#batch-model');
+    const current = select.value;
+    select.innerHTML = list.map((model) => `<option value="${esc(model.id)}">${esc(model.id)}</option>`).join('') || '<option value="">没有可用模型</option>';
+    if (current && list.some((model) => model.id === current)) select.value = current;
+  }).catch(() => null);
 
   const prompts = () => textarea.value.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 20);
   textarea.addEventListener('input', () => { count.textContent = `${prompts().length} 条`; });
 
-  main.querySelector('#batch-run').addEventListener('click', async (event) => {
+  host.querySelector('#batch-run').addEventListener('click', async (event) => {
     const items = prompts();
     if (!items.length) { toast('先写提示', 'bad'); return; }
     await busy(event.currentTarget, async () => {
       const response = await api('/api/ai/batch', {
         method: 'POST',
-        body: { model: main.querySelector('#batch-model').value, thinking: main.querySelector('#batch-thinking').value, prompts: items },
+        body: { model: host.querySelector('#batch-model').value, thinking: host.querySelector('#batch-thinking').value, prompts: items },
       }).catch(() => null);
       if (!response || !response.ok) { toast(response && response.data && response.data.message ? response.data.message : '运行失败', 'bad'); return; }
       lastRun = response.data;
@@ -365,25 +403,35 @@ function paintBatch(main, list) {
   });
 }
 
-function paintPlayground(main, list) {
-  main.innerHTML = `
+function paintPlayground(host) {
+  const models = sessionModels();
+  host.innerHTML = `
     <div class="console-head"><div><h2>试运行</h2><p>直接请求 /v1/chat/completions。</p></div></div>
-    <div class="console-grid">
+    <div class="chunk-grid wide">
       <div class="card stack">
-        <label class="field"><span>模型</span><select id="try-model">${list.map((model) => `<option value="${esc(model.id)}">${esc(model.id)}</option>`).join('')}</select></label>
+        <label class="field"><span>模型</span><select id="try-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
         <label class="field"><span>提示</span><textarea id="try-prompt" style="min-height:120px">用三句话说明缓存为什么能省钱</textarea></label>
         <div class="row"><button class="btn primary" id="try-run">发送请求</button><span class="small faint">走 /v1/chat/completions</span></div>
       </div>
       <div class="card stack">
-        <h3>响应</h3>
+        <div class="chunk-head"><h3>响应</h3></div>
         <pre class="code" id="try-out" style="max-height:360px;overflow:auto;white-space:pre-wrap">等待请求…</pre>
       </div>
     </div>`;
 
-  main.querySelector('#try-run').addEventListener('click', async (event) => {
+  api('/api/ai/models').then((response) => {
+    if (!response.ok) return;
+    const list = response.data.models || [];
+    const select = host.querySelector('#try-model');
+    const current = select.value;
+    select.innerHTML = list.map((model) => `<option value="${esc(model.id)}">${esc(model.id)}</option>`).join('') || '<option value="">没有可用模型</option>';
+    if (current && list.some((model) => model.id === current)) select.value = current;
+  }).catch(() => null);
+
+  host.querySelector('#try-run').addEventListener('click', async (event) => {
     await busy(event.currentTarget, async () => {
-      const model = main.querySelector('#try-model').value;
-      const prompt = main.querySelector('#try-prompt').value;
+      const model = host.querySelector('#try-model').value;
+      const prompt = host.querySelector('#try-prompt').value;
       const started = performance.now();
       const response = await fetch('/v1/chat/completions', {
         method: 'POST',
@@ -393,11 +441,10 @@ function paintPlayground(main, list) {
       const data = await response.json().catch(() => ({}));
       const message = data.choices && data.choices[0] ? data.choices[0].message.content : JSON.stringify(data);
       const elapsed = Math.round(performance.now() - started);
-      main.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, usage: data.usage, infinity: data.infinity }, null, 2)}\n\n${message}\n\n${elapsed} ms`;
+      host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, usage: data.usage, infinity: data.infinity }, null, 2)}\n\n${message}\n\n${elapsed} ms`;
     });
   });
 }
-
 /* -------------------------------------------------------------------- 文档 */
 
 export function aiDocs(root) {

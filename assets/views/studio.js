@@ -1,6 +1,6 @@
 // Infinity Studio 工作台：/studio/app。项目、编辑器、对话、视频粗剪、图片粗修与资料查阅。
 
-import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, skeletonBlock } from '../core.js';
 import { renderMarkdown } from '../markdown.js';
 
 const MODULES = [
@@ -129,6 +129,10 @@ export async function studioApp(root, context) {
   });
 
   const host = root.querySelector('#studio-main');
+  host.innerHTML = `<div class="chunk-grid wide" style="padding:12px">
+    <div class="chunk">${skeletonBlock(6)}</div>
+    <div class="chunk">${skeletonBlock(4)}</div>
+  </div>`;
   const projectsResult = await api('/api/studio/projects').catch(() => null);
   if (!projectsResult || !projectsResult.ok) {
     host.innerHTML = '<div class="empty">工作台数据读取失败</div>';
