@@ -1727,8 +1727,7 @@ html[data-renderer="webgl2"] :is(.card, .stat-card, .product-tile, .chat-shell, 
 html[data-renderer="webgl2"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
   background: color-mix(in srgb, var(--layer) 96%, transparent);
 }
-html[data-renderer="webgl2"] #site-header,
-html[data-renderer="webgl2"] .settings-pinned { background: var(--chrome-bg); }
+html[data-renderer="webgl2"] #site-header { background: var(--chrome-bg); }
 html[data-renderer="webgl2"] .modal-mask { background: rgba(10, 14, 24, 0.48); }
 html[data-renderer="webgl2"] .water-shift { animation: none !important; }
 
@@ -2431,31 +2430,6 @@ table th { font-size: 12px; }
 .toast { border-radius: 12px; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 
-/* 置顶的鼠标滑动水波开关 */
-.settings-pinned {
-  position: sticky;
-  top: 74px;
-  z-index: 8;
-  background: color-mix(in srgb, var(--layer) 94%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
-  box-shadow: 0 10px 28px rgba(16, 24, 40, 0.16);
-}
-html[data-page-era="1"] .settings-pinned {
-  position: static;
-  background: var(--layer);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-html[data-page-era="2"] .settings-pinned {
-  background: var(--layer);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
 /* 现代清爽 UI 在 2.x 时代降级为小圆角、轻阴影、无毛玻璃 */
 html[data-page-era="2"] .card,
 html[data-page-era="2"] .btn,
@@ -2483,3 +2457,55 @@ html[data-page-era="2"] .settings-actions {
 }
 html[data-page-era="2"] .card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
 html[data-page-era="2"] .btn.primary { box-shadow: none; }
+
+/* 页面设置：每一项都对应实际视觉或行为变化。 */
+@keyframes page-fade { from { opacity: 0; } to { opacity: 1; } }
+html[data-ui3d="on"] main > * { animation-name: page-fade; }
+
+#app, #site-header, #site-footer, #modal-host, #toast-host {
+  filter: contrast(var(--contrast-filter, 1));
+}
+
+html[data-motion="on"] :is(.btn, .icon-btn, .card, .stat-card, .product-tile,
+  .chat-item, .mail-item, .side-nav a, .nav-links a, .repo-row, .modal, .toast) {
+  transition-duration: calc(180ms * var(--motion-duration-factor, 1));
+}
+
+html[data-renderer="webgl2"][data-material="acrylic"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 92%, transparent);
+  border-color: color-mix(in srgb, var(--line-strong) 72%, transparent);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
+}
+html[data-renderer="webgl2"][data-material="thin"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 86%, transparent);
+  border-color: color-mix(in srgb, var(--line) 55%, transparent);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04);
+}
+html[data-renderer="webgl2"][data-material="frosted"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 84%, transparent);
+  border-color: color-mix(in srgb, var(--line-strong) 85%, transparent);
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+html[data-renderer="webgl2"][data-material="mica"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 94%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--line));
+}
+html[data-renderer="webgl2"][data-material="mica-alt"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer-2) 91%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.07);
+}
+html[data-renderer="webgl2"][data-material="water"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 76%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+html[data-renderer="webgl2"][data-material="smoke"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell) {
+  background: color-mix(in srgb, var(--layer) 81%, transparent);
+  border-color: color-mix(in srgb, var(--text-3) 28%, var(--line));
+  box-shadow: 0 14px 36px rgba(16, 24, 40, 0.16);
+}
+html[data-page-era="1"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail-shell, .studio-shell, .console-shell, .modal, .msg-panel) {
+  box-shadow: none !important;
+}
+

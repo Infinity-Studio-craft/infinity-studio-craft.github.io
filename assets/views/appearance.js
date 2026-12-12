@@ -67,16 +67,6 @@ export function pageSettings(root, context) {
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
-    <div class="card stack settings-pinned">
-      <div class="row wrap">
-        <h3 style="margin:0">鼠标滑动水波</h3>
-        <span class="badge bad">性能开销极大！</span>
-        <span class="spacer"></span>
-        ${toggleRow('set-ripple-trail', '开启', appearance.rippleTrail)}
-      </div>
-      <div class="small faint">置顶开关：鼠标在任何容器上滑动都会持续生成水波。</div>
-    </div>
-
     <div class="card stack">
       <div class="row"><h3 style="margin:0">页面版本</h3><span class="spacer"></span><span class="badge accent">v${esc(appearance.pageVersion)}</span></div>
       <div class="row wrap">
@@ -132,6 +122,11 @@ export function pageSettings(root, context) {
       <div class="settings-group">
         <div class="group-title">鼠标</div>
         ${toggleRow('set-ripple', '点击水波效果', appearance.ripple)}
+        ${toggleRow('set-ripple-trail', '鼠标滑动水波', appearance.rippleTrail)}
+        <div class="small faint">GPU 波纹会相互干涉并逐渐消散，性能开销极大。</div>
+        ${rangeRow('set-trail-strength', '波纹强度', appearance.rippleTrailStrength, !appearance.rippleTrail)}
+        ${rangeRow('set-trail-speed', '波纹速度', appearance.rippleTrailSpeed, !appearance.rippleTrail)}
+        ${rangeRow('set-trail-depth', '波纹深度', appearance.rippleTrailDepth, !appearance.rippleTrail)}
         ${toggleRow('set-lift', '按钮浮动效果', appearance.buttonLift)}
         ${toggleRow('set-pointer', '深度突出鼠标', appearance.pointerDepth)}
         ${rangeRow('set-pointer-depth', '深度', appearance.pointerDepthValue, !appearance.pointerDepth)}
@@ -240,6 +235,7 @@ export function pageSettings(root, context) {
   bindSwitch('set-ripple', 'ripple');
   bindSwitch('set-ripple-trail', 'rippleTrail');
   bindSwitch('set-lift', 'buttonLift');
+  bindSwitch('set-pointer', 'pointerDepth');
   bindSwitch('set-immersive', 'immersive');
   bindSwitch('set-ui3d', 'ui3d');
   bindSwitch('set-floating', 'floating');
@@ -267,6 +263,9 @@ export function pageSettings(root, context) {
   bindRange('set-font-size', 'fontSize');
   bindRange('set-ui-size', 'uiSize');
   bindRange('set-contrast', 'contrast');
+  bindRange('set-trail-strength', 'rippleTrailStrength', 'set-ripple-trail');
+  bindRange('set-trail-speed', 'rippleTrailSpeed', 'set-ripple-trail');
+  bindRange('set-trail-depth', 'rippleTrailDepth', 'set-ripple-trail');
   bindRange('set-pointer-depth', 'pointerDepthValue', 'set-pointer');
   bindRange('set-ui3d-depth', 'ui3dDepth', 'set-ui3d');
   bindRange('set-float-height', 'floatingHeight', 'set-floating');
