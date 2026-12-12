@@ -103,6 +103,14 @@ export const QUOTAS = {
     ultra: { day: 4000, week: 7500, month: 10000 },
     max: { day: 15000, week: 20000, month: 25000 },
   },
+  server: {
+    free: { nodes: 1, requests: 500, tokens: 200000 },
+    go: { nodes: 3, requests: 5000, tokens: 2000000 },
+    pro: { nodes: 8, requests: 20000, tokens: 8000000 },
+    proplus: { nodes: 15, requests: 60000, tokens: 25000000 },
+    ultra: { nodes: 30, requests: 150000, tokens: 60000000 },
+    max: { nodes: 50, requests: -1, tokens: -1 },
+  },
 };
 
 // 订阅页可以展示的能力分组（不含任何数字与金额）。

@@ -211,6 +211,7 @@ export function settings(root, context) {
   root.querySelector('#set-theme').addEventListener('change', (event) => {
     const value = event.currentTarget.value;
     document.documentElement.dataset.theme = value;
+    try { localStorage.setItem('infinity.theme', value); } catch (e) { /* ignore */ }
     save({ theme: value });
   });
   root.querySelector('#set-motion').addEventListener('change', (event) => {

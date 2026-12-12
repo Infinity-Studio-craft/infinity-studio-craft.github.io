@@ -2,6 +2,7 @@
 
 import { api, esc, navigate, toast, busy, refreshSession } from '../core.js';
 import * as oauth from '../oauth.js';
+import { passwordCheck, passwordRuleList } from '../password.js';
 
 const FLOWS = {
   infinity: { login: '/login', signup: '/signup', entry: '/account', label: 'Infinity' },
@@ -49,6 +50,16 @@ function beginTimer(key, startAt) {
   }
 }
 
+// 倒计时只属于当前步骤；离开页面或完成登录后必须停掉，否则到期会把已完成的页面顶成超时页。
+let countdownTimer = 0;
+
+function stopCountdown() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = 0;
+  }
+}
+
 function clearFlowTimers(base) {
   try {
     Object.keys(sessionStorage).forEach((name) => {
@@ -58,6 +69,7 @@ function clearFlowTimers(base) {
 }
 
 export async function authEntry(root, context) {
+  stopCountdown();
   const flow = resolveFlow(context.path);
   if (!flow) {
     root.innerHTML = '<div class="empty">页面不存在</div>';
@@ -171,15 +183,21 @@ function renderStep1(root, context, flow, { token, timeout, base, check }) {
 
   const issued = Number(check && check.issued_at ? check.issued_at : Date.now());
   const tick = () => {
-    const left = Math.max(0, timeout - Math.round((Date.now() - issued) / 1000));
     const node = root.querySelector('#countdown');
-    if (node) node.textContent = `链接有效期 ${left} 秒`;
-    if (left <= 0) {
-      clearInterval(timer);
-      navigate(`${base}/timeout`);
+    if (!node || !node.isConnected) {
+      stopCountdown();
+      return;
     }
+    const left = Math.max(0, timeout - Math.round((Date.now() - issued) / 1000));
+    node.textContent = `链接有效期 ${left} 秒`;
+    if (left > 0) return;
+    stopCountdown();
+    // 已经登录或已经离开这个步骤时不再跳到超时页。
+    if (context.user) return;
+    navigate(`${base}/timeout`);
   };
-  const timer = setInterval(tick, 1000);
+  stopCountdown();
+  countdownTimer = setInterval(tick, 1000);
   tick();
 }
 
@@ -356,11 +374,13 @@ function renderSignupForm(root, context, flow, { token, base }) {
     flow,
     step: 3,
     title: '创建账号',
-    body: `<form class="stack" id="signup-form">
-        <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位"></label>
-        <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com"></label>
-        <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" placeholder="至少 8 位"></label>
-        <label class="field"><span>显示名称</span><input name="display_name" placeholder="可选"></label>
+    body: `<form class="stack" id="signup-form" novalidate>
+        <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位" autocomplete="username"></label>
+        <label class="field"><span>显示名称</span><input name="display_name" placeholder="可选，填写后会计入密码校验"></label>
+        <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="email"></label>
+        <label class="field"><span class="required">出生日期</span><input name="birthday" type="date" required><span class="tiny faint">只用于密码校验，不写入公开资料</span></label>
+        <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="至少 8 个字符"></label>
+        <div class="pw-rules" id="pw-rules"></div>
         <button class="btn" type="submit">用用户名创建</button>
         <div id="signup-result"></div>
       </form>`,
@@ -368,8 +388,45 @@ function renderSignupForm(root, context, flow, { token, base }) {
 
   const form = root.querySelector('#signup-form');
   const result = root.querySelector('#signup-result');
+  const rulesHost = root.querySelector('#pw-rules');
+  const birthday = form.elements.birthday;
+  const today = new Date();
+  const max = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  birthday.max = max;
+
+  const evaluate = () => passwordCheck(form.elements.password.value, {
+    username: form.elements.username.value,
+    displayName: form.elements.display_name.value,
+    birthday: form.elements.birthday.value,
+    locale: navigator.language || 'zh-CN',
+  });
+
+  const paintRules = () => {
+    const check = evaluate();
+    const typed = form.elements.password.value.length > 0;
+    const issueOf = (code) => check.issues.find((issue) => issue.code === code);
+    const rows = passwordRuleList().map((rule) => {
+      const issue = issueOf(rule.code);
+      const done = typed && !issue;
+      return `<div class="pw-rule ${typed ? (issue ? 'bad' : 'ok') : ''}">
+        <span class="pw-mark">${done ? '✓' : '·'}</span>
+        <span>${esc(rule.label)}${typed && issue ? ` — ${esc(issue.message)}` : ''}</span>
+      </div>`;
+    });
+    rulesHost.innerHTML = rows.join('');
+  };
+
+  ['input', 'change'].forEach((name) => form.addEventListener(name, paintRules));
+  paintRules();
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const check = evaluate();
+    if (!check.ok) {
+      result.innerHTML = `<div class="notice bad">${check.issues.map((issue) => esc(issue.message)).join('；')}</div>`;
+      paintRules();
+      return;
+    }
     const data = new FormData(form);
     await busy(form.querySelector('button[type=submit]'), async () => {
       const response = await api('/api/auth/signup', {
@@ -382,6 +439,8 @@ function renderSignupForm(root, context, flow, { token, base }) {
           email: data.get('email'),
           password: data.get('password'),
           display_name: data.get('display_name'),
+          birthday: data.get('birthday'),
+          locale: navigator.language || 'zh-CN',
         },
       }).catch((error) => ({ status: error.status || 0, data: error.data }));
 
@@ -391,7 +450,10 @@ function renderSignupForm(root, context, flow, { token, base }) {
         return;
       }
       if (!response.ok) {
-        const message = response.status === 409 ? '这个用户名已经被占用' : response.status === 422 ? '请检查用户名、邮箱与密码' : '注册失败';
+        const data = response.data || {};
+        const message = response.status === 409 ? '这个用户名已经被占用'
+          : response.status === 422 ? (data.message || '请检查用户名、邮箱与密码')
+            : '注册失败';
         result.innerHTML = `<div class="notice bad">${esc(message)}</div>`;
         return;
       }
@@ -534,6 +596,7 @@ function hostOf(url) {
 /* -------------------------------------------------------------- 超时 / 完成 */
 
 function renderTimeout(root, flow) {
+  stopCountdown();
   const base = flow.config[flow.mode];
   root.innerHTML = `<div class="auth-card card stack center">
     <h1 style="font-size:24px">${flow.mode === 'login' ? '登录' : '注册'}超时</h1>

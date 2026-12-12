@@ -21,8 +21,15 @@ export function loginPathOf(product) {
 export function applyUserSettings(session) {
   const user = session && session.authenticated ? session.user : null;
   if (!user || !user.settings) return;
-  document.documentElement.dataset.theme = user.settings.theme === 'light' ? 'light' : 'dark';
-  document.documentElement.dataset.motion = user.settings.motion === 'off' ? 'off' : 'on';
+  const theme = user.settings.theme;
+  if (theme === 'light' || theme === 'dark') {
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('infinity.theme', theme); } catch { /* 忽略 */ }
+  }
+  if (user.settings.motion === 'on' || user.settings.motion === 'off') {
+    document.documentElement.dataset.motion = user.settings.motion;
+    try { localStorage.setItem('infinity.local.motion', user.settings.motion); } catch { /* 忽略 */ }
+  }
 }
 
 export function signupPathOf(product) {

@@ -10,6 +10,8 @@ const FOLDERS = [
   ['trash', '垃圾箱'],
 ];
 
+const MAIL_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
+
 const state = {
   items: [],
   counts: {},
@@ -26,7 +28,7 @@ export async function mailApp(root, context) {
     <div class="row wrap" style="margin-bottom:16px">
       <div>
         <h1 style="font-size:28px;margin:0">Infinity Mail</h1>
-        <div class="small faint">${esc(user.email)} · 规格 ${esc((user.plans.mail || 'free').toUpperCase())}</div>
+        <div class="small faint">${esc(user.username)}@infinity.mail · 规格 ${esc((user.plans.mail || 'free').toUpperCase())}</div>
       </div>
       <div class="spacer"></div>
       <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:240px">
@@ -247,6 +249,15 @@ export async function mailApp(root, context) {
       const data = new FormData(form);
       await busy(form.querySelector('button[type=submit]'), async () => {
         const files = Array.from(form.querySelector('input[name=attachment]').files || []);
+        const smtp = await fetch(`${MAIL_BASE}/mail/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: data.get('to'), subject: data.get('subject'), body: data.get('body') }),
+        }).then((res) => res.json()).catch(() => null);
+        if (!smtp || !smtp.ok) {
+          toast(smtp && smtp.error === 'smtp_unconfigured' ? '服务端未配置发信账户' : '发送失败', 'bad');
+          return;
+        }
         const response = await api('/api/mail/send', {
           method: 'POST',
           body: {

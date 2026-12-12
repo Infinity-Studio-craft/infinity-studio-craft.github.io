@@ -2,7 +2,9 @@
 
 import { MODEL_CATALOG, modelsForPlan, modelById, publicModel, PLAN_IDS, PLAN_NAMES, PLAN_HIGHLIGHTS, QUOTAS } from './lib/catalog.mjs';
 import { buildReply, splitChunks, sseEvent } from './lib/ai.mjs';
+import { searchDocs } from './lib/docs.mjs';
 import { makeRecoveryCodes, normalizeRecovery, otpauthUri, randomBase32, verifyTotp, githubIdentity } from './auth-lib.js';
+import { passwordCheck } from './password.js';
 
 const STORE_KEY = 'infinity.state.v5';
 const UTC8 = 8 * 3600e3;
@@ -82,7 +84,7 @@ function seedDev(ns) {
   const user = makeUserRecord(ns, {
     username: 'zssx',
     displayName: 'zssx',
-    email: 'zssx@infinity.inc',
+    email: 'zssx@infinity.mail',
     role: 'developer',
     unlimited: true,
     password: null,
@@ -96,7 +98,6 @@ function seedDev(ns) {
 }
 
 function seed() {
-  const now = Date.now();
   return {
     seq: 3,
     sessions: { infinity: null, mail: null, studio: null, ai: null },
@@ -110,16 +111,27 @@ function seed() {
     releases: {},
     mail: {},
     keys: { ai: {} },
+    studio: {},
+    server: {},
+    aistore: {},
   };
+}
+
+function normalize(parsed) {
+  if (!parsed || !parsed.users || !parsed.users.infinity) return seed();
+  if (!parsed.keys) parsed.keys = { ai: {} };
+  if (!parsed.keys.ai) parsed.keys.ai = {};
+  if (!parsed.studio) parsed.studio = {};
+  if (!parsed.server) parsed.server = {};
+  if (!parsed.aistore) parsed.aistore = {};
+  if (!parsed.mail) parsed.mail = {};
+  return parsed;
 }
 
 function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.users && parsed.users.infinity) return parsed;
-    }
+    if (raw) return normalize(JSON.parse(raw));
   } catch {
     /* 忽略 */
   }
@@ -134,31 +146,31 @@ function seedMail(username) {
   const now = Date.now();
   const items = [
     {
-      folder: 'inbox', from: { name: 'Infinity Studio', email: 'studio@infinity.inc' },
+      folder: 'inbox', from: { name: 'Infinity Studio', email: 'studio@infinity.mail' },
       subject: 'Infinity Studio 1.0.0-pre8 已发布',
       body: '你好：\n\n1.0.0-pre8 已发布。这一版把外壳随安装包落盘，安装后不再依赖系统浏览器内核；对话侧的缓存命中率提升。\n\nInfinity Studio',
       labels: ['产品'], unread: true, attachments: [{ name: 'release-notes.md', size: 18432 }],
     },
     {
-      folder: 'inbox', from: { name: 'Genius Router', email: 'router@infinity.inc' },
+      folder: 'inbox', from: { name: 'Genius Router', email: 'router@infinity.mail' },
       subject: '本周用量',
       body: '本周对话集中在 Genius1.2 与 Think-1，补全请求主要走 Genius1-Flash，没有触发限流。',
       labels: ['用量'], unread: true, attachments: [],
     },
     {
-      folder: 'inbox', from: { name: 'Infinity Account', email: 'account@infinity.inc' },
+      folder: 'inbox', from: { name: 'Infinity Account', email: 'account@infinity.mail' },
       subject: '新设备登录',
       body: '检测到一次新的登录：Windows 桌面端。如果不是你本人，请在设置里修改密码。',
       labels: ['安全'], unread: false, attachments: [],
     },
     {
-      folder: 'inbox', from: { name: 'Infinity Server', email: 'server@infinity.inc' },
+      folder: 'inbox', from: { name: 'Infinity Server', email: 'server@infinity.mail' },
       subject: '许可证续期',
       body: '你的私有部署许可证将在 30 天后到期，续期不会中断现有服务。',
       labels: ['账单'], unread: false, attachments: [],
     },
     {
-      folder: 'sent', from: { name: '我', email: `${username}@infinity.inc` },
+      folder: 'sent', from: { name: '我', email: `${username}@infinity.mail` },
       subject: 'Re: Infinity Studio 1.0.0-pre8 已发布',
       body: '收到，自动更新已经开启。',
       labels: [], unread: false, attachments: [],
@@ -167,7 +179,7 @@ function seedMail(username) {
   return items.map((item, index) => ({
     ...item,
     id: `msg_${hash(username + index)}`,
-    to: [{ name: username, email: `${username}@infinity.inc` }],
+    to: [{ name: username, email: `${username}@infinity.mail` }],
     preview: item.body.replace(/\s+/g, ' ').slice(0, 96),
     date: now - (index + 1) * 5400000,
   }));
@@ -239,6 +251,296 @@ function listKeys(user) {
       last_used: record.last_used,
     }))
     .sort((a, b) => b.created_at - a.created_at);
+}
+
+/* ------------------------------------------------------------------ 用量 */
+
+function dayKeyOf(ms = Date.now()) {
+  return new Date(ms + UTC8).toISOString().slice(0, 10);
+}
+
+function rollUsage(user) {
+  if (!user.usage.ai) user.usage.ai = { dayKey: '', day: 0, coins: 0 };
+  const key = dayKeyOf();
+  if (user.usage.ai.dayKey !== key) {
+    user.usage.ai.dayKey = key;
+    user.usage.ai.day = 0;
+  }
+}
+
+function aiStore(user) {
+  const key = `${user.namespace}:${user.username}`;
+  if (!db.aistore[key]) db.aistore[key] = { log: [] };
+  return db.aistore[key];
+}
+
+function recordAi(user, entry) {
+  if (!user) return;
+  rollUsage(user);
+  user.usage.ai.day = (user.usage.ai.day || 0) + 1;
+  user.usage.ai.coins = Number(((user.usage.ai.coins || 0) + (Number(entry.credits) || 0)).toFixed(4));
+  const store = aiStore(user);
+  store.log.unshift({ at: Date.now(), model: entry.model, tokens: Number(entry.tokens) || 0, credits: Number(entry.credits) || 0, source: entry.source || 'chat', status: entry.status || 200 });
+  if (store.log.length > 200) store.log.length = 200;
+  save();
+}
+
+/* ---------------------------------------------------------------- 工作台 */
+
+const TEMPLATES = {
+  javascript: ['main.js', "// 新文件\n\nexport function main() {\n  \n}\n"],
+  typescript: ['main.ts', "// 新文件\n\nexport function main(): void {\n  \n}\n"],
+  python: ['main.py', "# 新文件\n\n\ndef main() -> None:\n    pass\n"],
+  html: ['index.html', '<!doctype html>\n<html lang="zh-CN">\n<head>\n  <meta charset="utf-8">\n  <title>页面</title>\n</head>\n<body>\n  \n</body>\n</html>\n'],
+  css: ['style.css', ":root {\n  --accent: #0f6cbd;\n}\n"],
+  go: ['main.go', 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("ok")\n}\n'],
+  rust: ['main.rs', 'fn main() {\n    println!("ok");\n}\n'],
+  cpp: ['main.cpp', '#include <iostream>\n\nint main() {\n  std::cout << "ok\\n";\n  return 0;\n}\n'],
+  plain: ['notes.txt', ''],
+};
+
+const KEYWORDS = {
+  javascript: ['const', 'let', 'function', 'return', 'if', 'else', 'for', 'while', 'class', 'await', 'async', 'import', 'export', 'try', 'catch', 'throw', 'typeof', 'instanceof', 'new', 'this', 'null', 'undefined', 'true', 'false'],
+  typescript: ['const', 'let', 'function', 'return', 'if', 'else', 'for', 'while', 'class', 'await', 'async', 'import', 'export', 'try', 'catch', 'interface', 'type', 'enum', 'readonly', 'implements', 'extends', 'public', 'private', 'as'],
+  python: ['def', 'class', 'return', 'if', 'elif', 'else', 'for', 'while', 'import', 'from', 'try', 'except', 'finally', 'with', 'as', 'lambda', 'yield', 'None', 'True', 'False'],
+  go: ['func', 'package', 'import', 'return', 'if', 'else', 'for', 'range', 'struct', 'interface', 'map', 'chan', 'defer', 'go', 'nil', 'true', 'false'],
+  rust: ['fn', 'let', 'mut', 'struct', 'enum', 'impl', 'trait', 'match', 'if', 'else', 'for', 'while', 'loop', 'return', 'use', 'pub', 'mod', 'Some', 'None', 'Ok', 'Err'],
+  cpp: ['int', 'void', 'return', 'if', 'else', 'for', 'while', 'class', 'struct', 'namespace', 'include', 'const', 'auto', 'new', 'delete', 'nullptr', 'true', 'false'],
+  html: ['div', 'span', 'section', 'header', 'footer', 'main', 'script', 'style', 'link', 'input', 'button', 'form'],
+  css: ['display', 'flex', 'grid', 'position', 'absolute', 'relative', 'margin', 'padding', 'border', 'background', 'color', 'font-size', 'transition'],
+};
+
+const SNIPPETS = {
+  javascript: [
+    ['fn', 'function 声明', 'function name(args) {\n  \n}'],
+    ['for', 'for…of 循环', 'for (const item of list) {\n  \n}'],
+    ['if', 'if 语句', 'if (condition) {\n  \n}'],
+    ['log', 'console.log', 'console.log()'],
+    ['try', 'try…catch', 'try {\n  \n} catch (error) {\n  \n}'],
+    ['fetch', 'fetch 请求', 'const response = await fetch(url);\nconst data = await response.json();'],
+    ['arrow', '箭头函数', 'const handler = (event) => {\n  \n};'],
+  ],
+  typescript: [
+    ['fn', 'function 声明', 'function name(args: string): void {\n  \n}'],
+    ['interface', 'interface 声明', 'interface Shape {\n  id: string;\n}'],
+    ['type', 'type 别名', 'type Result = { ok: true; value: string } | { ok: false; reason: string };'],
+    ['for', 'for…of 循环', 'for (const item of list) {\n  \n}'],
+  ],
+  python: [
+    ['def', '函数定义', 'def name(args):\n    pass'],
+    ['class', '类定义', 'class Name:\n    def __init__(self):\n        pass'],
+    ['for', 'for 循环', 'for item in items:\n    pass'],
+    ['try', 'try…except', 'try:\n    pass\nexcept Exception as error:\n    raise'],
+    ['with', 'with 语句', 'with open(path, "r", encoding="utf-8") as handle:\n    data = handle.read()'],
+  ],
+  go: [
+    ['func', '函数声明', 'func name(args string) error {\n\treturn nil\n}'],
+    ['for', 'for 循环', 'for _, item := range items {\n\t_ = item\n}'],
+    ['iferr', '错误判断', 'if err != nil {\n\treturn err\n}'],
+    ['struct', '结构体', 'type Item struct {\n\tID string\n}'],
+  ],
+  rust: [
+    ['fn', '函数声明', 'fn name(args: &str) -> Result<(), String> {\n    Ok(())\n}'],
+    ['match', 'match 表达式', 'match value {\n    Some(item) => item,\n    None => return,\n}'],
+    ['struct', '结构体', 'struct Item {\n    id: String,\n}'],
+  ],
+  cpp: [
+    ['main', '主函数', 'int main() {\n  \n  return 0;\n}'],
+    ['for', 'for 循环', 'for (int i = 0; i < count; ++i) {\n  \n}'],
+    ['class', '类声明', 'class Item {\n public:\n  int id = 0;\n};'],
+  ],
+  html: [
+    ['div', 'div 容器', '<div class="box">\n  \n</div>'],
+    ['button', '按钮', '<button type="button">操作</button>'],
+    ['form', '表单', '<form>\n  <input type="text" name="value">\n  <button type="submit">提交</button>\n</form>'],
+  ],
+  css: [
+    ['flex', 'flex 行', 'display: flex;\nalign-items: center;\ngap: 8px;'],
+    ['grid', 'grid 两列', 'display: grid;\ngrid-template-columns: repeat(2, minmax(0, 1fr));\ngap: 12px;'],
+    ['center', '居中', 'display: grid;\nplace-items: center;'],
+  ],
+  plain: [],
+};
+
+function studioStore(user) {
+  const key = `${user.namespace}:${user.username}`;
+  if (!db.studio[key]) db.studio[key] = { projects: [] };
+  if (!Array.isArray(db.studio[key].projects)) db.studio[key].projects = [];
+  return db.studio[key];
+}
+
+function studioProject(user, id) {
+  return studioStore(user).projects.find((project) => project.id === id) || null;
+}
+
+function projectView(project) {
+  return {
+    id: project.id,
+    name: project.name,
+    language: project.language,
+    created_at: project.created_at,
+    updated_at: project.updated_at,
+    file_count: project.files.length,
+    chars: project.files.reduce((sum, file) => sum + file.content.length, 0),
+  };
+}
+
+function completeCode(code, cursor, language) {
+  const at = Math.max(0, Math.min(Number(cursor) || 0, code.length));
+  const before = code.slice(0, at);
+  const word = /([A-Za-z_$][\w$]*)$/.exec(before);
+  const prefix = word ? word[1] : '';
+  const start = at - prefix.length;
+  const found = new Map();
+  const put = (label, kind, detail, insert, weight) => {
+    if (!label || label === prefix) return;
+    if (prefix && !label.toLowerCase().startsWith(prefix.toLowerCase())) return;
+    const previous = found.get(label);
+    if (previous && previous.weight >= weight) return;
+    found.set(label, { label, kind, detail, insert, weight });
+  };
+
+  const identifiers = code.match(/[A-Za-z_$][\w$]*/g) || [];
+  const frequency = new Map();
+  for (const id of identifiers) if (id.length >= 2) frequency.set(id, (frequency.get(id) || 0) + 1);
+  for (const [id, count] of frequency) {
+    if (id === prefix) continue;
+    put(id, '变量', `出现 ${count} 次`, id, 10 + count);
+  }
+  const keywords = KEYWORDS[language] || [];
+  for (const keyword of keywords) put(keyword, '关键字', language, keyword, 40);
+  for (const [label, detail, insert] of SNIPPETS[language] || []) put(label, '片段', detail, insert, 60);
+
+  const items = Array.from(found.values())
+    .sort((a, b) => b.weight - a.weight || a.label.localeCompare(b.label))
+    .slice(0, 12)
+    .map(({ weight, ...item }) => item);
+  return { prefix, start, end: at, items };
+}
+
+function reviewCode(code, language) {
+  const lines = String(code || '').split('\n');
+  const issues = [];
+  const add = (level, line, rule, message) => issues.push({ level, line, rule, message });
+  lines.forEach((text, index) => {
+    const line = index + 1;
+    if (/\b(TODO|FIXME|XXX)\b/.test(text)) add('info', line, 'todo', '待办标记留在代码里');
+    if (/\bconsole\.(log|debug)\b/.test(text)) add('warn', line, 'console', '调试输出未清理');
+    if (language !== 'python' && /[^=!<>]==[^=]/.test(text)) add('warn', line, 'strict-equality', '使用 === 替代 ==');
+    if (language !== 'python' && /\bvar\s+[A-Za-z_$]/.test(text)) add('warn', line, 'no-var', '使用 const 或 let');
+    if (text.length > 120) add('info', line, 'line-length', `行长 ${text.length}，超过 120`);
+    if (/catch\s*\(\s*\w*\s*\)\s*\{\s*\}/.test(text)) add('warn', line, 'empty-catch', 'catch 块为空，错误被吞掉');
+    if (/(api[_-]?key|secret|password)\s*[:=]\s*['"][^'"]{6,}/i.test(text)) add('error', line, 'secret', '疑似硬编码密钥');
+    if (/^\t+ /.test(text) || /^ +\t/.test(text)) add('info', line, 'mixed-indent', '制表符与空格混用');
+    if (/\bdebugger\b/.test(text)) add('error', line, 'debugger', '残留 debugger');
+  });
+  if (code && !code.endsWith('\n')) add('info', lines.length, 'eof-newline', '文件末尾缺少换行');
+  const score = Math.max(0, 100 - issues.reduce((sum, issue) => sum + (issue.level === 'error' ? 15 : issue.level === 'warn' ? 6 : 2), 0));
+  return { issues, score, lines: lines.length };
+}
+
+function searchStudio(user, query) {
+  const text = String(query || '').trim();
+  if (!text) return [];
+  const results = searchDocs(text);
+  const lower = text.toLowerCase();
+  for (const project of studioStore(user).projects) {
+    for (const file of project.files) {
+      const index = file.content.toLowerCase().indexOf(lower);
+      if (index < 0) continue;
+      const line = file.content.slice(0, index).split('\n').length;
+      results.push({
+        id: `${project.id}:${file.id}`,
+        title: `${project.name} / ${file.name}`,
+        product: 'studio',
+        href: `/studio/app/code?project=${project.id}&file=${file.id}`,
+        source: '项目文件',
+        score: 8,
+        line,
+        snippet: file.content.slice(Math.max(0, index - 24), index + 72).replace(/\s+/g, ' '),
+      });
+    }
+  }
+  return results.slice(0, 30);
+}
+
+/* ---------------------------------------------------------------- Server */
+
+function serverStore(user) {
+  const key = `${user.namespace}:${user.username}`;
+  if (!db.server[key]) db.server[key] = { nodes: [], keys: [], logs: [], models: [] };
+  const store = db.server[key];
+  for (const field of ['nodes', 'keys', 'logs', 'models']) if (!Array.isArray(store[field])) store[field] = [];
+  return store;
+}
+
+function serverPlan(user) {
+  return (user.plans && user.plans.server) || 'free';
+}
+
+function serverLog(store, entry) {
+  store.logs.unshift({ id: `log_${hash(String(Date.now()) + Math.random()).slice(0, 6)}`, at: Date.now(), ...entry });
+  if (store.logs.length > 300) store.logs.length = 300;
+}
+
+function serverUsage(store) {
+  const today = dayKeyOf();
+  const rows = store.logs.filter((log) => dayKeyOf(log.at) === today);
+  return {
+    requests: rows.filter((log) => log.kind === 'request').length,
+    probes: rows.filter((log) => log.kind === 'probe').length,
+    tokens: rows.reduce((sum, log) => sum + (Number(log.tokens) || 0), 0),
+  };
+}
+
+function serverKeyCreate(user, label) {
+  const store = serverStore(user);
+  const key = `isv_${hash(String(Date.now()) + Math.random())}${hash(Math.random().toString(36)).slice(0, 10)}`;
+  store.keys.unshift({ id: `sk_${hash(String(Date.now())).slice(0, 6)}`, key, label: String(label || '接入密钥').slice(0, 32), created_at: Date.now() });
+  if (store.keys.length > 20) store.keys.length = 20;
+  save();
+  return store.keys[0];
+}
+
+function serverConfig(user) {
+  const store = serverStore(user);
+  const plan = serverPlan(user);
+  const all = modelsForPlan(plan).map((model) => model.id);
+  const enabled = store.models.length ? all.filter((id) => store.models.includes(id)) : all;
+  const key = store.keys[0] ? store.keys[0].key : '';
+  const base = location.origin;
+  return {
+    base_url: `${base}/v1`,
+    anthropic_url: `${base}/anthropic/v1/messages`,
+    models_url: `${base}/v1/models`,
+    api_key: key,
+    models: enabled,
+    plan,
+    nodes: store.nodes.map((node) => ({ name: node.name, url: node.url })),
+    config: JSON.stringify({
+      base_url: `${base}/v1`,
+      anthropic_base_url: `${base}/anthropic`,
+      api_key: key || '先创建接入密钥',
+      models: enabled,
+      plan,
+    }, null, 2),
+    curl: `curl ${base}/v1/chat/completions \\\n  -H "Authorization: Bearer ${key || '$INFINITY_KEY'}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${enabled[0] || 'Think-1'}","messages":[{"role":"user","content":"你好"}]}'`,
+  };
+}
+
+/* ------------------------------------------------------------------ 邮件 */
+
+function mailView(item, full = false) {
+  return {
+    ...item,
+    attachments: (item.attachments || []).map((file, index) => ({
+      id: `${item.id}_${index}`,
+      name: file.name,
+      size: file.size,
+      type: file.type || '',
+      data: full ? file.data || null : undefined,
+    })),
+  };
 }
 
 function publicUser(user) {
@@ -329,11 +631,24 @@ function catalog() {
   };
 }
 
-async function streamChat(user, body) {
+async function streamChat(user, body, product = 'ai') {
   const startedAt = Date.now();
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-  const plan = user ? (user.plans.ai || 'free') : 'free';
+  const plan = user ? (user.plans[product] || 'free') : 'free';
+  const quota = QUOTAS[product] ? QUOTAS[product][plan] : null;
+  if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+  if (!user.unlimited) {
+    if (product === 'ai') {
+      rollUsage(user);
+      const limit = (QUOTAS.ai[plan] || QUOTAS.ai.free).day;
+      if (limit > 0 && user.usage.ai.day >= limit) return bad(429, 'QUOTA_EXCEEDED', '今日对话额度已用完');
+    }
+    if (product === 'studio') {
+      const used = Number((user.usage.studio || {}).credits || 0);
+      if (quota && quota.credits > 0 && used >= quota.credits) return bad(429, 'QUOTA_EXCEEDED', 'Studio credits 已用完');
+    }
+  }
   const models = modelsForPlan(plan);
   const requested = body.model;
   const allowed = models.find((model) => model.id === requested);
@@ -354,9 +669,11 @@ async function streamChat(user, body) {
         send(sseEvent('phase', { phase: 'answer' }));
       }
       for (const chunk of splitChunks(reply.answer, 18)) { send(sseEvent('delta', { delta: chunk })); await sleep(12); }
-      if (user && !user.unlimited) {
-        user.usage.ai.day = (user.usage.ai.day || 0) + 1;
+      if (product === 'studio') {
+        user.usage.studio.credits = Number(((user.usage.studio.credits || 0) + reply.usage.credits).toFixed(4));
         save();
+      } else {
+        recordAi(user, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'chat', status: 200 });
       }
       const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000);
       send(sseEvent('done', { usage: { ...reply.usage, model: reply.model, speed: Math.round(reply.usage.completion_tokens / seconds) } }));
@@ -371,12 +688,13 @@ function mailList(user) {
   const counts = {
     inbox: items.filter((m) => m.folder === 'inbox').length,
     unread: items.filter((m) => m.folder === 'inbox' && m.unread).length,
+    starred: items.filter((m) => m.starred).length,
     sent: items.filter((m) => m.folder === 'sent').length,
     archive: items.filter((m) => m.folder === 'archive').length,
     trash: items.filter((m) => m.folder === 'trash').length,
-    drafts: 0,
+    drafts: items.filter((m) => m.folder === 'drafts').length,
   };
-  return { items: items.slice().sort((a, b) => b.date - a.date), counts };
+  return { items: items.slice().sort((a, b) => b.date - a.date).map((item) => mailView(item, false)), counts };
 }
 
 function translateMail(item) {
@@ -463,7 +781,7 @@ async function handle(method, pathname, search, body, headers = {}) {
       target = makeUserRecord(ns, {
         username: raw,
         displayName: profile.name || profile.login || raw,
-        email: profile.email || `${provider}@infinity.inc`,
+        email: profile.email || `${provider}@infinity.mail`,
         password: null,
         provider,
       });
@@ -537,7 +855,20 @@ async function handle(method, pathname, search, body, headers = {}) {
     const name = String(body.username || '').trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(name)) return bad(422, 'invalid_username', '用户名不符合要求');
     if (findUser(ns, name)) return bad(409, 'username_taken', '用户名已被占用');
-    if (String(body.password || '').length < 8) return bad(422, 'weak_password', '密码至少 8 位');
+    const policy = passwordCheck(String(body.password || ''), {
+      username: name,
+      displayName: body.display_name,
+      birthday: body.birthday,
+      locale: body.locale || 'zh-CN',
+    });
+    if (!policy.ok) {
+      return json(422, {
+        ok: false,
+        error_code: 'weak_password',
+        message: policy.issues.map((issue) => issue.message).join('；'),
+        issues: policy.issues,
+      });
+    }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.email || ''))) return bad(422, 'invalid_email', '邮箱无效');
     const salt = Math.random().toString(36).slice(2, 10);
     const created = {
@@ -573,7 +904,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (body.display_name) user.display_name = String(body.display_name).slice(0, 40);
     if (typeof body.bio === 'string') user.bio = body.bio.slice(0, 280);
     if (body.email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) user.email = body.email;
-    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking']) if (key in body.settings) user.settings[key] = body.settings[key];
+    if (body.settings) for (const key of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking', 'signature']) if (key in body.settings) user.settings[key] = body.settings[key];
     save();
     return ok({ user: publicUser(user) });
   }
@@ -615,20 +946,48 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
     item.unread = false;
     save();
-    return ok({ item });
+    return ok({ item: mailView(item, true) });
+  }
+  const mailEdit = /^\/api\/mail\/([A-Za-z0-9_-]+)\/edit$/.exec(route);
+  if (mailEdit && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const item = boxOf(user).find((m) => m.id === mailEdit[1]);
+    if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
+    if (item.folder !== 'drafts') return bad(409, 'NOT_DRAFT', '只有草稿可以修改');
+    if (body.subject !== undefined) item.subject = String(body.subject).slice(0, 160) || '(无主题)';
+    if (body.body !== undefined) {
+      item.body = String(body.body);
+      item.preview = item.body.replace(/\s+/g, ' ').slice(0, 96);
+    }
+    if (body.to !== undefined) item.to = String(body.to).trim() ? [{ name: String(body.to).split('@')[0], email: String(body.to) }] : [];
+    item.date = Date.now();
+    save();
+    return ok({ item: mailView(item, true) });
   }
   const mailAct = /^\/api\/mail\/([A-Za-z0-9_-]+)\/(action|translate|suggest)$/.exec(route);
   if (mailAct && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const item = boxOf(user).find((m) => m.id === mailAct[1]);
+    const box = boxOf(user);
+    const item = box.find((m) => m.id === mailAct[1]);
     if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
     if (mailAct[2] === 'action') {
-      if (body.action === 'archive') item.folder = 'archive';
-      if (body.action === 'trash') item.folder = 'trash';
-      if (body.action === 'restore') item.folder = 'inbox';
-      if (body.action === 'unread') item.unread = true;
+      const action = body.action;
+      if (action === 'archive') item.folder = 'archive';
+      if (action === 'trash') item.folder = 'trash';
+      if (action === 'restore') item.folder = 'inbox';
+      if (action === 'unread') item.unread = true;
+      if (action === 'read') item.unread = false;
+      if (action === 'star') item.starred = true;
+      if (action === 'unstar') item.starred = false;
+      if (action === 'move' && ['inbox', 'sent', 'drafts', 'archive', 'trash'].includes(body.folder)) item.folder = body.folder;
+      if (action === 'delete') {
+        const index = box.findIndex((m) => m.id === item.id);
+        if (index >= 0) box.splice(index, 1);
+        save();
+        return ok({ deleted: true });
+      }
       save();
-      return ok({ item });
+      return ok({ item: mailView(item, false) });
     }
     if (mailAct[2] === 'translate') {
       user.usage.mail.translate = (user.usage.mail.translate || 0) + 1;
@@ -670,12 +1029,19 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.to || ''))) return bad(422, 'invalid_recipient', '收件人无效');
     if (!String(body.subject || '').trim()) return bad(422, 'missing_subject', '缺少主题');
     const quota = QUOTAS.mail[user.plans.mail || 'free'];
-    const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+    const attachments = (Array.isArray(body.attachments) ? body.attachments : []).map((file) => ({
+      name: String(file.name || '附件').slice(0, 120),
+      size: Number(file.size) || 0,
+      type: String(file.type || ''),
+      data: typeof file.data === 'string' && file.data.length < 1_600_000 ? file.data : null,
+    }));
     if (quota && attachments.length > quota.attachmentCount) return bad(422, 'too_many_attachments', `当前规格最多 ${quota.attachmentCount} 个附件`);
     if (quota) {
       const total = attachments.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
       if (total > quota.attachmentMb * 1024 * 1024) return bad(422, 'attachment_too_large', `当前规格附件总量上限 ${quota.attachmentMb} MB`);
     }
+    const stored = attachments.reduce((sum, file) => sum + (file.data ? file.data.length : 0), 0);
+    if (stored > 3_200_000) return bad(422, 'attachment_storage', '本地附件缓存上限 3 MB，请减少或压缩附件');
     const item = {
       id: `msg_${hash(String(Date.now()) + Math.random())}`,
       folder: 'sent',
@@ -687,12 +1053,311 @@ async function handle(method, pathname, search, body, headers = {}) {
       date: Date.now(),
       unread: false,
       labels: [],
-      attachments: Array.isArray(body.attachments) ? body.attachments : [],
+      attachments,
     };
     boxOf(user).unshift(item);
     user.usage.mail.sent = (user.usage.mail.sent || 0) + 1;
     save();
     return ok({ item });
+  }
+
+  /* ------------------------------------------------------------ 工作台 */
+
+  if (route === '/api/studio/projects' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const projects = studioStore(user).projects.slice()
+      .sort((a, b) => b.updated_at - a.updated_at)
+      .map(projectView);
+    return ok({ projects, plan: user.plans.studio || 'free', usage: JSON.parse(JSON.stringify(user.usage.studio || {})) });
+  }
+  if (route === '/api/studio/projects' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const name = String(body.name || '').trim();
+    if (!name) return bad(422, 'invalid_name', '项目名不能为空');
+    const language = TEMPLATES[body.language] ? body.language : 'javascript';
+    const [fileName, content] = TEMPLATES[language];
+    const now = Date.now();
+    const project = {
+      id: `sp_${hash(String(now) + Math.random()).slice(0, 8)}`,
+      owner: user.username,
+      name: name.slice(0, 60),
+      language,
+      created_at: now,
+      updated_at: now,
+      files: [{ id: `f_${hash(String(now) + Math.random()).slice(0, 8)}`, name: fileName, content, updated_at: now }],
+    };
+    studioStore(user).projects.unshift(project);
+    save();
+    return ok({ project });
+  }
+
+  const studioProjectRoute = /^\/api\/studio\/projects\/([A-Za-z0-9_-]+)(\/files(?:\/([A-Za-z0-9_-]+))?)?$/.exec(route);
+  if (studioProjectRoute) {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const project = studioProject(studioProjectRoute[1]);
+    if (!project) return bad(404, 'PROJECT_NOT_FOUND', '项目不存在');
+    const filesPath = studioProjectRoute[2];
+    const fileId = studioProjectRoute[3];
+
+    if (!filesPath) {
+      if (method === 'GET') return ok({ project });
+      if (method === 'PATCH') {
+        if (body.name !== undefined) {
+          const name = String(body.name).trim().slice(0, 60);
+          if (!name) return bad(422, 'invalid_name', '项目名不能为空');
+          project.name = name;
+        }
+        if (TEMPLATES[body.language]) project.language = body.language;
+        project.updated_at = Date.now();
+        save();
+        return ok({ project });
+      }
+      if (method === 'DELETE') {
+        const store = studioStore(user);
+        const index = store.projects.findIndex((item) => item.id === project.id);
+        if (index >= 0) store.projects.splice(index, 1);
+        save();
+        return ok({ deleted: true });
+      }
+    }
+
+    if (filesPath && !fileId) {
+      if (method === 'POST') {
+        const name = String(body.name || '').trim().slice(0, 60);
+        if (!name) return bad(422, 'invalid_name', '文件名不能为空');
+        if (project.files.some((file) => file.name === name)) return bad(409, 'FILE_EXISTS', '同名文件已存在');
+        const file = { id: `f_${hash(String(Date.now()) + Math.random()).slice(0, 8)}`, name, content: String(body.content || ''), updated_at: Date.now() };
+        project.files.push(file);
+        project.updated_at = Date.now();
+        save();
+        return ok({ file });
+      }
+      if (method === 'GET') return ok({ files: project.files.map(({ content, ...rest }) => ({ ...rest, size: content.length })) });
+    }
+
+    if (filesPath && fileId) {
+      const file = project.files.find((item) => item.id === fileId);
+      if (!file) return bad(404, 'FILE_NOT_FOUND', '文件不存在');
+      if (method === 'PATCH') {
+        if (body.name !== undefined) {
+          const name = String(body.name).trim().slice(0, 60);
+          if (name) file.name = name;
+        }
+        if (body.content !== undefined) file.content = String(body.content).slice(0, 400000);
+        file.updated_at = Date.now();
+        project.updated_at = Date.now();
+        save();
+        return ok({ file: { ...file } });
+      }
+      if (method === 'DELETE') {
+        if (project.files.length <= 1) return bad(409, 'LAST_FILE', '至少保留一个文件');
+        const index = project.files.findIndex((item) => item.id === file.id);
+        project.files.splice(index, 1);
+        project.updated_at = Date.now();
+        save();
+        return ok({ deleted: true });
+      }
+    }
+  }
+
+  if (route === '/api/studio/complete' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const plan = user.plans.studio || 'free';
+    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
+    const used = Number((user.usage.studio || {}).completion || 0);
+    if (!user.unlimited && quota.completion > 0 && used >= quota.completion) return bad(429, 'QUOTA_EXCEEDED', '补全额度已用完');
+    const result = completeCode(String(body.code || ''), body.cursor, body.language || 'javascript');
+    user.usage.studio.completion = used + 1;
+    save();
+    return ok({ ...result, usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+  }
+
+  if (route === '/api/studio/review' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok(reviewCode(String(body.code || ''), body.language || 'javascript'));
+  }
+
+  if (route === '/api/studio/search' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ results: searchStudio(user, search.get('q')) });
+  }
+
+  if (route === '/api/studio/usage' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const action = body.action === 'video' ? 'video' : body.action === 'image' ? 'image' : null;
+    if (!action) return bad(400, 'INVALID_ACTION', '未知操作');
+    const plan = user.plans.studio || 'free';
+    const quota = QUOTAS.studio[plan] || QUOTAS.studio.free;
+    const used = Number((user.usage.studio || {})[action] || 0);
+    if (!user.unlimited && quota[action] > 0 && used >= quota[action]) return bad(429, 'QUOTA_EXCEEDED', '该功能额度已用完');
+    user.usage.studio[action] = used + 1;
+    save();
+    return ok({ usage: JSON.parse(JSON.stringify(user.usage.studio)) });
+  }
+
+  /* ------------------------------------------------------------ Server */
+
+  if (route === '/api/server/summary' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    const plan = serverPlan(user);
+    const quota = QUOTAS.server[plan] || QUOTAS.server.free;
+    const models = modelsForPlan(plan).map((model) => model.id);
+    const enabled = store.models.length ? models.filter((id) => store.models.includes(id)) : models;
+    return ok({
+      plan,
+      quota,
+      usage: serverUsage(store),
+      nodes: store.nodes,
+      keys: store.keys.map(({ key, ...rest }) => ({ ...rest, masked: `${key.slice(0, 8)}…${key.slice(-4)}` })),
+      models,
+      enabled,
+      logs: store.logs.slice(0, 50),
+    });
+  }
+
+  if (route === '/api/server/nodes' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    const plan = serverPlan(user);
+    const quota = QUOTAS.server[plan] || QUOTAS.server.free;
+    if (quota.nodes > 0 && store.nodes.length >= quota.nodes) return bad(429, 'NODE_LIMIT', `当前规格最多 ${quota.nodes} 个节点`);
+    let url;
+    try { url = new URL(String(body.url || '').trim()); } catch { return bad(422, 'INVALID_URL', '地址无效'); }
+    if (!/^https?:$/.test(url.protocol)) return bad(422, 'INVALID_URL', '只支持 http 与 https');
+    const node = {
+      id: `node_${hash(String(Date.now()) + Math.random()).slice(0, 8)}`,
+      name: String(body.name || url.hostname).trim().slice(0, 40) || '未命名节点',
+      url: url.toString().replace(/\/$/, ''),
+      token: String(body.token || '').slice(0, 200),
+      created_at: Date.now(),
+      last_probe: null,
+    };
+    store.nodes.push(node);
+    serverLog(store, { kind: 'node', node: node.name, status: 201, note: '注册节点' });
+    save();
+    return ok({ node });
+  }
+  const serverNodeRoute = /^\/api\/server\/nodes\/([A-Za-z0-9_-]+)$/.exec(route);
+  if (serverNodeRoute) {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    const index = store.nodes.findIndex((node) => node.id === serverNodeRoute[1]);
+    if (index < 0) return bad(404, 'NODE_NOT_FOUND', '节点不存在');
+    if (method === 'DELETE') {
+      const [removed] = store.nodes.splice(index, 1);
+      serverLog(store, { kind: 'node', node: removed.name, status: 200, note: '删除节点' });
+      save();
+      return ok({ deleted: true });
+    }
+    if (method === 'PATCH') {
+      const node = store.nodes[index];
+      if (body.name !== undefined) node.name = String(body.name).slice(0, 40) || node.name;
+      if (body.token !== undefined) node.token = String(body.token).slice(0, 200);
+      node.last_probe = body.last_probe || node.last_probe;
+      save();
+      return ok({ node });
+    }
+  }
+
+  if (route === '/api/server/models' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    const plan = serverPlan(user);
+    const available = new Set(modelsForPlan(plan).map((model) => model.id));
+    const picked = (Array.isArray(body.models) ? body.models : []).filter((id) => available.has(id));
+    store.models = picked;
+    save();
+    return ok({ models: picked });
+  }
+
+  if (route === '/api/server/logs' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ logs: serverStore(user).logs.slice(0, 200) });
+  }
+  if (route === '/api/server/logs' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    serverLog(store, {
+      kind: ['probe', 'request', 'node'].includes(body.kind) ? body.kind : 'request',
+      node: String(body.node || '').slice(0, 40),
+      model: String(body.model || '').slice(0, 40),
+      status: Number(body.status) || 0,
+      latency: Number(body.latency) || 0,
+      tokens: Number(body.tokens) || 0,
+      note: String(body.note || '').slice(0, 160),
+    });
+    save();
+    return ok({ log: store.logs[0] });
+  }
+
+  if (route === '/api/server/keys' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ key: serverKeyCreate(user, body.label) });
+  }
+  const serverKeyRoute = /^\/api\/server\/keys\/([A-Za-z0-9_-]+)$/.exec(route);
+  if (serverKeyRoute && method === 'DELETE') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const store = serverStore(user);
+    const index = store.keys.findIndex((item) => item.id === serverKeyRoute[1]);
+    if (index < 0) return bad(404, 'KEY_NOT_FOUND', '密钥不存在');
+    store.keys.splice(index, 1);
+    save();
+    return ok({ revoked: true });
+  }
+
+  if (route === '/api/server/config' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok(serverConfig(user));
+  }
+
+  /* ---------------------------------------------------------------- AI */
+
+  if (route === '/api/ai/usage' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    rollUsage(user);
+    save();
+    const plan = user.plans.ai || 'free';
+    const quota = QUOTAS.ai[plan] || QUOTAS.ai.free;
+    const log = aiStore(user).log;
+    const now = Date.now();
+    const within = (ms) => log.filter((entry) => now - entry.at <= ms);
+    const series = [];
+    for (let index = 6; index >= 0; index -= 1) {
+      const key = dayKeyOf(now - index * 86400000);
+      series.push({ day: key, count: log.filter((entry) => dayKeyOf(entry.at) === key).length });
+    }
+    return ok({
+      plan,
+      quota,
+      today: user.usage.ai.day,
+      coins: user.usage.ai.coins,
+      week: within(7 * 86400000).length,
+      month: within(30 * 86400000).length,
+      tokens: log.reduce((sum, entry) => sum + (Number(entry.tokens) || 0), 0),
+      series,
+      log: log.slice(0, 60),
+    });
+  }
+
+  if (route === '/api/ai/batch' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const prompts = (Array.isArray(body.prompts) ? body.prompts : [])
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    if (!prompts.length) return bad(422, 'EMPTY_BATCH', '没有提示');
+    const plan = user.plans.ai || 'free';
+    const models = modelsForPlan(plan);
+    const fallback = models.find((model) => model.id === 'Think-1') || models[0];
+    const allowed = models.find((model) => model.id === body.model);
+    const model = modelById(allowed ? allowed.id : fallback.id);
+    const results = prompts.map((prompt) => {
+      const reply = buildReply({ model, thinking: body.thinking || 'high', messages: [{ role: 'user', content: prompt }], user });
+      recordAi(user, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'batch', status: 200 });
+      return { prompt, content: reply.answer, model: reply.model, usage: reply.usage };
+    });
+    return ok({ model: model.id, results });
   }
 
   if (route === '/api/projects' && method === 'GET') {
@@ -773,7 +1438,8 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
 
   if (route === '/api/ai/models') {
-    const plan = user ? (user.plans.ai || 'free') : 'free';
+    const slot = queryProduct === 'studio' ? 'studio' : 'ai';
+    const plan = user ? (user.plans[slot] || 'free') : 'free';
     return ok({ plan, models: modelsForPlan(plan), all: MODEL_CATALOG.map(publicModel) });
   }
   if (route === '/api/ai/keys' && method === 'GET') {
@@ -793,7 +1459,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ revoked: true });
   }
-  if (route === '/api/ai/chat' && method === 'POST') return streamChat(keyUser || user, body);
+  if (route === '/api/ai/chat' && method === 'POST') {
+    const chatProduct = keyUser ? 'ai' : (queryProduct === 'studio' ? 'studio' : 'ai');
+    return streamChat(keyUser || user, body, chatProduct);
+  }
 
   if (route === '/v1/models') {
     const apiUser = keyUser || user;
@@ -810,6 +1479,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'v1', status: 200 });
     return json(200, {
       id: `chatcmpl_${hash(String(Date.now())).slice(0, 12)}`,
       object: 'chat.completion',
@@ -830,6 +1500,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const model = modelById(allowed ? allowed.id : fallback.id);
     const reply = buildReply({ model, thinking: body.thinking || 'high', messages, user: apiUser });
+    if (apiUser) recordAi(apiUser, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'anthropic', status: 200 });
     return json(200, {
       id: `msg_${hash(String(Date.now())).slice(0, 10)}`,
       type: 'message',
