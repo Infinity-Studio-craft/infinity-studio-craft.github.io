@@ -15,7 +15,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../core.js';
 import { accountLayout } from './account.js';
-import { PAGE_VERSIONS, versionInfo } from '../versions.js';
+import { PAGE_VERSIONS } from '../versions.js';
 
 function toggleRow(id, label, checked) {
   return `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="track"></span><span>${esc(label)}</span></label>`;
@@ -64,7 +64,6 @@ export function pageSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const appearance = pendingAppearance || getAppearance();
-  const currentVersion = versionInfo(appearance.pageVersion);
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
@@ -74,9 +73,7 @@ export function pageSettings(root, context) {
         <select id="set-page-version" style="max-width:220px">
           ${PAGE_VERSIONS.slice().reverse().map((item) => `<option value="${item.id}" ${appearance.pageVersion === item.id ? 'selected' : ''}>v${esc(item.id)}</option>`).join('')}
         </select>
-        <span class="small faint">${esc(currentVersion.note)}</span>
       </div>
-      <div class="small faint">切换版本会立即生效并保存在这台设备的 localStorage。</div>
     </div>
 
     <div class="card stack">
