@@ -1,6 +1,7 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
 import { PAGE_VERSION, PAGE_VERSIONS, versionInfo } from './versions.js';
+import { createGPURenderer } from './gpu.js';
 
 export const state = {
   session: null,
@@ -103,7 +104,7 @@ export const DEFAULT_APPEARANCE = {
   motionScale: 1,
   light: true,
   lightScale: 1,
-  renderer: 'vulkan',
+  renderer: 'webgl2',
   renderMode: 'async',
 };
 
@@ -112,6 +113,7 @@ function loadAppearance() {
     const parsed = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
     const merged = { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
     if (!PAGE_VERSIONS.some((item) => item.id === merged.pageVersion)) merged.pageVersion = PAGE_VERSION;
+    if (!['webgl2'].includes(merged.renderer)) merged.renderer = 'webgl2';
     return merged;
   } catch {
     return { ...DEFAULT_APPEARANCE };
@@ -171,6 +173,7 @@ function applyWallpaper() {
 
 let appearanceBound = false;
 let rippleBound = false;
+let gpuRenderer = null;
 let rippleCount = 0;
 let trailAt = 0;
 let trailX = 0;
@@ -254,6 +257,17 @@ function onRipple(event) {
 }
 
 function ensureLayers() {
+  if (document.body && !gpuRenderer && !document.getElementById('gpu-surface')) {
+    gpuRenderer = createGPURenderer();
+    if (gpuRenderer) {
+      const style = getComputedStyle(document.documentElement);
+      gpuRenderer.update({
+        accent: style.getPropertyValue('--accent').trim(),
+        dark: ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme),
+        motion: appearance.motion,
+      });
+    }
+  }
   if (document.body && !document.getElementById('wallpaper')) {
     const layer = document.createElement('div');
     layer.id = 'wallpaper';
@@ -292,7 +306,7 @@ export function applyAppearance() {
   root.dataset.theme = resolvedTheme(appearance.theme);
   root.dataset.appearance = appearance.theme;
   root.dataset.material = appearance.material || 'default';
-  root.dataset.renderer = appearance.renderer || 'vulkan';
+  root.dataset.renderer = 'webgl2';
   root.dataset.renderMode = appearance.renderMode || 'async';
   root.dataset.ripple = appearance.ripple ? 'on' : 'off';
   root.dataset.rippleTrail = appearance.rippleTrail ? 'on' : 'off';
@@ -327,6 +341,14 @@ export function applyAppearance() {
   root.style.setProperty('--float-height', String(Number(appearance.floatingHeight) || 0));
   applyAccent(appearance.accent);
   ensureLayers();
+  if (gpuRenderer) {
+    const style = getComputedStyle(root);
+    gpuRenderer.update({
+      accent: style.getPropertyValue('--accent').trim() || '#4f46e5',
+      dark: ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(root.dataset.theme),
+      motion: appearance.motion,
+    });
+  }
   applyWallpaper();
   root.dataset.pageVersion = activeVersion();
   root.dataset.pageEra = String(versionInfo(activeVersion()).era || 3);
