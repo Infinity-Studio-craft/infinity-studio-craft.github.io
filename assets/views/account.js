@@ -1,6 +1,6 @@
 // 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
 
-import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks, versionSupports } from '../core.js';
 import * as repo from '../repo-cloud.js';
 
 const PRODUCT_PLANS = [
@@ -441,7 +441,7 @@ export async function projectDetail(root, context) {
     ['issues', '问题报告', `/account/myspace/project/${id}/issues`],
     ['repo', '项目反馈', `/account/myspace/project/${id}/repo`],
     ['settings', '设置', `/account/myspace/project/${id}/settings`],
-  ];
+  ].filter(([key]) => key !== 'code' || versionSupports('repoCode'));
   root.innerHTML = layout('projects', `
     <div class="row"><a class="btn sm ghost" href="/account/myspace">← 个人空间</a><span class="spacer"></span>
       ${project.visibility === 'public' ? '<span class="badge ok">公开</span>' : '<span class="badge">私有</span>'}</div>
@@ -457,7 +457,7 @@ export async function projectDetail(root, context) {
   const panel = root.querySelector('#project-panel');
   if (tab === 'overview') {
     panel.innerHTML = `<div class="grid cols-3">
-      <div class="card"><h3>代码</h3><div class="small muted">文件保存在 GitHub Releases。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/code">打开仓库</a></div>
+      ${versionSupports('repoCode') ? `<div class="card"><h3>代码</h3><div class="small muted">文件保存在 GitHub Releases。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/code">打开仓库</a></div>` : ''}
       <div class="card"><h3>问题</h3><div class="small muted">${project.issues.length} 个问题，${project.issues.filter((i) => i.status === 'open').length} 个未关闭。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/issues">查看</a></div>
       <div class="card"><h3>反馈</h3><div class="small muted">${project.feedback.length} 条反馈。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/repo">查看</a></div>
     </div>`;

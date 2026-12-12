@@ -15,6 +15,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../core.js';
 import { accountLayout } from './account.js';
+import { PAGE_VERSIONS, versionInfo, supports } from '../versions.js';
 
 function toggleRow(id, label, checked) {
   return `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="track"></span><span>${esc(label)}</span></label>`;
@@ -63,9 +64,25 @@ export function pageSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const appearance = pendingAppearance || getAppearance();
+  const themes = supports('themesFull', appearance.pageVersion) ? THEME_PRESETS : THEME_PRESETS.slice(0, 8);
+  const materials = supports('materialsAdvanced', appearance.pageVersion) ? MATERIAL_PRESETS : MATERIAL_PRESETS.slice(0, 5);
+  const showMaterials = supports('pageSettings', appearance.pageVersion);
+  const showInteraction = supports('themesFull', appearance.pageVersion);
+  const currentVersion = versionInfo(appearance.pageVersion);
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
+    <div class="card stack">
+      <div class="row"><h3 style="margin:0">页面版本</h3><span class="spacer"></span><span class="badge accent">v${esc(appearance.pageVersion)}</span></div>
+      <div class="row wrap">
+        <select id="set-page-version" style="max-width:220px">
+          ${PAGE_VERSIONS.slice().reverse().map((item) => `<option value="${item.id}" ${appearance.pageVersion === item.id ? 'selected' : ''}>v${esc(item.id)} · ${esc(item.date)}</option>`).join('')}
+        </select>
+        <span class="small faint">${esc(currentVersion.note)}</span>
+      </div>
+      <div class="small faint">默认打开最新版本；版本只保存在这台设备的 localStorage。</div>
+    </div>
+
     <div class="card stack">
       <div class="row"><h3 style="margin:0">页面同步</h3><span class="spacer"></span>${toggleRow('set-sync', '页面同步', appearance.sync)}</div>
     </div>
@@ -81,7 +98,7 @@ export function pageSettings(root, context) {
       <h3>主题</h3>
       <div class="row"><span class="small muted" style="width:88px">主题配色</span>
         <select id="set-theme" style="max-width:180px">
-          ${THEME_PRESETS.map(([id, label]) => `<option value="${id}" ${appearance.theme === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+          ${themes.map(([id, label]) => `<option value="${id}" ${appearance.theme === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
         </select>
       </div>
       <div class="row wrap"><span class="small muted" style="width:88px">主题色调</span>
@@ -100,14 +117,14 @@ export function pageSettings(root, context) {
       </div>
     </div>
 
-    <div class="card stack">
+    ${showMaterials ? `<div class="card stack">
       <h3>页面材质</h3>
       <div class="segmented" id="materials">
-        ${MATERIAL_PRESETS.map(([id, label]) => `<button type="button" class="${appearance.material === id ? 'active' : ''}" data-material="${id}">${esc(label)}</button>`).join('')}
+        ${materials.map(([id, label]) => `<button type="button" class="${appearance.material === id ? 'active' : ''}" data-material="${id}">${esc(label)}</button>`).join('')}
       </div>
-    </div>
+    </div>` : ''}
 
-    <div class="card stack">
+    ${showInteraction ? `<div class="card stack">
       <h3>交互设置</h3>
       <div class="settings-group">
         <div class="group-title">鼠标</div>
@@ -130,23 +147,23 @@ export function pageSettings(root, context) {
         ${toggleRow('set-light', '光照高亮', appearance.light)}
         ${rangeRow('set-light-scale', '大小', appearance.lightScale, !appearance.light, 1, 10)}
       </div>
-    </div>
+    </div>` : ''}
 
-    <div class="card stack">
+    ${showMaterials ? `<div class="card stack">
       <h3>性能</h3>
       <label class="switch"><input type="checkbox" id="set-vulkan" ${appearance.renderer === 'vulkan' ? 'checked' : ''}><span class="track"></span><span>使用Vulkan进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-opengl" ${appearance.renderer === 'opengl' ? 'checked' : ''}><span class="track"></span><span>使用OpenGL进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-nogpu" ${appearance.renderer === 'nogpu' ? 'checked' : ''}><span class="track"></span><span>不使用GPU进行渲染</span></label>
       <label class="switch"><input type="checkbox" id="set-sync-render" ${appearance.renderMode === 'sync' ? 'checked' : ''}><span class="track"></span><span>等待页面完全渲染后再进行加载</span></label>
       <label class="switch"><input type="checkbox" id="set-async-render" ${appearance.renderMode === 'async' ? 'checked' : ''}><span class="track"></span><span>异步渲染</span></label>
-    </div>
+    </div>` : ''}
 
     <div class="row"><button class="btn" type="button" id="reset-appearance">恢复默认</button></div>
     <div class="settings-actions">
       <button class="btn primary" type="button" id="appearance-save">保存</button>
       <button class="btn" type="button" id="appearance-apply">应用</button>
       <button class="btn ghost" type="button" id="appearance-cancel">取消</button>
-      <span class="small faint" id="appearance-hint">改动先留在这里，保存或应用后才生效。</span>
+      <span class="small faint" id="appearance-hint">${pendingAppearance ? '有未保存的改动。' : '改动先留在这里，保存或应用后才生效。'}</span>
     </div>
   `);
   document.title = '页面 · Infinity.Inc';
@@ -156,6 +173,11 @@ export function pageSettings(root, context) {
     const hint = root.querySelector('#appearance-hint');
     if (hint) hint.textContent = '有未保存的改动。';
   };
+
+  root.querySelector('#set-page-version').addEventListener('change', (event) => {
+    update({ pageVersion: event.currentTarget.value });
+    pageSettings(root, context);
+  });
 
   root.querySelector('#set-sync').addEventListener('change', (event) => {
     update({ sync: event.currentTarget.checked });
@@ -205,6 +227,7 @@ export function pageSettings(root, context) {
 
   const bindSwitch = (id, key) => {
     const input = root.querySelector(`#${id}`);
+    if (!input) return;
     input.addEventListener('change', () => update({ [key]: input.checked }));
   };
   bindSwitch('set-ripple', 'ripple');
@@ -218,6 +241,7 @@ export function pageSettings(root, context) {
 
   const bindRange = (id, key, toggleId) => {
     const input = root.querySelector(`#${id}`);
+    if (!input) return;
     const label = root.querySelector(`#${id}-value`);
     const syncState = () => {
       const toggle = toggleId ? root.querySelector(`#${toggleId}`) : null;
@@ -248,7 +272,9 @@ export function pageSettings(root, context) {
     ['set-nogpu', 'nogpu'],
   ];
   renderers.forEach(([id, value]) => {
-    root.querySelector(`#${id}`).addEventListener('change', (event) => {
+    const node = root.querySelector(`#${id}`);
+    if (!node) return;
+    node.addEventListener('change', (event) => {
       if (!event.currentTarget.checked) {
         event.currentTarget.checked = true;
         return;
@@ -265,7 +291,9 @@ export function pageSettings(root, context) {
     ['set-async-render', 'async'],
   ];
   modes.forEach(([id, value]) => {
-    root.querySelector(`#${id}`).addEventListener('change', (event) => {
+    const node = root.querySelector(`#${id}`);
+    if (!node) return;
+    node.addEventListener('change', (event) => {
       if (!event.currentTarget.checked) {
         event.currentTarget.checked = true;
         return;
@@ -278,7 +306,7 @@ export function pageSettings(root, context) {
   });
 
   root.querySelector('#reset-appearance').addEventListener('click', () => {
-    pendingAppearance = { ...DEFAULT_APPEARANCE };
+    pendingAppearance = { ...DEFAULT_APPEARANCE, pageVersion: appearance.pageVersion };
     pageSettings(root, context);
   });
 
@@ -292,7 +320,7 @@ export function pageSettings(root, context) {
     saveAppearance(pendingAppearance || {});
     pendingAppearance = null;
     toast('页面设置已应用', 'ok');
-    pageSettings(root, context);
+    navigate('/account/settings/page');
   });
   root.querySelector('#appearance-cancel').addEventListener('click', () => {
     pendingAppearance = null;

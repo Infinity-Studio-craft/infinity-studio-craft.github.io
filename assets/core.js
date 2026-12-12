@@ -1,5 +1,7 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
+import { PAGE_VERSION, PAGE_VERSIONS, supports } from './versions.js';
+
 export const state = {
   session: null,
   catalog: null,
@@ -77,6 +79,7 @@ export const ACCENT_PRESETS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4
 
 export const DEFAULT_APPEARANCE = {
   sync: false,
+  pageVersion: PAGE_VERSION,
   fontSize: 14,
   uiSize: 40,
   contrast: 50,
@@ -106,7 +109,9 @@ export const DEFAULT_APPEARANCE = {
 function loadAppearance() {
   try {
     const parsed = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
-    return { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    const merged = { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    if (!PAGE_VERSIONS.some((item) => item.id === merged.pageVersion)) merged.pageVersion = PAGE_VERSION;
+    return merged;
   } catch {
     return { ...DEFAULT_APPEARANCE };
   }
@@ -116,6 +121,14 @@ let appearance = loadAppearance();
 
 export function getAppearance() {
   return { ...appearance };
+}
+
+export function activeVersion() {
+  return appearance.pageVersion || PAGE_VERSION;
+}
+
+export function versionSupports(feature) {
+  return supports(feature, activeVersion());
 }
 
 function colorMix(hex, target, ratio) {
@@ -261,6 +274,14 @@ export function applyAppearance() {
   applyAccent(appearance.accent);
   ensureLayers();
   applyWallpaper();
+  root.dataset.pageVersion = activeVersion();
+  const badge = document.getElementById('site-version');
+  if (badge) badge.textContent = `v${activeVersion()}`;
+  const footer = document.getElementById('site-footer');
+  if (footer && footer.dataset.painted === '1') {
+    footer.dataset.painted = '0';
+    paintFooter();
+  }
 }
 
 export function saveAppearance(patch) {
@@ -268,17 +289,21 @@ export function saveAppearance(patch) {
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
   if (state.session && state.session.authenticated && (appearance.sync || patch.sync === false)) {
-    api('/api/account', { method: 'PATCH', body: { settings: { appearance } } }).catch(() => null);
+    const cloud = { ...appearance };
+    delete cloud.pageVersion;
+    api('/api/account', { method: 'PATCH', body: { settings: { appearance: cloud } } }).catch(() => null);
   }
   return { ...appearance };
 }
 
 export function resetAppearance() {
-  appearance = { ...DEFAULT_APPEARANCE };
+  appearance = { ...DEFAULT_APPEARANCE, pageVersion: appearance.pageVersion || PAGE_VERSION };
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
   if (state.session && state.session.authenticated) {
-    api('/api/account', { method: 'PATCH', body: { settings: { appearance } } }).catch(() => null);
+    const cloud = { ...appearance };
+    delete cloud.pageVersion;
+    api('/api/account', { method: 'PATCH', body: { settings: { appearance: cloud } } }).catch(() => null);
   }
   return { ...appearance };
 }
@@ -288,7 +313,8 @@ export function applyUserSettings(session) {
   if (user && user.settings) {
     const cloud = user.settings.appearance;
     if (cloud && typeof cloud === 'object' && cloud.sync) {
-      appearance = { ...DEFAULT_APPEARANCE, ...cloud };
+      const localVersion = appearance.pageVersion;
+      appearance = { ...DEFAULT_APPEARANCE, ...cloud, pageVersion: localVersion || PAGE_VERSION };
       try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
     } else if (!hadLocalAppearance && !cloud) {
       if (user.settings.theme === 'dark') appearance.theme = 'black';
@@ -693,15 +719,17 @@ function paintHeader(path) {
   const header = document.getElementById('site-header');
   if (!header) return;
   const user = state.session && state.session.authenticated ? state.session.user : null;
+  const version = activeVersion();
   const links = [
     ['/mail', 'Mail', '/mail'],
     ['/studio', 'Studio', '/studio'],
     ['/infinityos', 'InfinityOS', '/infinityos'],
     ['/ai', 'InfinityAI', '/ai'],
     ['/arc', 'Arc Cloud', '/arc'],
-  ];
+  ].filter(([href]) => href !== '/arc' || versionSupports('arc'));
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
   const isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
+  const showMessages = versionSupports('messages');
   header.innerHTML = `<div class="nav">
     <a class="brand" href="/"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></a>
     <nav class="nav-links">
@@ -709,24 +737,24 @@ function paintHeader(path) {
     </nav>
     <div class="nav-right">
       <button class="icon-btn" id="theme-toggle" title="切换主题" aria-label="切换主题">${isDark ? '☀' : '☾'}</button>
-      <button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
+      ${showMessages ? `<button class="icon-btn msg-btn" id="msg-btn" title="消息" aria-label="消息">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 2a4 4 0 0 0-4 4v2.6L2.8 10.8a.55.55 0 0 0 .46.87h9.48a.55.55 0 0 0 .46-.87L12 8.6V6a4 4 0 0 0-4-4Z"/>
           <path d="M6.4 13.2a1.6 1.6 0 0 0 3.2 0"/>
         </svg>
         <span class="msg-count" hidden>0</span>
-      </button>
+      </button>` : ''}
       ${user
         ? `<a class="row user-chip" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
-      <div class="msg-panel" id="msg-panel" hidden>
+      ${showMessages ? `<div class="msg-panel" id="msg-panel" hidden>
         <div class="msg-panel-head">
           <strong>消息</strong><span class="spacer"></span>
           <button type="button" class="msg-action" data-msg="read">全部已读</button>
           <button type="button" class="msg-action" data-msg="clear">清空</button>
         </div>
         <div class="msg-panel-list" id="msg-panel-list"></div>
-      </div>
+      </div>` : ''}
     </div>
   </div>`;
   const toggle = document.getElementById('theme-toggle');
@@ -746,10 +774,12 @@ function paintFooter() {
   const footer = document.getElementById('site-footer');
   if (!footer || footer.dataset.painted === '1') return;
   footer.dataset.painted = '1';
+  const version = activeVersion();
   footer.innerHTML = `<div class="footer-inner">
     <div>
       <div class="brand" style="margin-bottom:10px"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></div>
       <div class="small">账号、邮件、Studio、InfinityOS、InfinityAI 与 Arc Cloud。</div>
+      <div class="small faint" style="margin-top:8px">页面版本 <span class="badge" id="site-version">v${esc(version)}</span></div>
     </div>
     <div class="footer-cols">
       <div><h4>产品</h4>
@@ -757,7 +787,7 @@ function paintFooter() {
         <a href="/studio">Infinity Studio</a>
         <a href="/infinityos">InfinityOS</a>
         <a href="/ai">InfinityAI</a>
-        <a href="/arc">Arc Cloud</a>
+        ${versionSupports('arc') ? '<a href="/arc">Arc Cloud</a>' : ''}
       </div>
       <div><h4>账户</h4>
         <a href="/account">账户主页</a>
