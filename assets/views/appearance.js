@@ -120,6 +120,12 @@ export function pageSettings(root, context) {
         ${rangeRow('set-ui3d-depth', '深度', appearance.ui3dDepth, !appearance.ui3d)}
         ${toggleRow('set-floating', '悬浮的UI', appearance.floating)}
         ${rangeRow('set-float-height', '高度', appearance.floatingHeight, !appearance.floating)}
+        ${toggleRow('set-round', '圆角', appearance.round)}
+        ${rangeRow('set-round-size', '大小', appearance.roundSize, !appearance.round, 1, 99)}
+        ${toggleRow('set-motion', '动效', appearance.motion)}
+        ${rangeRow('set-motion-scale', '大小', appearance.motionScale, !appearance.motion, 1, 10)}
+        ${toggleRow('set-light', '光照高亮', appearance.light)}
+        ${rangeRow('set-light-scale', '大小', appearance.lightScale, !appearance.light, 1, 10)}
       </div>
     </div>
 
@@ -194,6 +200,9 @@ export function pageSettings(root, context) {
   bindSwitch('set-immersive', 'immersive');
   bindSwitch('set-ui3d', 'ui3d');
   bindSwitch('set-floating', 'floating');
+  bindSwitch('set-round', 'round');
+  bindSwitch('set-motion', 'motion');
+  bindSwitch('set-light', 'light');
 
   const bindRange = (id, key, toggleId) => {
     const input = root.querySelector(`#${id}`);
@@ -217,6 +226,9 @@ export function pageSettings(root, context) {
   bindRange('set-pointer-depth', 'pointerDepthValue', 'set-pointer');
   bindRange('set-ui3d-depth', 'ui3dDepth', 'set-ui3d');
   bindRange('set-float-height', 'floatingHeight', 'set-floating');
+  bindRange('set-round-size', 'roundSize', 'set-round');
+  bindRange('set-motion-scale', 'motionScale', 'set-motion');
+  bindRange('set-light-scale', 'lightScale', 'set-light');
 
   const renderers = [
     ['set-vulkan', 'vulkan'],

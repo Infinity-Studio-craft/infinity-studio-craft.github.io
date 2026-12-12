@@ -61,7 +61,8 @@ export const MATERIAL_PRESETS = [
   ['frosted', '毛玻璃'],
   ['mica', '云母'],
   ['mica-alt', '云母Alt'],
-  ['water', '水波'],
+  ['water', '水面'],
+  ['smoke', '烟雾'],
 ];
 
 export const WALLPAPER_PRESETS = [
@@ -92,6 +93,12 @@ export const DEFAULT_APPEARANCE = {
   ui3dDepth: 30,
   floating: false,
   floatingHeight: 20,
+  round: true,
+  roundSize: 25,
+  motion: true,
+  motionScale: 1,
+  light: true,
+  lightScale: 1,
   renderer: 'vulkan',
   renderMode: 'async',
 };
@@ -231,8 +238,22 @@ export function applyAppearance() {
   root.style.setProperty('--fs-scale', String(clamp(appearance.fontSize, 1, 64) / 14));
   root.style.setProperty('--ui-zoom', String(0.8 + clamp(appearance.uiSize, 1, 64) / 200));
   root.style.setProperty('--contrast-filter', String(0.85 + clamp(appearance.contrast, 0, 100) / 100 * 0.3));
+  const radius = appearance.round ? clamp(appearance.roundSize, 1, 99) / 25 * 10 : 0;
+  root.style.setProperty('--radius', `${radius.toFixed(2)}px`);
+  root.style.setProperty('--radius-sm', `${Math.max(0, radius * 0.6).toFixed(2)}px`);
+  root.dataset.round = appearance.round ? 'on' : 'off';
+  root.dataset.motion = appearance.motion ? 'on' : 'off';
+  root.style.setProperty('--motion-scale', String(clamp(appearance.motionScale, 1, 10)));
+  root.dataset.light = appearance.light ? 'on' : 'off';
+  const lightScale = clamp(appearance.lightScale, 1, 10);
+  root.style.setProperty('--light-scale', String(lightScale));
+  root.style.setProperty('--glow-size', `${Math.round(120 * lightScale)}px`);
   root.style.setProperty('--pointer-depth', String(Number(appearance.pointerDepthValue) || 0));
-  root.style.setProperty('--pointer-opacity', appearance.pointerDepth ? String((Number(appearance.pointerDepthValue) || 0) / 100 * 0.4) : '0');
+  const depth = Number(appearance.pointerDepthValue) || 0;
+  const glowOpacity = appearance.light
+    ? (appearance.pointerDepth ? 0.16 + depth / 100 * 0.24 : 0.16)
+    : (appearance.pointerDepth ? depth / 100 * 0.34 : 0);
+  root.style.setProperty('--pointer-opacity', String(glowOpacity));
   root.style.setProperty('--ui3d-depth', String(Number(appearance.ui3dDepth) || 0));
   root.style.setProperty('--float-height', String(Number(appearance.floatingHeight) || 0));
   applyAccent(appearance.accent);

@@ -1947,3 +1947,70 @@ html[data-immersive="on"] body[data-page="console"] main { height: calc(100vh / 
 .editor-gutter,
 .code,
 pre.code { font-size: calc(12.5px * var(--fs-scale, 1)); }
+
+/* ------------------------------------------------------------------ 圆角、动效、光照与烟雾 */
+
+html[data-material="smoke"] {
+  --surface-bg: color-mix(in srgb, var(--layer) 70%, transparent);
+  --surface-blur: blur(16px);
+  --surface-sat: 145%;
+  --chrome-bg: color-mix(in srgb, var(--bg) 62%, transparent);
+  --chrome-blur: blur(18px) saturate(150%);
+}
+html[data-material="smoke"] body {
+  background-size: 180% 180%;
+  animation: smoke-drift 24s ease-in-out infinite;
+}
+@keyframes smoke-drift {
+  0% { background-position: 0% 0%; }
+  33% { background-position: 80% 20%; }
+  66% { background-position: 20% 90%; }
+  100% { background-position: 0% 0%; }
+}
+
+html[data-round="off"] .card,
+html[data-round="off"] .stat-card,
+html[data-round="off"] .product-tile,
+html[data-round="off"] .chat-shell,
+html[data-round="off"] .mail-shell,
+html[data-round="off"] .studio-shell,
+html[data-round="off"] .console-shell,
+html[data-round="off"] .msg-panel,
+html[data-round="off"] .modal,
+html[data-round="off"] .btn,
+html[data-round="off"] input,
+html[data-round="off"] select,
+html[data-round="off"] textarea,
+html[data-round="off"] .badge,
+html[data-round="off"] .code { border-radius: 0 !important; }
+
+html[data-button-lift="on"] .btn:hover,
+html[data-button-lift="on"] .icon-btn:hover {
+  transform: translateY(calc(-1px * var(--motion-scale, 1)));
+}
+
+.pointer-glow {
+  background: radial-gradient(var(--glow-size, 160px) circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 34%, transparent), transparent 72%);
+}
+html[data-light="off"][data-pointer-depth="off"] .pointer-glow { display: none; }
+.card,
+.stat-card,
+.product-tile,
+.chat-shell,
+.mail-shell,
+.studio-shell,
+.console-shell,
+.msg-panel,
+.modal { border-radius: var(--radius, 10px); }
+.btn,
+.icon-btn,
+input,
+select,
+textarea,
+.badge,
+.code,
+.chat-item,
+.file-item,
+.side-nav a,
+.console-nav button,
+.studio-rail button { border-radius: var(--radius-sm, 6px); }
