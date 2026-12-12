@@ -83,6 +83,31 @@ void main() {
   outColor = vec4(clamp(height, -1.0, 1.0), clamp(velocity, -1.0, 1.0), 0.0, 1.0);
 }`;
 
+const WATER_SHADER = `#version 300 es
+precision highp float;
+uniform sampler2D u_waves;
+uniform vec2 u_resolution;
+uniform vec2 u_texel;
+uniform float u_depth;
+out vec4 outColor;
+
+float heightAt(vec2 uv) {
+  return (texture(u_waves, uv).r - 0.5) * 2.0;
+}
+
+void main() {
+  vec2 p = vec2(gl_FragCoord.x / u_resolution.x, 1.0 - gl_FragCoord.y / u_resolution.y);
+  float h = heightAt(p);
+  float hx = heightAt(p + vec2(u_texel.x, 0.0)) - heightAt(p - vec2(u_texel.x, 0.0));
+  float hy = heightAt(p + vec2(0.0, u_texel.y)) - heightAt(p - vec2(0.0, u_texel.y));
+  float slope = length(vec2(hx, hy));
+  float shadow = smoothstep(0.012, 0.16, -h);
+  float highlight = smoothstep(0.012, 0.16, h);
+  vec3 color = mix(vec3(0.08, 0.12, 0.22), vec3(1.0), highlight);
+  float alpha = clamp((max(shadow, highlight) * 0.2 + slope * 0.55) * u_depth, 0.0, 0.3);
+  outColor = vec4(color, alpha);
+}`;
+
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
@@ -158,7 +183,50 @@ export function createGPURenderer() {
   const renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   const vendor = debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
   canvas.dataset.renderer = renderer;
-  window.__INFINITY_GPU__ = { state: 'ready', renderer, vendor, frames: 0, waveSimulation: false, waveDrops: 0, waveFrames: 0 };
+  window.__INFINITY_GPU__ = { state: 'ready', renderer, vendor, frames: 0, waveSimulation: false, waterLayer: false, waveDrops: 0, waveFrames: 0 };
+
+  const waterCanvas = document.createElement('canvas');
+  waterCanvas.id = 'water-surface';
+  waterCanvas.setAttribute('aria-hidden', 'true');
+  const waterGl = waterCanvas.getContext('webgl2', {
+    alpha: true,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    premultipliedAlpha: false,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: false,
+  });
+  let waterProgram = null;
+  let waterUniforms = null;
+  let waterTexture = null;
+  if (waterGl) {
+    try {
+      waterProgram = link(waterGl, VERTEX_SHADER, WATER_SHADER);
+      waterGl.useProgram(waterProgram);
+      const waterBuffer = waterGl.createBuffer();
+      waterGl.bindBuffer(waterGl.ARRAY_BUFFER, waterBuffer);
+      waterGl.bufferData(waterGl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), waterGl.STATIC_DRAW);
+      const waterPosition = waterGl.getAttribLocation(waterProgram, 'a_position');
+      waterGl.enableVertexAttribArray(waterPosition);
+      waterGl.vertexAttribPointer(waterPosition, 2, waterGl.FLOAT, false, 0, 0);
+      waterUniforms = Object.fromEntries(['u_waves', 'u_resolution', 'u_texel', 'u_depth'].map((name) => [name, waterGl.getUniformLocation(waterProgram, name)]));
+      waterTexture = waterGl.createTexture();
+      waterGl.bindTexture(waterGl.TEXTURE_2D, waterTexture);
+      waterGl.texParameteri(waterGl.TEXTURE_2D, waterGl.TEXTURE_MIN_FILTER, waterGl.LINEAR);
+      waterGl.texParameteri(waterGl.TEXTURE_2D, waterGl.TEXTURE_MAG_FILTER, waterGl.LINEAR);
+      waterGl.texParameteri(waterGl.TEXTURE_2D, waterGl.TEXTURE_WRAP_S, waterGl.CLAMP_TO_EDGE);
+      waterGl.texParameteri(waterGl.TEXTURE_2D, waterGl.TEXTURE_WRAP_T, waterGl.CLAMP_TO_EDGE);
+      waterGl.uniform1i(waterUniforms.u_waves, 0);
+      waterGl.enable(waterGl.BLEND);
+      waterGl.blendFunc(waterGl.SRC_ALPHA, waterGl.ONE_MINUS_SRC_ALPHA);
+      waterGl.clearColor(0, 0, 0, 0);
+      document.body.appendChild(waterCanvas);
+      window.__INFINITY_GPU__.waterLayer = true;
+    } catch {
+      waterProgram = null;
+    }
+  }
 
   const waveExtension = gl.getExtension('EXT_color_buffer_float');
   let waveProgram = null;
@@ -193,6 +261,11 @@ export function createGPURenderer() {
   let lastDropY = -100;
   let quietFrames = 0;
   const drops = [];
+  const waveReadback = new Float32Array(480 * 270 * 4);
+  const waveBytes = new Uint8Array(480 * 270 * 4);
+  const floatTargets = new Map();
+  let floatTargetsDirty = true;
+  let readbackFrame = 0;
   let frame = 0;
   let lastDraw = 0;
   let frames = 0;
@@ -234,7 +307,7 @@ export function createGPURenderer() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, width, height, 0, gl.RG, gl.HALF_FLOAT, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
       const framebuffer = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
@@ -277,6 +350,96 @@ export function createGPURenderer() {
     return true;
   }
 
+  const FLOAT_SELECTOR = '.card, .product-tile, .btn, h1, h2, h3, .lede, .repo-row, .mail-item, .chat-item, .stat';
+
+  function refreshFloatTargets() {
+    for (const [node, target] of floatTargets) {
+      if (!node.isConnected) floatTargets.delete(node);
+    }
+    document.querySelectorAll(FLOAT_SELECTOR).forEach((node) => {
+      if (floatTargets.has(node) || node.parentElement?.closest(FLOAT_SELECTOR)) return;
+      const rect = node.getBoundingClientRect();
+      const current = node.style.translate.match(/-?\d+(?:\.\d+)?/g) || ['0', '0'];
+      floatTargets.set(node, {
+        x: (rect.left + rect.width / 2 - Number(current[0] || 0)) / Math.max(1, window.innerWidth),
+        y: 1 - (rect.top + rect.height / 2 - Number(current[1] || 0)) / Math.max(1, window.innerHeight),
+      });
+      node.classList.add('wave-float');
+    });
+    floatTargetsDirty = false;
+  }
+
+  function sampleHeight(u, v) {
+    const x = Math.min(waveWidth - 1, Math.max(0, u * (waveWidth - 1)));
+    const y = Math.min(waveHeight - 1, Math.max(0, v * (waveHeight - 1)));
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const x1 = Math.min(waveWidth - 1, x0 + 1);
+    const y1 = Math.min(waveHeight - 1, y0 + 1);
+    const tx = x - x0;
+    const ty = y - y0;
+    const at = (px, py) => waveReadback[(py * waveWidth + px) * 4];
+    const top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx;
+    const bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
+    return top * (1 - ty) + bottom * ty;
+  }
+
+  function applyWaveFloat() {
+    if (floatTargetsDirty) refreshFloatTargets();
+    const amplitude = 0.12 + trailStrength / 100 * 1.65;
+    for (const [node, target] of floatTargets) {
+      const h = sampleHeight(target.x, target.y);
+      const hx = sampleHeight(target.x + 2 / waveWidth, target.y) - sampleHeight(target.x - 2 / waveWidth, target.y);
+      const hy = sampleHeight(target.x, target.y + 2 / waveHeight) - sampleHeight(target.x, target.y - 2 / waveHeight);
+      const dx = Math.max(-8, Math.min(8, hx * 180 * amplitude));
+      const dy = Math.max(-10, Math.min(10, (h + hy * 0.35) * 120 * amplitude));
+      node.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
+    }
+  }
+
+  function resetWaveFloat() {
+    for (const [node] of floatTargets) node.style.translate = '0px 0px';
+  }
+
+  function readWaveState() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, waveTargets[waveRead].framebuffer);
+    gl.readPixels(0, 0, waveWidth, waveHeight, gl.RGBA, gl.FLOAT, waveReadback);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (let index = 0; index < waveReadback.length; index += 4) {
+      const value = Math.round(128 + Math.max(-1, Math.min(1, waveReadback[index])) * 127);
+      waveBytes[index] = value;
+      waveBytes[index + 1] = value;
+      waveBytes[index + 2] = value;
+      waveBytes[index + 3] = 255;
+    }
+  }
+
+  function renderWaterOverlay(upload = false) {
+    if (!waterGl || !waterProgram || !waterTexture) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    const width = Math.max(1, Math.round(window.innerWidth * ratio));
+    const height = Math.max(1, Math.round(window.innerHeight * ratio));
+    if (waterCanvas.width !== width || waterCanvas.height !== height) {
+      waterCanvas.width = width;
+      waterCanvas.height = height;
+    }
+    waterGl.viewport(0, 0, width, height);
+    waterGl.clear(waterGl.COLOR_BUFFER_BIT);
+    waterGl.useProgram(waterProgram);
+    waterGl.activeTexture(waterGl.TEXTURE0);
+    waterGl.bindTexture(waterGl.TEXTURE_2D, waterTexture);
+    if (upload) waterGl.texImage2D(waterGl.TEXTURE_2D, 0, waterGl.RGBA8, waveWidth, waveHeight, 0, waterGl.RGBA, waterGl.UNSIGNED_BYTE, waveBytes);
+    waterGl.uniform2f(waterUniforms.u_resolution, width, height);
+    waterGl.uniform2f(waterUniforms.u_texel, 1 / waveWidth, 1 / waveHeight);
+    waterGl.uniform1f(waterUniforms.u_depth, 0.35 + trailDepth / 100 * 1.3);
+    waterGl.drawArrays(waterGl.TRIANGLES, 0, 3);
+  }
+
+  function clearWaterOverlay() {
+    if (!waterGl || !waterProgram) return;
+    waterGl.clear(waterGl.COLOR_BUFFER_BIT);
+  }
+
   function draw(now) {
     frame = 0;
     if (contextLost || document.hidden) return;
@@ -287,6 +450,18 @@ export function createGPURenderer() {
     lastDraw = now;
     resize();
     const hasWaves = simulateWaves();
+    if (hasWaves) {
+      readbackFrame += 1;
+      const updated = readbackFrame % 3 === 0;
+      if (updated) {
+        readWaveState();
+        applyWaveFloat();
+      }
+      renderWaterOverlay(updated);
+    } else {
+      clearWaterOverlay();
+      resetWaveFloat();
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     bindTriangle(program);
@@ -369,7 +544,15 @@ export function createGPURenderer() {
     window.__INFINITY_GPU__ = { state: 'lost', renderer, waveSimulation: false };
   });
   canvas.addEventListener('webglcontextrestored', () => window.location.reload());
-  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('resize', () => {
+    floatTargetsDirty = true;
+    schedule();
+  }, { passive: true });
+  document.addEventListener('scroll', () => { floatTargetsDirty = true; }, { passive: true, capture: true });
+  window.setInterval(() => {
+    floatTargetsDirty = true;
+    if (rippleTrail) schedule();
+  }, 1200);
   document.addEventListener('visibilitychange', schedule);
   document.documentElement.addEventListener('pointerleave', resetPointer, { passive: true });
   window.addEventListener('blur', resetPointer);

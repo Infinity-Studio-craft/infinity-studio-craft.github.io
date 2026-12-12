@@ -123,7 +123,7 @@ export function pageSettings(root, context) {
         <div class="group-title">鼠标</div>
         ${toggleRow('set-ripple', '点击水波效果', appearance.ripple)}
         ${toggleRow('set-ripple-trail', '鼠标滑动水波', appearance.rippleTrail)}
-        <div class="small faint">GPU 波纹会相互干涉并逐渐消散，性能开销极大。</div>
+        <div class="small faint">GPU 波纹会相互干涉、逐渐消散，并带动 UI 与文字浮动；性能开销极大。</div>
         ${rangeRow('set-trail-strength', '波纹强度', appearance.rippleTrailStrength, !appearance.rippleTrail)}
         ${rangeRow('set-trail-speed', '波纹速度', appearance.rippleTrailSpeed, !appearance.rippleTrail)}
         ${rangeRow('set-trail-depth', '波纹深度', appearance.rippleTrailDepth, !appearance.rippleTrail)}
