@@ -113,3 +113,7 @@ export async function deleteFile(project, filePath) {
     body: JSON.stringify({ project, path: filePath }),
   });
 }
+
+export function archiveUrl(project) {
+  return `${API_BASE}/repo/archive?project=${encodeURIComponent(project)}`;
+}

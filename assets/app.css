@@ -2275,6 +2275,9 @@ html[data-motion="off"] * { animation-duration: 0.001ms !important; transition-d
 .repo-row-msg { max-width: 34%; overflow: hidden; text-overflow: ellipsis; }
 .repo-row-del { border: none; background: transparent; color: var(--text-3); font-size: 15px; cursor: pointer; padding: 0 4px; border-radius: 4px; }
 .repo-row-del:hover { color: var(--bad); background: var(--bad-soft); }
+.repo-row-dl { border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 0 4px; border-radius: 4px; font-size: 13px; }
+.repo-row-dl:hover { color: var(--accent); background: var(--accent-soft); }
+.repo-preview { margin: 0; padding: 12px; max-height: 60vh; overflow: auto; background: var(--layer-2); border-radius: 8px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .repo-loading, .repo-empty { padding: 22px 14px; text-align: center; color: var(--text-3); font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; background: var(--layer); }
 .repo-empty.bad { color: var(--bad); }
 .repo-empty .btn { margin-left: 8px; }

@@ -560,6 +560,7 @@ export async function projectDetail(root, context) {
         <span class="repo-crumb" id="repo-crumb"></span>
         <span class="spacer"></span>
         <button class="btn sm primary" type="button" id="repo-add">添加文件</button>
+        <a class="btn sm" id="repo-zip" href="#" download>下载 ZIP</a>
         <button class="btn sm" type="button" id="repo-refresh">刷新</button>
       </div>
       <form class="repo-upload" id="repo-upload" hidden>
@@ -648,10 +649,11 @@ export async function projectDetail(root, context) {
         const file = entry.file;
         return `<div class="repo-row">
           <span class="repo-row-icon">▤</span>
-          <button class="repo-row-name" type="button" data-download="${esc(file.path)}">${esc(entry.name)}</button>
+          <button class="repo-row-name" type="button" data-preview="${esc(file.path)}">${esc(entry.name)}</button>
           <span class="spacer"></span>
           <span class="repo-row-meta repo-row-msg">${esc(file.message || '')}</span>
           <span class="repo-row-meta">${formatSize(file.size)}</span>
+          <button class="repo-row-dl" type="button" data-download="${esc(file.path)}" title="下载">↓</button>
           <button class="repo-row-del" type="button" data-remove="${esc(file.path)}" title="删除">×</button>
         </div>`;
       }).join('');
@@ -660,6 +662,12 @@ export async function projectDetail(root, context) {
           currentPath = currentPath ? `${currentPath}/${button.dataset.dir}` : button.dataset.dir;
           paintCrumb();
           paintList();
+        });
+      });
+      listHost.querySelectorAll('[data-preview]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const file = filesCache.find((item) => item.path === button.dataset.preview);
+          if (file) previewFile(file);
         });
       });
       listHost.querySelectorAll('[data-download]').forEach((button) => {
@@ -695,6 +703,24 @@ export async function projectDetail(root, context) {
       uploadForm.querySelector('input[name=files]').focus();
     };
 
+    const previewFile = async (file) => {
+      try {
+        if (Number(file.size) > 200 * 1024) { await repo.downloadFile(id, file.path); return; }
+        const data = await repo.readFile(id, file.path);
+        if (data.text.includes('\uFFFD')) { await repo.downloadFile(id, file.path); return; }
+        modal({
+          title: file.path,
+          body: `<pre class="repo-preview">${esc(data.text)}</pre>`,
+          actions: [
+            { label: '关闭', kind: 'ghost' },
+            { label: '下载', kind: 'primary', onClick: () => repo.downloadFile(id, file.path) },
+          ],
+        });
+      } catch (error) {
+        toast(error.message || '读取失败', 'bad');
+      }
+    };
+
     const load = async () => {
       listHost.innerHTML = '<div class="repo-loading">读取仓库…</div>';
       try {
@@ -712,6 +738,7 @@ export async function projectDetail(root, context) {
     };
 
     panel.querySelector('#repo-add').addEventListener('click', openUpload);
+    panel.querySelector('#repo-zip').href = repo.archiveUrl(id);
     panel.querySelector('#repo-cancel').addEventListener('click', () => { uploadForm.hidden = true; });
     panel.querySelector('#repo-refresh').addEventListener('click', load);
     uploadForm.addEventListener('submit', async (event) => {
