@@ -76,6 +76,9 @@ export const ACCENT_PRESETS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4
 
 export const DEFAULT_APPEARANCE = {
   sync: false,
+  fontSize: 14,
+  uiSize: 40,
+  contrast: 50,
   theme: 'default',
   accent: '',
   wallpaper: 'none',
@@ -224,6 +227,10 @@ export function applyAppearance() {
   root.dataset.ui3d = appearance.ui3d ? 'on' : 'off';
   root.dataset.floating = appearance.floating ? 'on' : 'off';
   root.dataset.immersive = appearance.immersive ? 'on' : 'off';
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value) || min));
+  root.style.setProperty('--fs-scale', String(clamp(appearance.fontSize, 1, 64) / 14));
+  root.style.setProperty('--ui-zoom', String(0.8 + clamp(appearance.uiSize, 1, 64) / 200));
+  root.style.setProperty('--contrast-filter', String(0.85 + clamp(appearance.contrast, 0, 100) / 100 * 0.3));
   root.style.setProperty('--pointer-depth', String(Number(appearance.pointerDepthValue) || 0));
   root.style.setProperty('--pointer-opacity', appearance.pointerDepth ? String((Number(appearance.pointerDepthValue) || 0) / 100 * 0.4) : '0');
   root.style.setProperty('--ui3d-depth', String(Number(appearance.ui3dDepth) || 0));

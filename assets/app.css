@@ -1894,3 +1894,56 @@ html[data-renderer="nogpu"] .product-tile { transform: none !important; }
   --text: #2d3320; --text-2: #55603c; --text-3: #7f8a63;
   --accent: #6b7f3a; --accent-hover: #55662d; --accent-soft: #e7ecd5; --accent-border: #c9d3aa;
 }
+
+/* ------------------------------------------------------------------ 显示比例 */
+
+#app,
+#site-header,
+#site-footer {
+  zoom: var(--ui-zoom, 1);
+  width: calc(100% / var(--ui-zoom, 1));
+  filter: contrast(var(--contrast-filter, 1));
+}
+
+body { font-size: calc(13px * var(--fs-scale, 1)); }
+h1 { font-size: calc(24px * var(--fs-scale, 1)); }
+h2 { font-size: calc(16px * var(--fs-scale, 1)); }
+h3 { font-size: calc(13.5px * var(--fs-scale, 1)); }
+p { font-size: calc(13px * var(--fs-scale, 1)); }
+.small { font-size: calc(12px * var(--fs-scale, 1)); }
+.tiny { font-size: calc(11px * var(--fs-scale, 1)); }
+.eyebrow { font-size: calc(11px * var(--fs-scale, 1)); }
+.badge { font-size: calc(11px * var(--fs-scale, 1)); }
+.btn { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.btn.sm { font-size: calc(11.5px * var(--fs-scale, 1)); }
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+select,
+textarea { font-size: calc(12.5px * var(--fs-scale, 1)); }
+table { font-size: calc(12.5px * var(--fs-scale, 1)); }
+th { font-size: calc(11px * var(--fs-scale, 1)); }
+.nav-links a { font-size: calc(12px * var(--fs-scale, 1)); }
+.side-nav a { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.console-nav button { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.studio-rail button { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.file-item { font-size: calc(12px * var(--fs-scale, 1)); }
+.mail-item .subject { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.chat-item .title { font-size: calc(12.5px * var(--fs-scale, 1)); }
+.msg .body,
+.mail-read .body { font-size: calc(13px * var(--fs-scale, 1)); }
+
+body[data-page="chat"] main,
+body[data-page="mail"] main,
+body[data-page="studio"] main,
+body[data-page="console"] main { height: calc((100vh - 42px) / var(--ui-zoom, 1)); }
+html[data-immersive="on"] body[data-page="chat"] main,
+html[data-immersive="on"] body[data-page="mail"] main,
+html[data-immersive="on"] body[data-page="studio"] main,
+html[data-immersive="on"] body[data-page="console"] main { height: calc(100vh / var(--ui-zoom, 1)); }
+#code,
+.editor-gutter,
+.code,
+pre.code { font-size: calc(12.5px * var(--fs-scale, 1)); }

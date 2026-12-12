@@ -19,10 +19,10 @@ function toggleRow(id, label, checked) {
   return `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="track"></span><span>${esc(label)}</span></label>`;
 }
 
-function rangeRow(id, label, value, disabled) {
+function rangeRow(id, label, value, disabled, min = 0, max = 100) {
   return `<div class="range-row">
     <span class="small muted">${esc(label)}</span>
-    <input type="range" id="${id}" min="0" max="100" value="${Number(value) || 0}" ${disabled ? 'disabled' : ''}>
+    <input type="range" id="${id}" min="${min}" max="${max}" value="${Number(value) || 0}" ${disabled ? 'disabled' : ''}>
     <span class="mono small" id="${id}-value">${Number(value) || 0}</span>
   </div>`;
 }
@@ -65,6 +65,13 @@ export function pageSettings(root, context) {
     ${sectionHead('页面', '')}
     <div class="card stack">
       <div class="row"><h3 style="margin:0">页面同步</h3><span class="spacer"></span>${toggleRow('set-sync', '页面同步', appearance.sync)}</div>
+    </div>
+
+    <div class="card stack">
+      <h3>显示</h3>
+      ${rangeRow('set-font-size', '字号', appearance.fontSize, false, 1, 64)}
+      ${rangeRow('set-ui-size', 'UI大小', appearance.uiSize, false, 1, 64)}
+      ${rangeRow('set-contrast', '对比度', appearance.contrast, false, 0, 100)}
     </div>
 
     <div class="card stack">
@@ -192,7 +199,7 @@ export function pageSettings(root, context) {
     const input = root.querySelector(`#${id}`);
     const label = root.querySelector(`#${id}-value`);
     const syncState = () => {
-      const toggle = root.querySelector(`#${toggleId}`);
+      const toggle = toggleId ? root.querySelector(`#${toggleId}`) : null;
       input.disabled = toggle ? !toggle.checked : false;
       label.textContent = input.value;
     };
@@ -200,10 +207,13 @@ export function pageSettings(root, context) {
       label.textContent = input.value;
       update({ [key]: Number(input.value) });
     });
-    const toggle = root.querySelector(`#${toggleId}`);
+    const toggle = toggleId ? root.querySelector(`#${toggleId}`) : null;
     if (toggle) toggle.addEventListener('change', syncState);
     syncState();
   };
+  bindRange('set-font-size', 'fontSize');
+  bindRange('set-ui-size', 'uiSize');
+  bindRange('set-contrast', 'contrast');
   bindRange('set-pointer-depth', 'pointerDepthValue', 'set-pointer');
   bindRange('set-ui3d-depth', 'ui3dDepth', 'set-ui3d');
   bindRange('set-float-height', 'floatingHeight', 'set-floating');
