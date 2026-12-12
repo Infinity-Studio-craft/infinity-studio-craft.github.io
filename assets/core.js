@@ -113,7 +113,9 @@ function loadAppearance() {
     const parsed = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
     const merged = { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
     if (!PAGE_VERSIONS.some((item) => item.id === merged.pageVersion)) merged.pageVersion = PAGE_VERSION;
+    if (merged.pageVersionPinned !== true) merged.pageVersion = PAGE_VERSION;
     if (!['webgl2'].includes(merged.renderer)) merged.renderer = 'webgl2';
+    localStorage.setItem(APPEARANCE_KEY, JSON.stringify(merged));
     return merged;
   } catch {
     return { ...DEFAULT_APPEARANCE };
@@ -364,6 +366,7 @@ export function applyAppearance() {
 
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
+  if (Object.prototype.hasOwnProperty.call(patch, 'pageVersion')) appearance.pageVersionPinned = true;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
   if (state.session && state.session.authenticated && (appearance.sync || patch.sync === false)) {
