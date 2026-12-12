@@ -714,7 +714,7 @@ function paintHeader(path) {
         <span class="msg-count" hidden>0</span>
       </button>
       ${user
-        ? `<a class="row" href="${state.product === 'infinity' ? '/account' : state.product === 'mail' ? '/mail' : state.product === 'studio' ? '/studio' : '/ai'}" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
+        ? `<a class="row user-chip" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
       <div class="msg-panel" id="msg-panel" hidden>
         <div class="msg-panel-head">

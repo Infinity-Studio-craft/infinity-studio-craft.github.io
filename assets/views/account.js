@@ -1,6 +1,7 @@
 // 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
 
 import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks } from '../core.js';
+import * as repo from '../repo-cloud.js';
 
 const PRODUCT_PLANS = [
   ['mail', 'Infinity Mail'],
@@ -433,6 +434,7 @@ export async function projectDetail(root, context) {
   const tab = context.params.tab || 'overview';
   const tabs = [
     ['overview', '概览', `/account/myspace/project/${id}`],
+    ['code', '代码', `/account/myspace/project/${id}/code`],
     ['issues', '问题报告', `/account/myspace/project/${id}/issues`],
     ['repo', '项目反馈', `/account/myspace/project/${id}/repo`],
     ['settings', '设置', `/account/myspace/project/${id}/settings`],
@@ -451,10 +453,105 @@ export async function projectDetail(root, context) {
 
   const panel = root.querySelector('#project-panel');
   if (tab === 'overview') {
-    panel.innerHTML = `<div class="grid cols-2">
+    panel.innerHTML = `<div class="grid cols-3">
+      <div class="card"><h3>代码</h3><div class="small muted">文件保存在 GitHub Releases。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/code">打开仓库</a></div>
       <div class="card"><h3>问题</h3><div class="small muted">${project.issues.length} 个问题，${project.issues.filter((i) => i.status === 'open').length} 个未关闭。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/issues">查看</a></div>
       <div class="card"><h3>反馈</h3><div class="small muted">${project.feedback.length} 条反馈。</div><a class="btn sm" style="margin-top:10px" href="/account/myspace/project/${id}/repo">查看</a></div>
     </div>`;
+    return;
+  }
+  if (tab === 'code') {
+    panel.innerHTML = `<div class="stack">
+      <form class="card stack" id="repo-upload">
+        <div class="row"><h3 style="margin:0">上传文件</h3><span class="spacer"></span><span class="badge accent">GitHub Releases</span></div>
+        <div class="grid cols-2">
+          <label class="field"><span class="required">路径</span><input name="path" required maxlength="200" placeholder="src/main.js"></label>
+          <label class="field"><span class="required">文件</span><input name="file" type="file" required></label>
+        </div>
+        <label class="field"><span>提交说明</span><input name="message" maxlength="200" placeholder="更新说明"></label>
+        <div class="row"><button class="btn primary" type="submit">上传</button><span class="small faint" id="repo-state"></span></div>
+      </form>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line)">
+          <h3 style="margin:0">文件</h3><span class="spacer"></span>
+          <button class="btn sm" type="button" id="repo-refresh">刷新</button>
+        </div>
+        <div id="repo-list"><div class="empty" style="border:none">读取仓库…</div></div>
+      </div>
+    </div>`;
+    const listHost = panel.querySelector('#repo-list');
+    const stateHost = panel.querySelector('#repo-state');
+    const paint = (files) => {
+      if (!files.length) {
+        listHost.innerHTML = '<div class="empty" style="border:none">仓库里还没有文件</div>';
+        return;
+      }
+      listHost.innerHTML = `<table><thead><tr><th>路径</th><th class="num">大小</th><th>更新</th><th>说明</th><th></th></tr></thead><tbody>
+        ${files.map((file) => `<tr>
+          <td class="mono small">${esc(file.path)}</td>
+          <td class="num muted small">${Math.max(1, Math.round(file.size / 1024))} KB</td>
+          <td class="muted small">${esc(fmtDate(file.updated_at))}</td>
+          <td class="muted small">${esc(file.message || '—')}</td>
+          <td class="num"><button class="btn sm" data-download="${esc(file.path)}">下载</button> <button class="btn sm danger" data-remove="${esc(file.path)}">删除</button></td>
+        </tr>`).join('')}
+      </tbody></table>`;
+      listHost.querySelectorAll('[data-download]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          await busy(button, async () => {
+            try { await repo.downloadFile(id, button.dataset.download); } catch (error) { toast(error.message || '下载失败', 'bad'); }
+          });
+        });
+      });
+      listHost.querySelectorAll('[data-remove]').forEach((button) => {
+        button.addEventListener('click', () => {
+          modal({
+            title: '删除文件',
+            body: `<p class="small muted" style="margin:0">将从 GitHub Releases 删除 ${esc(button.dataset.remove)}。</p>`,
+            actions: [
+              { label: '取消', kind: 'ghost' },
+              {
+                label: '删除',
+                kind: 'danger',
+                onClick: async () => {
+                  try { await repo.deleteFile(id, button.dataset.remove); toast('已删除', 'ok'); load(); } catch (error) { toast(error.message || '删除失败', 'bad'); }
+                },
+              },
+            ],
+          });
+        });
+      });
+    };
+    const load = async () => {
+      listHost.innerHTML = '<div class="empty" style="border:none">读取仓库…</div>';
+      try {
+        paint(await repo.listFiles(id));
+      } catch (error) {
+        listHost.innerHTML = `<div class="notice bad">${esc(error.message || '仓库不可用')}</div>`;
+      }
+    };
+    panel.querySelector('#repo-upload').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      const file = form.querySelector('input[name=file]').files[0];
+      const filePath = String(data.get('path') || '').trim() || (file ? file.name : '');
+      if (!file || !filePath) { toast('选择文件并填写路径', 'bad'); return; }
+      await busy(form.querySelector('button[type=submit]'), async () => {
+        stateHost.textContent = '上传中…';
+        try {
+          await repo.uploadFile(id, file, filePath, data.get('message') || `上传 ${filePath}`);
+          stateHost.textContent = '已上传';
+          form.reset();
+          await load();
+          toast('已上传到 GitHub Releases', 'ok');
+        } catch (error) {
+          stateHost.textContent = '';
+          toast(error.message || '上传失败', 'bad');
+        }
+      });
+    });
+    panel.querySelector('#repo-refresh').addEventListener('click', load);
+    load();
     return;
   }
   if (tab === 'issues') {
