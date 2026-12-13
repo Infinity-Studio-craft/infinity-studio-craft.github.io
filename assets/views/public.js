@@ -25,7 +25,7 @@ const PRODUCT_META = {
     ],
     docs: [
       ['安装', '安装包与同目录资源一起落盘，安装后不需要额外运行时。'],
-      ['登录', '使用 Infinity Studio 账号或 GitHub 登录。'],
+      ['登录', '统一使用 Infinity OAuth（Infinity 通行证）登录。'],
       ['模型', '可用模型由订阅规格决定，思考档位在对话里选择。'],
     ],
   },

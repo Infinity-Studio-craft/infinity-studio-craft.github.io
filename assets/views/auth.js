@@ -160,7 +160,7 @@ function shell({ flow, step, title, description, body, footer }) {
     </div>
     <div class="card stack">
       <div class="auth-head">
-        <div class="eyebrow">${esc(flow.config.label)} · ${flow.mode === 'login' ? '登录' : '注册'}</div>
+        <div class="eyebrow">${esc(flow.config.label)} · Infinity OAuth ${flow.mode === 'login' ? '登录' : '注册'}</div>
         <h1>${esc(title)}</h1>
         ${description ? `<p class="muted small" style="margin:0">${esc(description)}</p>` : ''}
       </div>
@@ -181,8 +181,9 @@ function renderStep1(root, context, flow, { token, timeout, base, check }) {
   root.innerHTML = shell({
     flow,
     step: 1,
-    title: '继续',
-    body: `<a class="btn primary block" href="${stepUrl(base, 2, context)}">继续</a>
+    title: 'Infinity OAuth',
+    description: '所有 Infinity 产品统一使用 Infinity 通行证登录，一个账号通行全站。',
+    body: `<a class="btn primary block" href="${stepUrl(base, 2, context)}">使用 Infinity 账号继续</a>
       <div class="small faint center" id="countdown"></div>`,
   });
 
@@ -210,34 +211,13 @@ function renderGithubGate(root, context, flow, base) {
   root.innerHTML = shell({
     flow,
     step: 2,
-    title: '使用 GitHub 继续',
-    body: `<button class="btn primary block" id="authorize">继续</button>
+    title: '授权 Infinity OAuth',
+    description: `${flow.config.label} 将通过 Infinity OAuth 获取你的账号身份（用户名、邮箱、显示名称），不会读取密码。`,
+    body: `<button class="btn primary block" id="authorize">授权并继续</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
   root.querySelector('#authorize').addEventListener('click', () => {
     navigate(stepUrl(base, 3, context));
-  });
-}
-
-function providerButtons(root, flow, { mode, base, gate }) {
-  const host = root.querySelector('#providers');
-  if (!host) return;
-  oauth.availableProviders().then((list) => {
-    const divider = root.querySelector('#provider-divider');
-    if (!list.length) {
-      host.innerHTML = '';
-      if (divider) divider.hidden = true;
-      return;
-    }
-    if (divider) divider.hidden = false;
-    host.innerHTML = list.map((item) => `<button type="button" class="btn block" data-provider="${item.id}">使用 ${esc(item.name)} ${mode === 'signup' ? '注册' : '登录'}</button>`).join('');
-    host.querySelectorAll('[data-provider]').forEach((button) => {
-      button.addEventListener('click', async () => {
-        const result = await oauth.begin(button.dataset.provider, { base, entry: flow.config.entry, gate, mode });
-        if (!result.ok) { toast('该方式尚未配置', 'bad'); return; }
-        location.href = result.url;
-      });
-    });
   });
 }
 
@@ -293,9 +273,7 @@ function renderLoginForm(root, context, flow, { token, base }) {
       <label class="field"><span class="required">密码</span><input name="password" type="password" autocomplete="current-password" required></label>
       <label class="field" id="code-field" hidden><span>两步验证码或恢复码</span><input name="code" autocomplete="one-time-code" placeholder="6 位数字，或恢复码"></label>
       <button class="btn primary" type="submit">登录</button>
-      <div class="row" id="provider-divider" hidden><span class="small faint">或</span></div>
-      <div class="stack" id="providers" style="gap:8px"></div>
-      <button class="btn ghost block" type="button" id="github-token">用 GitHub 令牌登录</button>
+      <p class="tiny faint" style="margin:0">统一使用 Infinity OAuth 登录。GitHub、Discord、Microsoft 等第三方账号可在登录后到「我的账号 → 身份」里关联，不再作为独立登录入口。</p>
       <div id="cred-result"></div>
     </form>`,
   });
@@ -345,7 +323,7 @@ function renderLoginForm(root, context, flow, { token, base }) {
         return;
       }
       if (response.status === 409 && response.data && response.data.error_code === 'PROVIDER_REQUIRED') {
-        result.innerHTML = `<div class="notice">该账号使用 ${esc(response.data.provider || '第三方')} 登录，请在上方用 GitHub 继续。</div>`;
+        result.innerHTML = `<div class="notice">该账号最早用 ${esc(response.data.provider || '第三方')} 身份创建，还没有设置 Infinity 密码；请在「我的账号 → 身份」里添加密码后再用 Infinity OAuth 登录。</div>`;
         return;
       }
       if (response.status === 428) {
@@ -374,29 +352,6 @@ function renderLoginForm(root, context, flow, { token, base }) {
     });
   });
 
-  providerButtons(root, flow, { mode: 'login', base, gate: token });
-
-  const tokenButton = root.querySelector('#github-token');
-  if (tokenButton) {
-    tokenButton.addEventListener('click', async () => {
-      const value = window.prompt('粘贴 GitHub 令牌（只需要 read:user 权限）');
-      if (!value) return;
-      await busy(tokenButton, async () => {
-        const response = await api('/api/auth/github/verify', {
-          method: 'POST',
-          body: { gate: token, gh_token: value.trim(), product: flow.key === 'infinity' ? 'infinity' : flow.key, mode: 'login' },
-        });
-        if (!response.ok) {
-          result.innerHTML = `<div class="notice bad">${esc((response.data && response.data.message) || 'GitHub 令牌无效')}</div>`;
-          return;
-        }
-        await refreshSession();
-        clearFlowTimers(base);
-        const redirect = context.query.get('redirect');
-        navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
-      });
-    });
-  }
 }
 
 function renderStepDone(root, flow, base) {
@@ -412,13 +367,12 @@ function renderProvider(root, context, flow, { token, base }) {
   root.innerHTML = shell({
     flow,
     step: 2,
-    title: '注册方式',
-    body: `<div class="stack" id="providers" style="gap:8px"></div>
-      <button class="btn block" id="local">使用 Infinity 账号</button>
+    title: 'Infinity OAuth 注册',
+    description: '创建的是 Infinity 通行证，全站通用；第三方平台可在创建后到「我的账号 → 身份」里关联。',
+    body: `<button class="btn primary block" id="local">用 Infinity 通行证创建</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
   root.querySelector('#local').addEventListener('click', () => navigate(stepUrl(base, 3, context)));
-  providerButtons(root, flow, { mode: 'signup', base, gate: token });
 }
 
 function renderSignupForm(root, context, flow, { token, base }) {
