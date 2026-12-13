@@ -1,6 +1,15 @@
 {
-  "github": { "clientId": "", "exchangeUrl": "" },
-  "discord": { "clientId": "" },
-  "microsoft": { "clientId": "" },
-  "google": { "clientId": "" }
+  "github": {
+    "clientId": "",
+    "exchangeUrl": "https://37p7lt87mdv4yo5s604.traesite.cn/api/oauth/github/exchange"
+  },
+  "discord": {
+    "clientId": ""
+  },
+  "microsoft": {
+    "clientId": ""
+  },
+  "google": {
+    "clientId": ""
+  }
 }

@@ -305,6 +305,26 @@ function remoteUserFor(remote, address) {
   return null;
 }
 
+const UPSTREAM_KEY = 'infinity.ai.upstream.v1';
+
+function readUpstream() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UPSTREAM_KEY) || 'null');
+    return { baseUrl: (parsed && parsed.baseUrl) || '', apiKey: (parsed && parsed.apiKey) || '', model: (parsed && parsed.model) || '' };
+  } catch {
+    return { baseUrl: '', apiKey: '', model: '' };
+  }
+}
+
+function writeUpstream(config) {
+  const clean = { baseUrl: String((config && config.baseUrl) || '').trim(), apiKey: String((config && config.apiKey) || '').trim(), model: String((config && config.model) || '').trim() };
+  try {
+    if (clean.baseUrl) localStorage.setItem(UPSTREAM_KEY, JSON.stringify(clean));
+    else localStorage.removeItem(UPSTREAM_KEY);
+  } catch { /* 忽略 */ }
+  return clean;
+}
+
 const RELAY_KEY = 'infinity.mailrelay.v1';
 
 export function relayConfig() {
@@ -1332,6 +1352,31 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (cloudConfig()) await cloudPull();
     return ok(cloudStatus());
   }
+  if (route === '/api/ai/upstream') {
+    if (method === 'GET') return ok({ ...(readUpstream()), configured: Boolean(readUpstream().baseUrl) });
+    writeUpstream(body || {});
+    return ok({ ...(readUpstream()), configured: Boolean(readUpstream().baseUrl) });
+  }
+
+  if (route === '/api/ai/relay' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const upstream = readUpstream();
+    if (!upstream.baseUrl) return bad(409, 'upstream_unconfigured', '还没有配置上游模型接口');
+    try {
+      const response = await fetch(`${upstream.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(upstream.apiKey ? { Authorization: `Bearer ${upstream.apiKey}` } : {}) },
+        body: JSON.stringify({ model: body.model || upstream.model || 'Genius1', messages: body.messages || [], stream: false }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) return bad(502, 'upstream_error', (data && data.error && data.error.message) || `上游返回 ${response.status}`);
+      const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      return ok({ text, model: (data && data.model) || body.model || upstream.model, usage: data && data.usage ? data.usage : null });
+    } catch (error) {
+      return bad(502, 'upstream_unreachable', String(error && error.message).slice(0, 120));
+    }
+  }
+
   if (route === '/api/mail/relay') {
     if (method === 'GET') return ok({ ...relayConfig(), configured: Boolean((relayConfig() || {}).endpoint) });
     setRelayConfig(body || {});

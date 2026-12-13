@@ -151,6 +151,40 @@ function sessionModels() {
   return (session && session.access && session.access.ai) || [];
 }
 
+function paintUpstream(host) {
+  api('/api/ai/upstream').then((response) => {
+    if (!response.ok || !response.data) return;
+    const data = response.data;
+    if (data.managed === 'server') return;
+    const card = document.createElement('div');
+    card.className = 'card stack';
+    card.style.marginTop = '14px';
+    card.innerHTML = `<h3>上游模型接口</h3>
+      <div class="small muted">填入任何 OpenAI 兼容的 base_url 与密钥，对话会直接调用它（不再使用内置演示引擎）。</div>
+      <label class="field"><span>接口地址</span><input id="up-base" value="${esc(data.baseUrl || '')}" placeholder="https://api.example.com/v1"></label>
+      <div class="grid cols-2">
+        <label class="field"><span>密钥</span><input id="up-key" type="password" value="${esc(data.apiKey || '')}" autocomplete="off"></label>
+        <label class="field"><span>默认模型</span><input id="up-model" value="${esc(data.model || '')}" placeholder="genius-1"></label>
+      </div>
+      <div class="row"><button class="btn primary sm" id="up-save">保存上游</button><span class="small faint" id="up-state">${data.configured ? '已配置' : '未配置'}</span></div>`;
+    host.appendChild(card);
+    card.querySelector('#up-save').addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const saved = await api('/api/ai/upstream', {
+          method: 'POST',
+          body: {
+            baseUrl: card.querySelector('#up-base').value.trim(),
+            apiKey: card.querySelector('#up-key').value.trim(),
+            model: card.querySelector('#up-model').value.trim(),
+          },
+        });
+        card.querySelector('#up-state').textContent = saved.ok && saved.data.configured ? '已配置' : '未配置';
+        toast('上游已保存', 'ok');
+      });
+    });
+  }).catch(() => null);
+}
+
 export function aiConsole(root, context) {
   const user = requireUser(context);
   if (!user) return;
@@ -171,6 +205,7 @@ export function aiConsole(root, context) {
   });
   document.title = '控制台 · InfinityAI';
   const host = root.querySelector('#console-tab');
+  if (tab === 'overview') paintUpstream(host);
   if (tab === 'keys') return paintKeys(host);
   if (tab === 'usage') return paintUsage(host);
   if (tab === 'batch') return paintBatch(host);
