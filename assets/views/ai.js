@@ -146,6 +146,7 @@ const CONSOLE_TABS = [
   ['batch', '批量'],
   ['playground', '试运行'],
   ['oauth', 'OAuth 应用'],
+  ['redeem', '兑换码'],
 ];
 
 function sessionModels() {
@@ -264,6 +265,63 @@ function paintUpstream(host) {
   }).catch(() => null);
 }
 
+function paintRedeemCodes(host) {
+  host.innerHTML = `
+    <div class="stack">
+      <div class="card stack">
+        <div class="row"><h3 style="margin:0">订阅兑换码</h3><span class="spacer"></span><span class="small faint">一次性使用</span></div>
+        <div class="grid cols-3">
+          <label class="field"><span>产品</span><select id="rc-product"><option value="mail">Mail</option><option value="studio">Studio</option><option value="ai">InfinityAI</option></select></label>
+          <label class="field"><span>规格</span><select id="rc-plan">${['go', 'pro', 'proplus', 'ultra', 'max'].map((id) => `<option value="${id}">${id.toUpperCase()}</option>`).join('')}</select></label>
+          <label class="field"><span>数量</span><input id="rc-count" type="number" min="1" max="20" value="1"></label>
+        </div>
+        <div class="row"><button class="btn primary" id="rc-create">生成</button><span class="small faint" id="rc-state"></span></div>
+        <div id="rc-result"></div>
+      </div>
+      <div class="card" style="padding:0;overflow:auto" id="rc-list"></div>
+    </div>`;
+
+  const result = host.querySelector('#rc-result');
+  const list = host.querySelector('#rc-list');
+
+  const paint = async () => {
+    const response = await api('/api/dev/redeem-codes').catch(() => null);
+    const codes = (response && response.data && response.data.codes) || [];
+    list.innerHTML = codes.length
+      ? `<table><thead><tr><th>码</th><th>产品</th><th>规格</th><th>状态</th><th>创建</th></tr></thead><tbody>
+        ${codes.map((item) => `<tr>
+          <td class="mono small">${esc(item.code)}</td>
+          <td>${esc(item.product)}</td>
+          <td>${esc(item.plan)}</td>
+          <td>${item.used_by ? `已用 · ${esc(item.used_by)}` : '未使用'}</td>
+          <td class="small faint">${fmtDateTime(item.created_at)}</td>
+        </tr>`).join('')}
+      </tbody></table>`
+      : '<div class="empty" style="border:none">还没有兑换码</div>';
+  };
+
+  host.querySelector('#rc-create').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const response = await api('/api/dev/redeem-codes', {
+        method: 'POST',
+        body: {
+          product: host.querySelector('#rc-product').value,
+          plan: host.querySelector('#rc-plan').value,
+          count: Number(host.querySelector('#rc-count').value) || 1,
+        },
+      }).catch((error) => error);
+      if (!response || !response.ok) {
+        result.innerHTML = `<div class="notice bad">${esc((response && response.data && response.data.message) || '生成失败')}</div>`;
+        return;
+      }
+      result.innerHTML = `<div class="notice good stack" style="gap:6px"><strong>生成 ${response.data.codes.length} 个</strong>${response.data.codes.map((code) => `<code class="mono small">${esc(code)}</code>`).join(' ')}</div>`;
+      paint();
+    });
+  });
+
+  paint();
+}
+
 export function aiConsole(root, context) {
   const user = requireUser(context);
   if (!user) return;
@@ -290,6 +348,7 @@ export function aiConsole(root, context) {
   if (tab === 'batch') return paintBatch(host);
   if (tab === 'playground') return paintPlayground(host);
   if (tab === 'oauth') return paintOAuthApps(host);
+  if (tab === 'redeem') return paintRedeemCodes(host);
   return paintOverview(host, user.plans.ai || 'free');
 }
 

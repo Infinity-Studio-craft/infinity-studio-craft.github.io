@@ -1914,6 +1914,50 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ order });
   }
+  if (route === '/api/billing/redeem' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!db.redeem) db.redeem = {};
+    const raw = String(body.code || '').trim().toUpperCase();
+    if (!raw) return bad(422, 'CODE_REQUIRED', '请输入兑换码');
+    const entry = db.redeem[raw];
+    if (!entry) return bad(404, 'CODE_NOT_FOUND', '兑换码不存在');
+    if (entry.used_by) return bad(409, 'CODE_USED', '兑换码已被使用');
+    if (!PLAN_IDS.includes(entry.plan)) return bad(422, 'INVALID_PLAN', '兑换码目标规格无效');
+    entry.used_by = `${user.namespace}:${user.username}`;
+    entry.used_at = Date.now();
+    user.plans[entry.product] = entry.plan;
+    user.billing = user.billing || { card: null, orders: [], payg: false };
+    user.billing.orders = user.billing.orders || [];
+    user.billing.orders.push({ id: `ord_${hash(raw + Date.now()).slice(0, 8)}`, product: entry.product, plan: entry.plan, cycle: 'redeem', amount: 0, status: 'paid', created_at: Date.now(), consumed: true, redeemed_with: raw });
+    save();
+    return ok({ subscription: { product: entry.product, plan: entry.plan }, user: publicUser(user) });
+  }
+
+  if (route === '/api/dev/redeem-codes' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有发布权限');
+    const codes = Object.values(db.redeem || {}).sort((a, b) => b.created_at - a.created_at).slice(0, 40);
+    return ok({ codes });
+  }
+
+  if (route === '/api/dev/redeem-codes' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有发布权限');
+    if (!db.redeem) db.redeem = {};
+    const product = ['mail', 'studio', 'ai'].includes(body.product) ? body.product : null;
+    const plan = PLAN_IDS.includes(body.plan) && body.plan !== 'free' ? body.plan : null;
+    const count = Math.min(20, Math.max(1, Number(body.count) || 1));
+    if (!product || !plan) return bad(400, 'INVALID_PLAN', '参数无效');
+    const created = [];
+    for (let index = 0; index < count; index += 1) {
+      const code = `INF-${product.toUpperCase()}-${oauthRandom(4).toUpperCase()}-${oauthRandom(4).toUpperCase()}`;
+      db.redeem[code] = { code, product, plan, created_by: user.username, created_at: Date.now(), used_by: null, used_at: 0 };
+      created.push(code);
+    }
+    save();
+    return ok({ codes: created, plan, product });
+  }
+
   if (route === '/api/billing/subscribe' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const product = ['mail', 'studio', 'ai'].includes(body.product) ? body.product : null;

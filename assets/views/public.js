@@ -1,6 +1,6 @@
 // 公共页面：主页、产品页、文档、版本、下载、订阅、退出登录。
 
-import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPathOf } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPathOf, refreshSession } from '../core.js';
 
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
@@ -506,12 +506,30 @@ export function payPage(product) {
         <hr>
         <div id="card-section"><div class="small faint">读取支付方式…</div></div>
         <div class="row"><button class="btn primary" id="pay">支付并订阅</button><span class="small faint" id="pay-state"></span></div>
+        <div class="row wrap"><input id="redeem-code" placeholder="兑换码" style="flex:1;min-width:180px"><button class="btn" id="redeem-go">用兑换码开通</button></div>
+        <div class="small faint" id="redeem-state"></div>
       </div>
     </div>`;
     document.title = '确认订单 · Infinity.Inc';
 
     const cardHost = root.querySelector('#card-section');
     const payState = root.querySelector('#pay-state');
+
+    const redeemState = root.querySelector('#redeem-state');
+    root.querySelector('#redeem-go').addEventListener('click', async (event) => {
+      const code = root.querySelector('#redeem-code').value.trim();
+      if (!code) { redeemState.textContent = '请输入兑换码'; return; }
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/billing/redeem', { method: 'POST', body: { code, product } }).catch((error) => error);
+        if (!response || !response.ok) {
+          redeemState.textContent = (response && response.data && response.data.message) || '兑换失败';
+          return;
+        }
+        await refreshSession();
+        redeemState.textContent = '已开通';
+        navigate(`/${product}/subscribe/finish?plan=${encodeURIComponent(plan)}`);
+      });
+    });
     let card = null;
 
     const markCycle = () => {

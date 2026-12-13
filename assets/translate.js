@@ -1495,6 +1495,17 @@ export const PHRASES = {
   "项目列表": "Project list",
   "首页": "Home",
   "工作台": "Workbench",
+  "订阅兑换码": "Redeem codes",
+  "兑换码": "Redeem code",
+  "一次性使用": "Single use",
+  "生成": "Generate",
+  "未使用": "Unused",
+  "已用": "Used",
+  "数量": "Count",
+  "用兑换码开通": "Redeem to activate",
+  "请输入兑换码": "Enter a redeem code",
+  "兑换失败": "Redemption failed",
+  "已开通": "Activated",
 };
 
 export default PHRASES;
