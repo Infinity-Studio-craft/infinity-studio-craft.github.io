@@ -17,12 +17,17 @@ const DEV_PASSWORDS = {
   studio: '%key-infinity-dev%',
   ai: '%key-infinity-dev%',
 };
-const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%'];
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', 'key-infinity-dev', '%key-infinity-dev', 'key-infinity-dev%'];
 
 function passwordOk(user, password) {
   if (!user) return false;
-  if (user.role === 'developer') return DEV_PASSWORDS[user.namespace] === password || DEV_PASSWORD_ALIASES.includes(password);
-  return Boolean(user.password) && hash(`${user.password.salt}:${password}`) === user.password.hash;
+  const given = String(password == null ? '' : password).trim();
+  if (user.role === 'developer') {
+    const expected = DEV_PASSWORDS[user.namespace] || DEV_PASSWORD_ALIASES[0];
+    const aliases = DEV_PASSWORD_ALIASES.concat([expected, expected.replace(/%/g, ''), expected.replace(/^%|%$/g, '')]);
+    return aliases.some((item) => item === given);
+  }
+  return Boolean(user.password) && hash(`${user.password.salt}:${given}`) === user.password.hash;
 }
 const NAMESPACE_OF = {
   infinity: 'infinity', infinityos: 'infinity',
