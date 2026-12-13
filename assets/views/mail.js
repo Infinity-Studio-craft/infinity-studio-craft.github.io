@@ -60,6 +60,7 @@ export async function mailApp(root, context) {
       <div class="spacer"></div>
       <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:220px">
       <a class="btn" href="/mail/settings">设置</a>
+      <button class="btn" id="mail-cloud" hidden>从云端拉取</button>
       <button class="btn primary" id="compose">写邮件</button>
       <a class="btn ghost" href="/mail/subscribe">订阅规格</a>
     </div>
@@ -419,6 +420,23 @@ export async function mailApp(root, context) {
   };
 
   root.querySelector('#compose').addEventListener('click', () => composeDialog());
+
+  const cloudButton = root.querySelector('#mail-cloud');
+  api('/api/cloud').then((response) => {
+    if (response.ok && response.data && response.data.configured && cloudButton) {
+      cloudButton.hidden = false;
+      cloudButton.textContent = response.data.managed === 'server' ? '服务端云端存储' : '从云端拉取';
+      if (response.data.managed === 'server') cloudButton.disabled = true;
+    }
+  }).catch(() => null);
+  cloudButton.addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const result = await api('/api/cloud/sync', { method: 'POST', body: { direction: 'pull' } });
+      if (!result.ok || !(result.data.result && result.data.result.ok)) { toast('云端拉取失败', 'bad'); return; }
+      toast('已从云端同步信箱', 'ok');
+      await reload();
+    });
+  });
   root.querySelector('#mail-search').addEventListener('input', (event) => {
     state.keyword = event.currentTarget.value.trim();
     paintList();
