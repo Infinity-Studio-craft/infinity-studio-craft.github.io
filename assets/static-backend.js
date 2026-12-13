@@ -152,7 +152,9 @@ function seed() {
 }
 
 function normalize(parsed) {
-  if (!parsed || !parsed.users || !parsed.users.infinity) return seed();
+  if (!parsed || typeof parsed !== 'object') return seed();
+  if (!parsed.users || typeof parsed.users !== 'object') return seed();
+  if (!parsed.sessions || typeof parsed.sessions !== 'object') parsed.sessions = { infinity: null, mail: null, studio: null, ai: null };
   if (!parsed.keys) parsed.keys = { ai: {} };
   if (!parsed.keys.ai) parsed.keys.ai = {};
   if (!parsed.studio) parsed.studio = {};
@@ -241,20 +243,114 @@ async function cloudRelease(config) {
   return created.ok ? created.json() : null;
 }
 
+const CLOUD_PATH = 'portal/state-web.json';
+let cloudSha = '';
+
+function b64Encode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
+function b64Decode(text) {
+  const binary = atob(String(text).replace(/\s/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new TextDecoder().decode(bytes);
+}
+
+async function cloudFetchState(config) {
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${CLOUD_PATH}`, { headers: cloudHeaders(config.token) });
+  if (response.status === 404) return null;
+  if (!response.ok) return null;
+  const data = await response.json();
+  cloudSha = data.sha || '';
+  if (!data.content) return null;
+  try {
+    return JSON.parse(b64Decode(data.content));
+  } catch {
+    return null;
+  }
+}
+
+async function cloudUploadState(config, payload) {
+  if (!cloudSha) await cloudFetchState(config).catch(() => null);
+  const body = {
+    message: `portal state ${new Date().toISOString()}`,
+    content: b64Encode(JSON.stringify(payload)),
+    ...(cloudSha ? { sha: cloudSha } : {}),
+  };
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${CLOUD_PATH}`, {
+    method: 'PUT',
+    headers: cloudHeaders(config.token),
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) return false;
+  const data = await response.json();
+  cloudSha = (data.content && data.content.sha) || '';
+  return true;
+}
+
+function remoteUserFor(remote, address) {
+  const email = String(address || '').trim().toLowerCase();
+  const local = email.split('@')[0];
+  for (const [ns, bucket] of Object.entries((remote && remote.users) || {})) {
+    for (const [username, user] of Object.entries(bucket || {})) {
+      if (user.email && String(user.email).toLowerCase() === email) return { ns, username, user };
+      if (username.toLowerCase() === local) return { ns, username, user };
+      if (Array.isArray(user.identities) && user.identities.some((item) => item.type === 'email' && String(item.value).toLowerCase() === email)) return { ns, username, user };
+    }
+  }
+  return null;
+}
+
+export function mailDeliveryMode() {
+  const config = cloudConfig();
+  return config && config.token ? 'cloud' : 'local';
+}
+
+async function deliverToCloud(user, address, item) {
+  const config = cloudConfig();
+  if (!config || !config.token) return 'local';
+  try {
+    const remote = (await cloudFetchState(config)) || { users: {}, mail: {} };
+    const target = remoteUserFor(remote, address);
+    remote.mail = remote.mail || {};
+    const localName = String(address).split('@')[0].toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+    const key = target ? `${target.ns}:${target.username}` : `mail:${localName}`;
+    if (!Array.isArray(remote.mail[key])) remote.mail[key] = [];
+    remote.mail[key].unshift({ ...item, id: `msg_${hash(String(Date.now()) + Math.random())}`, folder: 'inbox', unread: true, from: item.from });
+    const uploaded = await cloudUploadState(config, remote);
+    return uploaded ? 'cloud' : 'queued';
+  } catch (error) {
+    return `queued:${String(error && error.message).slice(0, 60)}`;
+  }
+}
+
 export async function cloudPull() {
   const config = cloudConfig();
   if (!config || !config.token) return { ok: false, error: 'not_configured' };
   try {
-    const release = await cloudRelease(config);
-    if (!release) return { ok: false, error: 'release_unavailable' };
-    const assets = await fetch(`https://api.github.com/repos/${config.repo}/releases/${release.id}/assets?per_page=100`, { headers: cloudHeaders(config.token) }).then((item) => (item.ok ? item.json() : []));
-    const asset = (assets || []).find((item) => item.name === CLOUD_ASSET);
-    if (!asset) return { ok: true, pulled: false };
-    const raw = await fetch(`https://api.github.com/repos/${config.repo}/releases/assets/${asset.id}`, {
-      headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/octet-stream', 'User-Agent': 'infinity-portal' },
-    }).then((item) => (item.ok ? item.json() : null));
-    if (!raw) return { ok: false, error: 'asset_unavailable' };
-    db = normalize(raw);
+    const remote = await cloudFetchState(config);
+    if (!remote) return { ok: true, pulled: false };
+    const local = db;
+    db = normalize(remote);
+    db.sessions = { ...(db.sessions || {}), ...((local && local.sessions) || {}) };
+    for (const ns of NAMESPACES) {
+      db.users[ns] = db.users[ns] || {};
+      const localBucket = (local.users && local.users[ns]) || {};
+      for (const [name, account] of Object.entries(localBucket)) {
+        if (!db.users[ns][name]) db.users[ns][name] = account;
+      }
+    }
+    db.mail = db.mail || {};
+    for (const [key, messages] of Object.entries((local.mail) || {})) {
+      const existing = db.mail[key] || [];
+      const ids = new Set(existing.map((item) => item.id));
+      db.mail[key] = existing.concat((messages || []).filter((item) => !ids.has(item.id)));
+      db.mail[key].sort((a, b) => b.date - a.date);
+    }
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* 忽略 */ }
     cloudState.last = Date.now();
     return { ok: true, pulled: true, users: Object.values(db.users || {}).reduce((sum, bucket) => sum + Object.keys(bucket).length, 0) };
@@ -270,20 +366,8 @@ export async function cloudPush() {
   if (cloudState.busy) return { ok: false, error: 'busy' };
   cloudState.busy = true;
   try {
-    const release = await cloudRelease(config);
-    if (!release) return { ok: false, error: 'release_unavailable' };
-    const assets = await fetch(`https://api.github.com/repos/${config.repo}/releases/${release.id}/assets?per_page=100`, { headers: cloudHeaders(config.token) }).then((item) => (item.ok ? item.json() : []));
-    for (const asset of assets || []) {
-      if (asset.name === CLOUD_ASSET) {
-        await fetch(`https://api.github.com/repos/${config.repo}/releases/assets/${asset.id}`, { method: 'DELETE', headers: cloudHeaders(config.token) });
-      }
-    }
-    const uploaded = await fetch(`https://uploads.github.com/repos/${config.repo}/releases/${release.id}/assets?name=${CLOUD_ASSET}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json', 'User-Agent': 'infinity-portal' },
-      body: JSON.stringify(db),
-    });
-    if (!uploaded.ok) return { ok: false, error: `upload_${uploaded.status}` };
+    const uploaded = await cloudUploadState(config, db);
+    if (!uploaded) return { ok: false, error: 'upload_failed' };
     cloudState.last = Date.now();
     return { ok: true, pushed: true, at: cloudState.last };
   } catch (error) {
@@ -1204,8 +1288,12 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok(cloudStatus());
   }
   if (route === '/api/cloud/sync' && method === 'POST') {
-    const result = body && body.direction === 'pull' ? await cloudPull() : await cloudPush();
-    return ok({ ...cloudStatus(), result });
+    try {
+      const result = body && body.direction === 'pull' ? await cloudPull() : await cloudPush();
+      return ok({ ...cloudStatus(), result });
+    } catch (error) {
+      return ok({ ...cloudStatus(), result: { ok: false, error: String(error && error.message) } });
+    }
   }
   if (route === '/api/catalog') return ok(catalog());
   if (route === '/api/session') return ok(sessionPayload(user));
@@ -1802,7 +1890,8 @@ async function handle(method, pathname, search, body, headers = {}) {
     boxOf(user).unshift(item);
     user.usage.mail.sent = (user.usage.mail.sent || 0) + 1;
     save();
-    return ok({ item });
+    const delivery = await deliverToCloud(user, body.to, item);
+    return ok({ item, delivery });
   }
 
   /* ------------------------------------------------------------ 工作台 */
