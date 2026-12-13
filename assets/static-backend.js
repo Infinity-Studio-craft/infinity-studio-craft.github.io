@@ -13,11 +13,11 @@ const TTL = { login: 600, signup: 900 };
 const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-mail-dev%',
+  mail: '%key-infinity-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-ai-dev%',
+  ai: '%key-infinity-dev%',
 };
-const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', '%key-mail-dev%', '%key-ai-dev%'];
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%'];
 
 function passwordOk(user, password) {
   if (!user) return false;
