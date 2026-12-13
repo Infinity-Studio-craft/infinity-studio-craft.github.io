@@ -517,6 +517,67 @@ function boxOf(user) {
   return db.mail[key];
 }
 
+function oauthState() {
+  if (!db.oauth || typeof db.oauth !== 'object') db.oauth = { apps: {}, codes: {}, tokens: {} };
+  if (!db.oauth.apps) db.oauth.apps = {};
+  if (!db.oauth.codes) db.oauth.codes = {};
+  if (!db.oauth.tokens) db.oauth.tokens = {};
+  return db.oauth;
+}
+
+function oauthRandom(size = 24) {
+  const bytes = new Uint8Array(size);
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') window.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < size; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function oauthOwnerOf(user) {
+  return String(user.username || '');
+}
+
+function oauthAppsOf(user) {
+  const state = oauthState();
+  return Object.values(state.apps).filter((app) => app.owner === oauthOwnerOf(user));
+}
+
+function oauthAppView(app) {
+  return {
+    client_id: app.client_id,
+    name: app.name,
+    redirect_uris: app.redirect_uris,
+    secret_hint: app.secret_hint,
+    created_at: app.created_at,
+    consents: app.consents ? Object.keys(app.consents) : [],
+  };
+}
+
+function oauthFindApp(clientId) {
+  return oauthState().apps[String(clientId || '')] || null;
+}
+
+function oauthScopeList(value) {
+  return String(value || 'profile email').split(/[\s,]+/).filter(Boolean);
+}
+
+function oauthProfile(user) {
+  return {
+    sub: String(user.username || ''),
+    username: user.username,
+    name: user.display_name || user.username,
+    email: user.email || '',
+    email_verified: Boolean(user.email_verified),
+    product: user.namespace,
+  };
+}
+
+function oauthPrune() {
+  const state = oauthState();
+  const now = Date.now();
+  Object.entries(state.codes).forEach(([code, item]) => { if (item.expires_at < now) delete state.codes[code]; });
+  Object.entries(state.tokens).forEach(([token, item]) => { if (item.expires_at < now) delete state.tokens[token]; });
+}
+
 function seal(password) {
   const salt = Math.random().toString(36).slice(2, 10);
   return { salt, hash: hash(`${salt}:${password}`) };
@@ -1602,6 +1663,30 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ recovery: codes });
   }
+  if (route === '/api/auth/sso' && method === 'POST') {
+    const targetNs = namespaceOf(body.product || queryProduct);
+    if (targetNs === 'infinity') return bad(400, 'SSO_SAME_NAMESPACE', 'Infinity 账号本身就是登录源');
+    const sourceName = db.sessions.infinity;
+    const source = sourceName ? findUser('infinity', sourceName) : null;
+    if (!source) return bad(401, 'SSO_REQUIRED', '请先用 Infinity 账号登录');
+    let linked = findUser(targetNs, source.username);
+    if (!linked) {
+      let base = String(source.username).toLowerCase().replace(/[^a-z0-9_.-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 32);
+      if (base.length < 3) base = `id-${base}`.slice(0, 32);
+      let candidate = base;
+      let n = 1;
+      while (findUser(targetNs, candidate)) candidate = `${base.slice(0, 27)}-${n++}`;
+      linked = makeUserRecord(targetNs, { username: candidate, displayName: source.display_name || source.username, email: source.email || `${candidate}@infinity.local`, provider: 'infinity' });
+      linked.sso = { from: 'infinity', username: source.username, linked_at: Date.now() };
+      ensureIdentities(linked);
+      db.users[targetNs] = db.users[targetNs] || {};
+      db.users[targetNs][candidate] = linked;
+    }
+    db.sessions[targetNs] = linked.username;
+    save();
+    return ok({ ...sessionPayload(linked), product: body.product || queryProduct, linked: true });
+  }
+
   if (route === '/api/auth/signup' && method === 'POST') {
     if (!verify(body.token, 'signup').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
     if (body.provider === 'microsoft') return json(239, { ok: false, error_code: 'Microsoft Auth', message: '需要额外验证' });
@@ -1846,6 +1931,131 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok(sessionPayload(user));
   }
+  /* ---------------- Infinity OAuth：应用与授权 ---------------- */
+  if (route === '/api/oauth/apps' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ apps: oauthAppsOf(user).map(oauthAppView) });
+  }
+  if (route === '/api/oauth/apps' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const name = String(body.name || '').trim();
+    if (name.length < 2) return bad(422, 'NAME_REQUIRED', '应用名称至少 2 个字');
+    const uris = String(body.redirect_uris || '').split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
+    if (!uris.length) return bad(422, 'REDIRECT_REQUIRED', '至少填写一个回调地址');
+    for (const uri of uris) {
+      let parsed = null;
+      try { parsed = new URL(uri); } catch { parsed = null; }
+      if (!parsed || !/^https?:$/.test(parsed.protocol)) return bad(422, 'BAD_REDIRECT', '回调地址不合法：' + uri);
+    }
+    if (oauthAppsOf(user).length >= 10) return bad(409, 'TOO_MANY_APPS', '每个账号最多 10 个应用');
+    const state = oauthState();
+    const secret = 'inf_sk_' + oauthRandom(24);
+    const app = {
+      client_id: 'inf_' + oauthRandom(10),
+      name: name,
+      redirect_uris: uris,
+      owner: oauthOwnerOf(user),
+      secret: seal(secret),
+      secret_hint: secret.slice(-6),
+      created_at: Date.now(),
+      consents: {},
+    };
+    state.apps[app.client_id] = app;
+    save();
+    return ok({ app: oauthAppView(app), client_secret: secret });
+  }
+  if (route === '/api/oauth/apps/rotate' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const app = oauthFindApp(body.client_id);
+    if (!app || app.owner !== oauthOwnerOf(user)) return bad(404, 'APP_NOT_FOUND', '应用不存在');
+    const secret = 'inf_sk_' + oauthRandom(24);
+    app.secret = seal(secret);
+    app.secret_hint = secret.slice(-6);
+    save();
+    return ok({ app: oauthAppView(app), client_secret: secret });
+  }
+  if (route === '/api/oauth/apps/delete' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const app = oauthFindApp(body.client_id);
+    if (!app || app.owner !== oauthOwnerOf(user)) return bad(404, 'APP_NOT_FOUND', '应用不存在');
+    delete oauthState().apps[app.client_id];
+    save();
+    return ok({ deleted: app.client_id });
+  }
+  if (route === '/api/oauth/authorize' && method === 'GET') {
+    oauthPrune();
+    const app = oauthFindApp(search.get('client_id'));
+    if (!app) return bad(404, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    const redirectUri = String(search.get('redirect_uri') || '');
+    if (!app.redirect_uris.includes(redirectUri)) return bad(400, 'BAD_REDIRECT', 'redirect_uri 不在白名单里');
+    return ok({
+      app: { client_id: app.client_id, name: app.name },
+      redirect_uri: redirectUri,
+      scope: oauthScopeList(search.get('scope')),
+      state: search.get('state') || '',
+      authenticated: Boolean(user),
+      user: user ? oauthProfile(user) : null,
+      consented: Boolean(user && app.consents && app.consents[oauthOwnerOf(user)]),
+    });
+  }
+  if (route === '/api/oauth/authorize/decision' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const app = oauthFindApp(body.client_id);
+    if (!app) return bad(404, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    const redirectUri = String(body.redirect_uri || '');
+    if (!app.redirect_uris.includes(redirectUri)) return bad(400, 'BAD_REDIRECT', 'redirect_uri 不在白名单里');
+    const target = new URL(redirectUri);
+    if (body.state) target.searchParams.set('state', String(body.state));
+    if (String(body.decision || '') !== 'approve') {
+      target.searchParams.set('error', 'access_denied');
+      return ok({ redirect: target.toString() });
+    }
+    const code = 'inf_authorize_' + oauthRandom(20);
+    oauthState().codes[code] = {
+      client_id: app.client_id,
+      redirect_uri: redirectUri,
+      scope: oauthScopeList(body.scope),
+      owner: oauthOwnerOf(user),
+      expires_at: Date.now() + 600000,
+    };
+    app.consents[oauthOwnerOf(user)] = { at: Date.now(), scope: oauthScopeList(body.scope) };
+    save();
+    target.searchParams.set('code', code);
+    return ok({ redirect: target.toString(), code: code });
+  }
+  if (route === '/api/oauth/token' && method === 'POST') {
+    oauthPrune();
+    const app = oauthFindApp(body.client_id);
+    if (!app) return bad(401, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    const secret = String(body.client_secret || '');
+    if (!secret || hash(app.secret.salt + ':' + secret) !== app.secret.hash) return bad(401, 'INVALID_CLIENT', 'client_secret 不正确');
+    if (String(body.grant_type || 'authorization_code') !== 'authorization_code') return bad(400, 'UNSUPPORTED_GRANT', '只支持 authorization_code');
+    const code = oauthState().codes[String(body.code || '')];
+    if (!code) return bad(400, 'INVALID_CODE', '授权码无效或已过期');
+    if (code.client_id !== app.client_id) return bad(400, 'INVALID_CODE', '授权码不属于该应用');
+    if (body.redirect_uri && body.redirect_uri !== code.redirect_uri) return bad(400, 'BAD_REDIRECT', 'redirect_uri 不匹配');
+    delete oauthState().codes[String(body.code)];
+    const accessToken = 'inf_at_' + oauthRandom(28);
+    oauthState().tokens[accessToken] = {
+      owner: code.owner,
+      scope: code.scope,
+      client_id: app.client_id,
+      expires_at: Date.now() + 3600000,
+    };
+    save();
+    return ok({ access_token: accessToken, token_type: 'Bearer', expires_in: 3600, scope: code.scope.join(' ') });
+  }
+  if (route === '/api/oauth/userinfo' && method === 'GET') {
+    oauthPrune();
+    const header = headers.authorization || headers.Authorization || '';
+    const token = header.replace(/^Bearer\s+/i, '').trim();
+    const record = oauthState().tokens[token];
+    if (!record) return bad(401, 'INVALID_TOKEN', '访问令牌无效或已过期');
+    const owner = findUser('infinity', record.owner) || findUser('ai', record.owner) || findUser('mail', record.owner) || findUser('studio', record.owner);
+    if (!owner) return bad(401, 'INVALID_TOKEN', '账号不存在');
+    return ok(oauthProfile(owner));
+  }
+
   if (route === '/api/account/identities' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     return ok({ identities: ensureIdentities(user), providers: { github: { name: 'GitHub', configured: true } }, email_verified: Boolean(user.email_verified) });

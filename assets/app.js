@@ -10,6 +10,7 @@ import { studioApp } from './views/studio.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
 import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
 import { chatView } from './views/chat.js';
+import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 
 function registerProduct(slug) {
   route(`/${slug}`, productPage(slug));
@@ -82,6 +83,9 @@ export function registerRoutes() {
   route('/arc/subscribe/finish', arcFinish);
   route('/arc/console', arcConsole);
   route('/arc/console/docs', arcConsoleDocs);
+
+  route('/oauth/authorize', oauthConsent);
+  route('/oauth/demo', oauthDemo);
 
   route('/account', accountHome);
   route('/account/mydata', myData);

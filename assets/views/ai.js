@@ -1,6 +1,7 @@
 // InfinityAI：产品主页、模型目录、平台、控制台与接口文档。
 
 import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
+import { paintOAuthApps } from './oauthapp.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -144,6 +145,7 @@ const CONSOLE_TABS = [
   ['usage', '用量'],
   ['batch', '批量'],
   ['playground', '试运行'],
+  ['oauth', 'OAuth 应用'],
 ];
 
 function sessionModels() {
@@ -222,6 +224,7 @@ export function aiConsole(root, context) {
   if (tab === 'usage') return paintUsage(host);
   if (tab === 'batch') return paintBatch(host);
   if (tab === 'playground') return paintPlayground(host);
+  if (tab === 'oauth') return paintOAuthApps(host);
   return paintOverview(host, user.plans.ai || 'free');
 }
 

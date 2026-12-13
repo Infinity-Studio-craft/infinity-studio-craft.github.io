@@ -161,6 +161,7 @@ export async function callback(id, { origin, code }) {
 const INFINITY_CLIENTS = new Map([
   ['infinity-portal', process.env.INFINITY_OAUTH_SECRET || 'infinity-portal-local'],
   ['arc-cloud', process.env.ARC_OAUTH_SECRET || 'arc-cloud-local'],
+  ['infinitygame', process.env.INFINITYGAME_OAUTH_SECRET || 'infinitygame-desktop'],
 ]);
 
 export function infinityClientOk(clientId, secret) {

@@ -82,6 +82,10 @@ export async function authEntry(root, context) {
   const sub = segments[0] || '';
   const leaf = segments[1] || '';
 
+  if (flow.mode === 'signup' && flow.key !== 'infinity' && !sub) {
+    navigate(`/signup?redirect=${encodeURIComponent(flow.config.entry)}`, { replace: true });
+    return;
+  }
   if (sub === 'oauth2' && leaf === 'callback') return handleCallback(root, context);
   if (sub === 'oauth' || sub === 'ologin') return renderDelegate(root, context, flow, sub, leaf);
   if (sub === 'timeout') return renderTimeout(root, flow);
@@ -140,6 +144,7 @@ export async function authEntry(root, context) {
     return renderStep1(root, context, flow, { token, timeout, base, check });
   }
   if (kind === 'login' && step === 2) return renderGithubGate(root, context, flow, base);
+  if (kind === 'login' && step === 3 && flow.key !== 'infinity') return renderGithubGate(root, context, flow, base);
   if (kind === 'login' && step === 3) return renderLoginForm(root, context, flow, { token, base });
   if (kind === 'signup' && step === 2) return renderProvider(root, context, flow, { token, base });
   if (kind === 'signup' && step === 3) return renderSignupForm(root, context, flow, { token, base });
@@ -207,6 +212,16 @@ function renderStep1(root, context, flow, { token, timeout, base, check }) {
   tick();
 }
 
+function ssoProduct(key) {
+  if (key === 'platform') return 'ai';
+  if (key === 'arcconsole') return 'arc';
+  return key;
+}
+
+function isStaticSite() {
+  return Boolean(typeof window !== 'undefined' && window.__INFINITY_STATIC__);
+}
+
 function renderGithubGate(root, context, flow, base) {
   root.innerHTML = shell({
     flow,
@@ -216,8 +231,37 @@ function renderGithubGate(root, context, flow, base) {
     body: `<button class="btn primary block" id="authorize">授权并继续</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
-  root.querySelector('#authorize').addEventListener('click', () => {
-    navigate(stepUrl(base, 3, context));
+  const button = root.querySelector('#authorize');
+  const note = document.createElement('div');
+  note.className = 'notice bad';
+  note.hidden = true;
+  button.after(note);
+  button.addEventListener('click', () => {
+    if (flow.key === 'infinity') {
+      navigate(stepUrl(base, 3, context));
+      return;
+    }
+    busy(button, async () => {
+      const product = ssoProduct(flow.key);
+      const redirect = context.query.get('redirect') || flow.config.entry;
+      if (!isStaticSite()) {
+        window.location.assign(`/api/oauth/infinity/start?product=${encodeURIComponent(product)}&redirect=${encodeURIComponent(redirect)}`);
+        return;
+      }
+      const result = await api('/api/auth/sso', { method: 'POST', body: { product } }).catch((error) => ({ status: error.status || 0, data: error.data }));
+      if (result.ok) {
+        await refreshSession();
+        clearFlowTimers(base);
+        navigate(`${base}/finish?redirect=${encodeURIComponent(redirect)}`);
+        return;
+      }
+      if (result.status === 401) {
+        navigate(`/login?redirect=${encodeURIComponent(context.path)}`);
+        return;
+      }
+      note.hidden = false;
+      note.textContent = (result.data && result.data.message) || '无法完成 Infinity 授权，请重试。';
+    });
   });
 }
 
