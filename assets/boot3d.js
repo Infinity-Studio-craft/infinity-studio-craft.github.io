@@ -77,6 +77,7 @@
   ].join('');
   document.head.appendChild(style);
 
+  document.documentElement.dataset.booting = 'on';
   var overlay = document.createElement('div');
   overlay.id = 'boot3d';
   overlay.innerHTML = [
@@ -129,6 +130,7 @@
   function finish() {
     setProgress(100);
     overlay.classList.add('done');
+    delete document.documentElement.dataset.booting;
     setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 720);
   }
   window.__infinityBootDone = finish;

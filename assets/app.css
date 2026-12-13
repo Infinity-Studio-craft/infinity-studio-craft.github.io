@@ -2620,3 +2620,6 @@ html[data-page-era="1"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail
 .chat-item:hover [data-del]{transition-delay:0s}
 .chat-dock .dock-actions{transition:opacity .22s ease .8s,transform .22s ease .8s}
 .chat-dock:hover .dock-actions,.chat-dock:focus-within .dock-actions{transition-delay:0s}
+
+/* 载入页cover 期间不要闪出三点占位 */
+html[data-booting="on"] #app > .boot { display: none; }

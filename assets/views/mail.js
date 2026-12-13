@@ -12,7 +12,7 @@ const FOLDERS = [
   ['trash', '垃圾箱'],
 ];
 
-const MAIL_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
+const MAIL_BASE = '';
 const SMTP_KEY = 'infinity.mail.smtp';
 const CHANNEL_LIMIT = 5 * 1024 * 1024;
 

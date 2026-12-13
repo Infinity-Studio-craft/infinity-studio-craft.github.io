@@ -120,10 +120,21 @@ async function start() {
   registerRoutes();
   await render();
   installContextMenu();
+  // 等首屏真的有内容再收起载入页，避免中间闪一下三点加载。
   if (typeof window.__infinityBootDone === 'function') {
     const done = window.__infinityBootDone;
     window.__infinityBootDone = null;
-    requestAnimationFrame(() => done());
+    const host = document.getElementById('app');
+    const startedAt = performance.now();
+    const waitForPaint = () => {
+      const ready = host && host.querySelector(':scope > *:not(.boot)');
+      if (ready || performance.now() - startedAt > 2600) {
+        requestAnimationFrame(() => requestAnimationFrame(done));
+        return;
+      }
+      requestAnimationFrame(waitForPaint);
+    };
+    waitForPaint();
   }
 }
 

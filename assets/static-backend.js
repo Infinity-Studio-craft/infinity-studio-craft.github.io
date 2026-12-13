@@ -230,12 +230,12 @@ export function setCloudConfig(config) {
 }
 
 // 两个由服务端持有令牌的同步端点：优先 Cloudflare 上的 Worker。
-const CLOUD_FALLBACK = 'https://37p7lt87mdv4yo5s604.traesite.cn';
+const CLOUD_FALLBACK = '/api/cloud/state';
 let cloudEndpoint = '';
 
 function cloudUrls() {
   const list = [`${CLOUD_API}/state`];
-  list.push(`${CLOUD_FALLBACK}/api/cloud/state`);
+  list.push(CLOUD_FALLBACK);
   return cloudEndpoint ? [cloudEndpoint, ...list.filter((url) => !url.startsWith(cloudEndpoint))] : list;
 }
 
