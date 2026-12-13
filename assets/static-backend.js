@@ -289,9 +289,9 @@ const UPSTREAM_KEY = 'infinity.ai.upstream.v1';
 function readUpstream() {
   try {
     const parsed = JSON.parse(localStorage.getItem(UPSTREAM_KEY) || 'null');
-    return { baseUrl: (parsed && parsed.baseUrl) || '', apiKey: (parsed && parsed.apiKey) || '', model: (parsed && parsed.model) || '' };
+    return { baseUrl: (parsed && parsed.baseUrl) || '', apiKey: (parsed && parsed.apiKey) || '', model: (parsed && parsed.model) || '', provider: (parsed && parsed.provider) || '' };
   } catch {
-    return { baseUrl: '', apiKey: '', model: '' };
+    return { baseUrl: '', apiKey: '', model: '', provider: '' };
   }
 }
 
@@ -301,6 +301,7 @@ function writeUpstream(config) {
   const keepKey = rawKey === null || (rawKey === '' && config && config.keepKey);
   const clean = {
     baseUrl: String((config && config.baseUrl) || '').trim().replace(/\/+$/, ''),
+    provider: String((config && (config.provider || previous.provider)) || '').trim().slice(0, 24),
     apiKey: keepKey ? previous.apiKey : rawKey,
     model: String((config && config.model) || '').trim(),
   };
@@ -314,7 +315,7 @@ function writeUpstream(config) {
 
 function upstreamStatus() {
   const current = readUpstream();
-  return { configured: Boolean(current.baseUrl), managed: 'user', baseUrl: current.baseUrl, model: current.model, hasKey: Boolean(current.apiKey) };
+  return { configured: Boolean(current.baseUrl), managed: 'user', baseUrl: current.baseUrl, model: current.model, provider: current.provider, hasKey: Boolean(current.apiKey) };
 }
 
 const RELAY_KEY = 'infinity.mailrelay.v1';
@@ -1498,6 +1499,25 @@ async function handle(method, pathname, search, body, headers = {}) {
     const saved = writeUpstream(body || {});
     if (!saved) return bad(422, 'BASE_URL_INVALID', '接口地址必须是 http(s) 地址');
     return ok(upstreamStatus());
+  }
+
+  if (route === '/api/ai/upstream/models' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const upstream = readUpstream();
+    const baseUrl = String((body && body.baseUrl) || upstream.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(baseUrl)) return bad(422, 'BASE_URL_INVALID', '接口地址必须是 http(s) 地址');
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/models`, {
+        headers: upstream.apiKey ? { Authorization: `Bearer ${upstream.apiKey}` } : {},
+      });
+    } catch (error) {
+      return bad(502, 'UPSTREAM_UNREACHABLE', `上游不可达：${String(error && error.message ? error.message : error).slice(0, 80)}`);
+    }
+    if (!response.ok) return bad(502, 'UPSTREAM_ERROR', `上游返回 ${response.status}`);
+    const payload = await response.json().catch(() => null);
+    const list = payload && Array.isArray(payload.data) ? payload.data : [];
+    return ok({ models: list.map((item) => String(item.id || '')).filter(Boolean).slice(0, 100) });
   }
 
   if (route === '/api/ai/relay' && method === 'POST') {
