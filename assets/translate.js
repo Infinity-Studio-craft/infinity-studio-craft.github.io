@@ -1517,6 +1517,7 @@ export const PHRASES = {
   "批量缓存读": "Batch cache read",
   "批量缓存写": "Batch cache write",
   "改动即时生效，对所有页面一致。": "Changes apply instantly and everywhere.",
+  "关闭后有 30 天冷却，到期账号彻底删除，该用户名可以重新注册。": "Closing starts a 30-day cooling-off period; afterwards the account is deleted and the username becomes available again.",
 };
 
 export default PHRASES;

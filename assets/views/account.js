@@ -655,7 +655,7 @@ export function closeAccount(root, context) {
     return;
   }
   body.innerHTML = `<h3>最后确认</h3>
-    <div class="notice bad">这一步不可撤销。关闭后同一用户名不能再注册。</div>
+    <div class="notice bad">关闭后有 30 天冷却，到期账号彻底删除，该用户名可以重新注册。</div>
     <div class="row">
       <button class="btn danger" id="do-close">关闭我的账户</button>
       <a class="btn ghost" href="/account">取消</a>
