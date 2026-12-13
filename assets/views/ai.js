@@ -167,6 +167,7 @@ function sessionModels() {
 }
 
 const UPSTREAM_PRESETS = [
+  ['gateway', '本机模型网关', 'http://127.0.0.1:8788/v1', ['']],
   ['deepseek', 'DeepSeek', 'https://api.deepseek.com/v1', ['deepseek-chat', 'deepseek-reasoner']],
   ['moonshot', 'Moonshot', 'https://api.moonshot.cn/v1', ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k']],
   ['openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet']],
