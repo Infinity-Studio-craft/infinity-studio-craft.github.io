@@ -910,6 +910,7 @@ export async function render() {
     if (result && typeof result.then === 'function') await result;
     if (token !== renderToken) return;
     paintFooter();
+    document.documentElement.dataset.rendered = 'on';
     applyLanguage(appearance.language);
     const routeChanged = lastRenderedPath !== path;
     lastRenderedPath = path;

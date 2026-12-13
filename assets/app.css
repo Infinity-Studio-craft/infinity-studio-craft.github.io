@@ -2623,8 +2623,9 @@ html[data-page-era="1"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail
 .chat-dock .dock-actions{transition:opacity .22s ease .8s,transform .22s ease .8s}
 .chat-dock:hover .dock-actions,.chat-dock:focus-within .dock-actions{transition-delay:0s}
 
-/* 载入页cover 期间不要闪出三点占位 */
-html[data-booting="on"] #app > .boot { display: none; }
+/* 载入页与已完成首屏时都不显示三点占位 */
+html[data-booting="on"] #app > .boot,
+html[data-rendered="on"] #app > .boot { display: none; }
 
 /* 命令面板 */
 .cmd-mask{position:fixed;inset:0;z-index:9500;display:flex;align-items:flex-start;justify-content:center;padding-top:14vh;background:rgba(8,10,22,.42);backdrop-filter:blur(6px)}

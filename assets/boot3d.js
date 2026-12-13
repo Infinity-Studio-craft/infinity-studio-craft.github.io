@@ -210,5 +210,15 @@
   }
   window.__infinityBootDone = finish;
   window.__infinityBootProgress = setProgress;
-  setTimeout(function () { if (!overlay.classList.contains('done')) finish(); }, 7000);
+  // 兜底：网络很慢时先别收起载入页，等首屏真有内容或到 15 秒再退场。
+  var guard = 0;
+  var guardTimer = setInterval(function () {
+    guard += 1;
+    var host = document.getElementById('app');
+    var hasContent = host && host.querySelector(':scope > *:not(.boot)');
+    if (hasContent || guard >= 30) {
+      clearInterval(guardTimer);
+      if (!overlay.classList.contains('done')) finish();
+    }
+  }, 500);
 })();
