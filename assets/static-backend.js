@@ -1804,6 +1804,20 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     return ok(sessionPayload(user));
   }
+  if (route === '/api/settings' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ appearance: (user.settings && user.settings.appearance) || null, theme: user.settings.theme || 'system', motion: user.settings.motion || '', language: user.settings.language || 'zh' });
+  }
+  if (route === '/api/settings' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    user.settings = user.settings || {};
+    if (body.appearance && typeof body.appearance === 'object') user.settings.appearance = { ...(user.settings.appearance || {}), ...body.appearance };
+    if (body.theme) user.settings.theme = String(body.theme);
+    if (body.motion) user.settings.motion = String(body.motion);
+    if (body.language) user.settings.language = String(body.language);
+    save();
+    return ok({ appearance: user.settings.appearance || null, theme: user.settings.theme || 'system', motion: user.settings.motion || '', language: user.settings.language || 'zh' });
+  }
   if (route === '/api/account' && method === 'PATCH') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (body.display_name) user.display_name = String(body.display_name).slice(0, 40);

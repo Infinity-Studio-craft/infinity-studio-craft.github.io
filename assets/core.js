@@ -471,7 +471,9 @@ export async function applyUserSettings(session) {
     const recentlySaved = Date.now() - lastLocalSaveAt < 6000;
     if (cloud && typeof cloud === 'object' && cloud.sync && !recentlySaved) {
       const localVersion = appearance.pageVersion;
-      appearance = { ...DEFAULT_APPEARANCE, ...cloud, renderer: 'webgl2', pageVersion: localVersion || PAGE_VERSION, pageVersionPinned: appearance.pageVersionPinned === true };
+      // 云端只补它确实带了的键：没有主题时不能把本地明暗重置成默认。
+      const patch = Object.fromEntries(Object.entries(cloud).filter(([, value]) => value !== undefined && value !== null));
+      appearance = { ...DEFAULT_APPEARANCE, ...appearance, ...patch, renderer: 'webgl2', pageVersion: localVersion || PAGE_VERSION, pageVersionPinned: appearance.pageVersionPinned === true };
       try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
     } else if (!hadLocalAppearance && !cloud) {
       if (user.settings.theme === 'dark') appearance.theme = 'black';

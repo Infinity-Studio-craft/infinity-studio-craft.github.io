@@ -3,29 +3,56 @@
   if (window.__infinityBoot3D) return;
   window.__infinityBoot3D = true;
 
-  var motionOff = false;
-  try {
-    var appearance = JSON.parse(localStorage.getItem('infinity.appearance.v1') || '{}') || {};
-    motionOff = appearance.motion === false || localStorage.getItem('infinity.local.motion') === 'off';
-  } catch (e) { motionOff = false; }
+  var appearance = {};
+  try { appearance = JSON.parse(localStorage.getItem('infinity.appearance.v1') || '{}') || {}; } catch (e) { appearance = {}; }
+  var motionOff = appearance.motion === false || (function () {
+    try { return localStorage.getItem('infinity.local.motion') === 'off'; } catch (e) { return false; }
+  })();
 
+  // 明暗、主色与壁纸跟页面设置保持一致：载入画面就是页面本身的第一帧。
+  var themeName = document.documentElement.dataset.theme || 'default';
+  var isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray', 'midnight'].indexOf(themeName) >= 0
+    || themeName === 'dark';
+  var accent = appearance.accent || (isDark ? '#8b7bff' : '#4f46e5');
+
+  function hexToRgb(hex) {
+    var value = String(hex || '').replace('#', '');
+    if (value.length === 3) value = value[0] + value[0] + value[1] + value[1] + value[2] + value[2];
+    var num = parseInt(value, 16);
+    if (!isFinite(num)) return [0.31, 0.27, 0.9];
+    return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
+  }
+  function mixRgb(a, b, t) {
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  }
+  var accentRgb = hexToRgb(accent);
+  var accentGlow = 'rgba(' + Math.round(accentRgb[0] * 255) + ',' + Math.round(accentRgb[1] * 255) + ',' + Math.round(accentRgb[2] * 255) + ',';
+
+  var wallpaper = appearance.wallpaper || 'none';
+  var wallpaperImage = 'none';
+  if (typeof wallpaper === 'string' && wallpaper.indexOf('data:image/') === 0) wallpaperImage = 'url("' + wallpaper + '")';
+
+  var wallpaperBackground = wallpaperImage === 'none' ? '' : 'linear-gradient(' + (isDark ? 'rgba(6,6,12,.72)' : 'rgba(250,250,255,.78)') + ',' + (isDark ? 'rgba(6,6,12,.86)' : 'rgba(250,250,255,.9)') + '),' + wallpaperImage + ',';
   var style = document.createElement('style');
   style.textContent = [
     '#boot3d{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;',
-    'background:radial-gradient(900px 620px at 50% 42%,rgba(124,92,255,.20),transparent 65%),radial-gradient(700px 520px at 62% 68%,rgba(56,217,255,.13),transparent 68%),#08080f;',
-    'transition:opacity .6s cubic-bezier(.16,.84,.24,1),visibility .6s;color:#eae8fb;font:500 12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}',
-    'html[data-theme="default"] #boot3d{background:radial-gradient(900px 620px at 50% 42%,rgba(96,74,240,.16),transparent 65%),#f7f6ff;color:#241f3a}',
+    'background:' + wallpaperBackground + 'radial-gradient(900px 620px at 50% 42%,' + accentGlow + (isDark ? '.26)' : '.20)') + ',transparent 66%),radial-gradient(640px 480px at 64% 70%,rgba(56,217,255,' + (isDark ? '.12)' : '.16)') + ',transparent 68%),' + (isDark ? '#08080f' : '#f7f6ff') + ';',
+    'transition:opacity .6s cubic-bezier(.16,.84,.24,1),visibility .6s;color:' + (isDark ? '#eae8fb' : '#241f3a') + ';font:500 12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}',
     '#boot3d.done{opacity:0;visibility:hidden;pointer-events:none}',
     '#boot3d canvas{width:min(58vmin,340px);height:min(58vmin,340px);display:block}',
     '#boot3d .b3d-track{position:relative;width:min(30vmin,168px);height:2px;border-radius:2px;background:currentColor;opacity:.14;overflow:hidden}',
     '#boot3d .b3d-track i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#7c5cff,#38d9ff);transition:width .45s ease}',
     '#boot3d .b3d-word{letter-spacing:.34em;text-transform:uppercase;font-size:10.5px;opacity:.55;padding-left:.34em}',
+    '#boot3d .b3d-grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,rgba(127,127,160,.10) 1px,transparent 1px),linear-gradient(to bottom,rgba(127,127,160,.10) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(closest-side at 50% 46%,#000,transparent 78%);-webkit-mask-image:radial-gradient(closest-side at 50% 46%,#000,transparent 78%)}',
+    '#boot3d .b3d-rings{position:absolute;inset:0;pointer-events:none;overflow:hidden}',
+    '#boot3d .b3d-ring{position:absolute;border-radius:50%;border:1px solid ' + accentGlow + '.55);opacity:0;transform:translate(-50%,-50%) scale(.2);animation:b3dRing 760ms cubic-bezier(.15,.65,.2,1) forwards}',
+    '@keyframes b3dRing{0%{opacity:.55;transform:translate(-50%,-50%) scale(.2)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.6)}}',
   ].join('');
   document.head.appendChild(style);
 
   var overlay = document.createElement('div');
   overlay.id = 'boot3d';
-  overlay.innerHTML = '<canvas width="512" height="512"></canvas><div class="b3d-track"><i></i></div><div class="b3d-word">Infinity</div>';
+  overlay.innerHTML = '<div class="b3d-grid"></div><div class="b3d-rings"></div><canvas width="512" height="512"></canvas><div class="b3d-track"><i></i></div><div class="b3d-word">Infinity</div>';
   (document.body || document.documentElement).appendChild(overlay);
 
   var track = overlay.querySelector('.b3d-track i');
@@ -37,6 +64,23 @@
   setProgress(30);
   setTimeout(function () { setProgress(62); }, 260);
   setTimeout(function () { setProgress(84); }, 620);
+
+  // 与页面同一个点击水波：加载画面里点一下也会有同心圆。
+  var rings = overlay.querySelector('.b3d-rings');
+  overlay.addEventListener('pointerdown', function (event) {
+    [1, 0.62].forEach(function (factor, index) {
+      var size = 220 * factor;
+      var ring = document.createElement('span');
+      ring.className = 'b3d-ring';
+      ring.style.left = event.clientX + 'px';
+      ring.style.top = event.clientY + 'px';
+      ring.style.width = size + 'px';
+      ring.style.height = size + 'px';
+      ring.style.animationDelay = (index * 110) + 'ms';
+      rings.appendChild(ring);
+      setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 1000);
+    });
+  });
 
   var canvas = overlay.querySelector('canvas');
   var gl = null;
@@ -127,7 +171,10 @@
   var positions = [];
   var normals = [];
   var tones = [];
-  var colors = [[0.52, 0.39, 1.0], [0.31, 0.62, 1.0], [0.22, 0.86, 0.98]];
+  var deepTone = mixRgb(accentRgb, [0.12, 0.10, 0.34], isDark ? 0.30 : 0.18);
+  var midTone = mixRgb(accentRgb, [0.55, 0.72, 1.0], 0.42);
+  var brightTone = mixRgb(accentRgb, [0.72, 0.94, 1.0], 0.66);
+  var colors = [deepTone, midTone, brightTone];
 
   function toneAt(t) {
     var u = (t / (Math.PI * 2)) % 1;

@@ -2601,3 +2601,22 @@ html[data-page-era="1"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail
   box-shadow: none !important;
 }
 
+
+/* 站内右键菜单 */
+.site-menu{position:fixed;z-index:9000;min-width:188px;padding:6px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--layer) 94%,transparent);backdrop-filter:blur(16px);box-shadow:0 18px 46px rgba(8,10,26,.26);font-size:12.5px}
+.site-menu[hidden]{display:none}
+.site-menu-head{display:flex;align-items:center;justify-content:space-between;padding:4px 8px 6px;color:var(--text-3);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.site-menu-page{font-variant-numeric:tabular-nums}
+.site-menu button{display:block;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.site-menu button:hover{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--text)}
+.site-menu-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.site-menu-foot button{width:auto;padding:5px 8px;font-size:11.5px;color:var(--text-2)}
+.site-menu-dots{display:flex;gap:4px}
+.site-menu-dots i{width:5px;height:5px;border-radius:50%;background:var(--line-strong, rgba(120,120,150,.4))}
+.site-menu-dots i.on{background:var(--accent)}
+
+/* 悬浮 UI 在指针离开后停留 0.8 秒再隐去 */
+.chat-item [data-del]{transition:opacity .22s ease .8s}
+.chat-item:hover [data-del]{transition-delay:0s}
+.chat-dock .dock-actions{transition:opacity .22s ease .8s,transform .22s ease .8s}
+.chat-dock:hover .dock-actions,.chat-dock:focus-within .dock-actions{transition-delay:0s}

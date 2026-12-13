@@ -11,6 +11,7 @@ import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs 
 import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
 import { chatView } from './views/chat.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
+import { installContextMenu } from './contextmenu.js';
 
 function registerProduct(slug) {
   route(`/${slug}`, productPage(slug));
@@ -117,6 +118,7 @@ async function start() {
   await boot();
   registerRoutes();
   await render();
+  installContextMenu();
   if (typeof window.__infinityBootDone === 'function') {
     const done = window.__infinityBootDone;
     window.__infinityBootDone = null;

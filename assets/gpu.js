@@ -260,6 +260,7 @@ export function createGPURenderer() {
   let motion = true;
   let pointerX = 0.5;
   let pointerY = 0.5;
+  let pointerStrengthBase = 0.06;
   let pointerStrength = 0;
   let pointerRadius = 0.08;
   let rippleTrail = false;
@@ -507,7 +508,8 @@ export function createGPURenderer() {
     if (rippleTrail && !wasTrail) quietFrames = 0;
     const depth = Math.min(100, Math.max(0, Number(options.pointerDepthValue) || 0)) / 100;
     const light = Math.min(10, Math.max(1, Number(options.lightScale) || 1));
-    pointerStrength = options.light === false ? 0 : (options.pointerDepth ? 0.1 + depth * 0.34 : 0.06) * light;
+    pointerStrengthBase = options.light === false ? 0 : (options.pointerDepth ? 0.1 + depth * 0.34 : 0.06) * light;
+    pointerStrength = pointerStrengthBase;
     pointerRadius = options.pointerDepth ? 0.035 + depth * 0.12 : 0.1;
     if (window.__INFINITY_GPU__) {
       window.__INFINITY_GPU__.pointerStrength = pointerStrength;
@@ -558,7 +560,7 @@ export function createGPURenderer() {
       window.__INFINITY_GPU__.pointerX = pointerX;
       window.__INFINITY_GPU__.pointerY = pointerY;
     }
-    schedule();
+    restorePointer();
   }
 
   function flash(strength = 1) {
@@ -586,6 +588,12 @@ export function createGPURenderer() {
 
   function resetPointer() {
     pointerStrength = 0;
+    schedule();
+  }
+
+  // 指针回到页面时要把发光强度恢复，否则光晕会永久消失。
+  function restorePointer() {
+    if (pointerStrength < pointerStrengthBase) pointerStrength = pointerStrengthBase;
     schedule();
   }
 
