@@ -96,21 +96,33 @@ export function aiModels(root, context) {
         <div class="row" style="padding:12px 16px;border-bottom:1px solid var(--line)">
           <strong>${esc(family)}</strong><span class="spacer"></span><span class="small faint">${list.length} 个</span>
         </div>
-        <table><thead><tr><th>模型</th><th class="num">上下文</th><th>思考档位</th><th>过程</th><th>开源</th><th></th></tr></thead><tbody>
+        <div style="overflow:auto"><table><thead><tr>
+          <th>模型</th><th>上下文</th><th class="num">输入</th><th class="num">输出</th><th class="num">缓存读</th><th class="num">缓存写</th><th class="num">缓存存</th><th class="num">批量输入</th><th class="num">批量输出</th><th class="num">批量缓存读</th><th class="num">批量缓存写</th><th>思考档位</th><th>开源</th><th></th>
+        </tr></thead><tbody>
           ${list.map((model) => {
             const allowed = access.size === 0 || access.has(model.id);
+            const price = model.price || {};
+            const num = (value) => (value === undefined || value === null ? '—' : String(value));
             return `<tr>
               <td><span class="mono">${esc(model.id)}</span> ${allowed ? '<span class="badge ok">可用</span>' : '<span class="badge">需要更高规格</span>'}</td>
               <td class="num">${Math.round(model.ctx / 1024)}K</td>
-              <td class="small muted">${model.thinking.join(' / ')}</td>
-              <td>${model.process ? '可见' : '不展示'}</td>
+              <td class="num">${num(price.in)}</td>
+              <td class="num">${num(price.out)}</td>
+              <td class="num">${num(price.cacheRead)}</td>
+              <td class="num">${num(price.cacheWrite)}</td>
+              <td class="num">${num(price.cacheStore)}</td>
+              <td class="num">${num(price.batchIn)}</td>
+              <td class="num">${num(price.batchOut)}</td>
+              <td class="num">${num(price.batchCacheRead)}</td>
+              <td class="num">${num(price.batchCacheWrite)}</td>
+              <td class="small muted">${model.thinking.join('/')}</td>
               <td>${model.open ? '是' : '否'}</td>
               <td class="num">${allowed ? `<a class="btn sm" href="/ai/chat?model=${encodeURIComponent(model.id)}">对话</a>` : '<a class="btn sm ghost" href="/ai/subscribe">升级</a>'}</td>
             </tr>`;
           }).join('')}
-        </tbody></table>
+        </tbody></table></div>
       </div>`).join('')}
-      <div class="notice">模型名区分大小写，例如 <span class="mono">Arc-1.5 Max</span> 中间有空格。规格不包含某个模型时，接口会回落到同规格下最接近的模型并标注降档。</div>
+      <div class="small faint">价格单位：元 / 百万 token（缓存存为元 / Mtok·小时）。</div>
     </div>`;
   document.title = '模型 · InfinityAI';
 }

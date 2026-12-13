@@ -1506,6 +1506,16 @@ export const PHRASES = {
   "请输入兑换码": "Enter a redeem code",
   "兑换失败": "Redemption failed",
   "已开通": "Activated",
+  "不受规格与额度限制": "No plan or quota limits",
+  "15 个模型全部可用，额度与订阅可自行调整，思考过程按模型档位全量返回。": "All 15 models are available; quotas and plans are adjustable and reasoning returns in full.",
+  "价格单位：元 / 百万 token（缓存存为元 / Mtok·小时）。": "Prices per million tokens (cache storage per Mtok-hour).",
+  "缓存读": "Cache read",
+  "缓存写": "Cache write",
+  "缓存存": "Cache store",
+  "批量输入": "Batch in",
+  "批量输出": "Batch out",
+  "批量缓存读": "Batch cache read",
+  "批量缓存写": "Batch cache write",
 };
 
 export default PHRASES;

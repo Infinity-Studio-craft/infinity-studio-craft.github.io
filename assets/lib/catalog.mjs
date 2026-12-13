@@ -136,7 +136,7 @@ export const MODEL_CATALOG = [
   { id: 'Genius1-Max', family: 'Genius', tier: 'pro', ctx: 1048576, open: false, thinking: ['off', 'low', 'high', 'xhigh', 'max', 'full'], price: { in: 15, out: 50, cacheRead: 2, cacheWrite: 0.2, cacheStore: 7.5, batchIn: 7.5, batchOut: 25, batchCacheRead: 1 }, factor: 1.8 },
   { id: 'Genius1.2-Flash', family: 'Genius', tier: 'basic', ctx: 524288, open: true, thinking: ['off', 'low', 'high', 'max'], price: { in: 1, out: 5, cacheRead: 0.1, cacheWrite: 0.1, cacheStore: 1, batchIn: 0.5, batchOut: 2.5, batchCacheRead: 0.05 }, factor: 0.45 },
   { id: 'Genius1.2', family: 'Genius', tier: 'pro', ctx: 1048576, open: false, thinking: ['off', 'low', 'high', 'xhigh', 'max'], price: { in: 2, out: 5, cacheRead: 0.25, cacheWrite: 0.1, cacheStore: 2.5, batchIn: 1, batchOut: 2.5, batchCacheRead: 0.125, batchCacheWrite: 0.05 }, factor: 0.95 },
-  { id: 'Genius1.2-Pro', family: 'Genius', tier: 'pro', ctx: 1048576, open: false, hidden: true, thinking: ['off', 'low', 'high', 'xhigh', 'max'], price: { in: 5, out: 15, cacheRead: 0.5, cacheWrite: 0.25, cacheStore: 2.5, batchIn: 2.5, batchOut: 7.5, batchCacheRead: 0.25 }, factor: 1.33 },
+  { id: 'Genius1.2-Pro', family: 'Genius', tier: 'pro', ctx: 1048576, open: false, hidden: false, thinking: ['off', 'low', 'high', 'xhigh', 'max'], price: { in: 5, out: 15, cacheRead: 0.5, cacheWrite: 0.25, cacheStore: 2.5, batchIn: 2.5, batchOut: 7.5, batchCacheRead: 0.25 }, factor: 1.33 },
   { id: 'Genius1.2-Max', family: 'Genius', tier: 'pro', ctx: 1048576, open: false, thinking: ['off', 'low', 'high', 'xhigh', 'max', 'full'], price: { in: 15, out: 35, cacheRead: 1.5, cacheWrite: 0.5, cacheStore: 5, batchIn: 7.5, batchOut: 17.5, batchCacheRead: 0.75 }, factor: 1.67 },
   { id: 'Arc-1', family: 'Arc', tier: 'proplus', ctx: 1048576, open: false, thinking: ['off', 'low', 'high', 'xhigh', 'max', 'full'], price: { in: 5, out: 10, cacheRead: 0.5, cacheWrite: 0.05, cacheStore: 1, batchIn: 2.5, batchOut: 5, batchCacheRead: 0.25 }, factor: 2.67 },
   { id: 'Arc-1 Max', family: 'Arc', tier: 'proplus', ctx: 1048576, open: false, thinking: ['off', 'low', 'high', 'xhigh', 'max', 'full'], price: { in: 10, out: 25, cacheRead: 1, cacheWrite: 0.25, cacheStore: 2.5, batchIn: 5, batchOut: 12.5, batchCacheRead: 0.5 }, factor: 3.33 },
@@ -169,6 +169,8 @@ export function publicModel(m) {
     ctx: m.ctx,
     open: m.open,
     thinking: m.thinking,
+    price: m.price,
+    factor: m.factor,
     process: !m.hidden && (!m.thinking.includes('full') || m.id === 'Think-1' || m.id === 'Think-1 Max'),
   };
 }

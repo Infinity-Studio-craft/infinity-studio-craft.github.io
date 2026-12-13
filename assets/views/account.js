@@ -94,6 +94,19 @@ export function accountHome(root, context) {
       </div>
     </div>
 
+    ${user.role === 'developer' ? `<div class="card dev-panel stack">
+      <div class="row"><strong>开发者</strong><span class="badge accent">DEV</span><span class="spacer"></span><span class="small faint">不受规格与额度限制</span></div>
+      <div class="row wrap">
+        <a class="btn sm primary" href="/ai/platform/console">控制台</a>
+        <a class="btn sm" href="/ai/platform/console/redeem">兑换码</a>
+        <a class="btn sm" href="/ai/platform/console/oauth">OAuth 应用</a>
+        <a class="btn sm" href="/ai/models">全部模型</a>
+        <a class="btn sm" href="/account/settings">账号与安全</a>
+        <a class="btn sm" href="/account/settings/page">页面设置</a>
+      </div>
+      <div class="small faint">15 个模型全部可用，额度与订阅可自行调整，思考过程按模型档位全量返回。</div>
+    </div>` : ''}
+
     <div class="grid cols-3">
       ${PRODUCT_PLANS.map(([key, label]) => `<div class="card tight">
         <div class="row"><span class="small muted">${esc(label)}</span><span class="spacer"></span>${planBadge(user.plans[key])}</div>

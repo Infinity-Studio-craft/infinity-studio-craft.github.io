@@ -97,8 +97,9 @@ export async function authEntry(root, context) {
     step = Number.isFinite(parsed) && parsed >= 1 && parsed <= 4 ? parsed : 1;
   }
 
-  if (kind === 'login' && step === 1 && context.user && context.query.get('reauth') !== '1') {
-    navigate(`${base}/finish?redirect=${encodeURIComponent(flow.config.entry)}`, { replace: true });
+  // 已经登录过的人不需要再走一遍 Infinity OAuth（除非明确要求重新验证或在绑定身份）。
+  if (context.user && context.query.get('reauth') !== '1' && !flow.segments.includes('bind')) {
+    navigate(flow.config.entry, { replace: true });
     return;
   }
 

@@ -2779,7 +2779,9 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/ai/models') {
     const slot = queryProduct === 'studio' ? 'studio' : 'ai';
     const plan = user ? (user.plans[slot] || 'free') : 'free';
-    return ok({ plan, models: modelsForPlan(plan), all: MODEL_CATALOG.map(publicModel) });
+    // 开发者账号不按规格裁剪：全部模型可用。
+    const models = user && user.unlimited ? MODEL_CATALOG.map(publicModel) : modelsForPlan(plan);
+    return ok({ plan, unlimited: Boolean(user && user.unlimited), models, all: MODEL_CATALOG.map(publicModel) });
   }
   if (route === '/api/arc/instances' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');

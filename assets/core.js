@@ -943,6 +943,8 @@ function paintHeader(path) {
   const header = document.getElementById('site-header');
   if (!header) return;
   const user = state.session && state.session.authenticated ? state.session.user : null;
+  if (user && user.role === 'developer') document.documentElement.dataset.dev = 'on';
+  else delete document.documentElement.dataset.dev;
   const version = activeVersion();
   const links = [
     ['/mail', 'Mail', '/mail'],
@@ -967,6 +969,7 @@ function paintHeader(path) {
         </svg>
         <span class="msg-count" hidden>0</span>
       </button>
+      ${user && user.role === 'developer' ? '<a class="dev-chip" href="/ai/platform/console" title="开发者控制台">DEV</a>' : ''}
       ${user
         ? `<a class="row user-chip" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}

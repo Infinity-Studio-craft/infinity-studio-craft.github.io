@@ -2635,3 +2635,11 @@ html[data-booting="on"] #app > .boot { display: none; }
 .cmd-hint{font-size:11px;color:var(--text-3)}
 .cmd-empty{padding:18px;text-align:center;color:var(--text-3);font-size:12.5px}
 .cmd-foot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--line);color:var(--text-3);font-size:11px}
+
+/* 开发者账号的专属标记 */
+.dev-chip{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--accent) 46%,transparent);background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font:600 10px/1 ui-monospace,monospace;letter-spacing:.12em;text-decoration:none}
+.dev-chip:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+html[data-dev="on"] #site-header{border-bottom-color:color-mix(in srgb,var(--accent) 34%,var(--line))}
+
+/* 开发者面板 */
+.dev-panel{border-color:color-mix(in srgb,var(--accent) 34%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 9%,var(--layer)),var(--layer))}
