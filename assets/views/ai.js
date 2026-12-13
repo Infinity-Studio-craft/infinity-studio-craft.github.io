@@ -167,13 +167,12 @@ function sessionModels() {
 }
 
 const UPSTREAM_PRESETS = [
-  ['gateway', '本机模型网关', 'http://127.0.0.1:8788/v1', ['']],
+  ['vibex', 'VibeX / RunningHub', 'https://vibex.runninghub.cn/vc', ['qwen3.8max']],
   ['deepseek', 'DeepSeek', 'https://api.deepseek.com/v1', ['deepseek-chat', 'deepseek-reasoner']],
   ['moonshot', 'Moonshot', 'https://api.moonshot.cn/v1', ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k']],
   ['openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet']],
   ['openai', 'OpenAI', 'https://api.openai.com/v1', ['gpt-4o-mini', 'gpt-4o']],
   ['groq', 'Groq', 'https://api.groq.com/openai/v1', ['llama-3.3-70b-versatile']],
-  ['ollama', 'Ollama 本地', 'http://127.0.0.1:11434/v1', ['llama3.1', 'qwen2.5']],
   ['custom', '自定义', '', []],
 ];
 
@@ -282,7 +281,7 @@ function paintRedeemCodes(host) {
   host.innerHTML = `
     <div class="stack">
       <div class="card stack">
-        <div class="row"><h3 style="margin:0">订阅兑换码</h3><span class="spacer"></span><span class="small faint">一次性使用</span></div>
+        <div class="row"><h3 style="margin:0">订阅兑换码</h3><span class="spacer"></span><span class="small faint" id="rc-total"></span></div>
         <div class="grid cols-3">
           <label class="field"><span>产品</span><select id="rc-product"><option value="mail">Mail</option><option value="studio">Studio</option><option value="ai">InfinityAI</option></select></label>
           <label class="field"><span>规格</span><select id="rc-plan">${['go', 'pro', 'proplus', 'ultra', 'max'].map((id) => `<option value="${id}">${id.toUpperCase()}</option>`).join('')}</select></label>
@@ -291,26 +290,73 @@ function paintRedeemCodes(host) {
         <div class="row"><button class="btn primary" id="rc-create">生成</button><span class="small faint" id="rc-state"></span></div>
         <div id="rc-result"></div>
       </div>
-      <div class="card" style="padding:0;overflow:auto" id="rc-list"></div>
+      <div class="card stack">
+        <div class="row wrap">
+          <h3 style="margin:0">全部兑换码</h3>
+          <span class="spacer"></span>
+          <select id="rc-filter" style="width:auto">
+            <option value="">全部状态</option>
+            <option value="active">可用</option>
+            <option value="disabled">已停用</option>
+            <option value="used">已兑换</option>
+          </select>
+        </div>
+        <div id="rc-list" style="overflow:auto"></div>
+      </div>
     </div>`;
 
   const result = host.querySelector('#rc-result');
   const list = host.querySelector('#rc-list');
+  const filter = host.querySelector('#rc-filter');
+  let codes = [];
+
+  const statusBadge = (item) => (item.status === 'used'
+    ? `<span class="badge ok">已兑换</span>`
+    : item.status === 'disabled'
+      ? '<span class="badge">已停用</span>'
+      : '<span class="badge accent">可用</span>');
 
   const paint = async () => {
     const response = await api('/api/dev/redeem-codes').catch(() => null);
-    const codes = (response && response.data && response.data.codes) || [];
-    list.innerHTML = codes.length
-      ? `<table><thead><tr><th>码</th><th>产品</th><th>规格</th><th>状态</th><th>创建</th></tr></thead><tbody>
-        ${codes.map((item) => `<tr>
-          <td class="mono small">${esc(item.code)}</td>
-          <td>${esc(item.product)}</td>
-          <td>${esc(item.plan)}</td>
-          <td>${item.used_by ? `已用 · ${esc(item.used_by)}` : '未使用'}</td>
-          <td class="small faint">${fmtDateTime(item.created_at)}</td>
-        </tr>`).join('')}
-      </tbody></table>`
-      : '<div class="empty" style="border:none">还没有兑换码</div>';
+    codes = (response && response.data && response.data.codes) || [];
+    host.querySelector('#rc-total').textContent = `共 ${codes.length} 个`;
+    const keyword = filter.value;
+    const shown = keyword ? codes.filter((item) => item.status === keyword) : codes;
+    if (!shown.length) {
+      list.innerHTML = '<div class="empty" style="border:none">还没有兑换码</div>';
+      return;
+    }
+    list.innerHTML = `<table><thead><tr><th>码</th><th>产品</th><th>规格</th><th>状态</th><th>兑换人</th><th>创建</th><th></th></tr></thead><tbody>
+      ${shown.map((item) => `<tr>
+        <td class="mono small">${esc(item.code)}</td>
+        <td>${esc(item.product)}</td>
+        <td>${esc(item.plan)}</td>
+        <td>${statusBadge(item)}</td>
+        <td class="small">${item.used_by ? esc(item.used_by) : '—'}</td>
+        <td class="small faint">${fmtDateTime(item.created_at)}</td>
+        <td class="row" style="gap:6px">
+          ${item.status === 'used' ? '' : `<button class="btn sm" data-toggle="${esc(item.code)}" data-next="${item.status === 'disabled' ? 'enable' : 'disable'}">${item.status === 'disabled' ? '启用' : '停用'}</button>`}
+          <button class="btn sm danger" data-delete="${esc(item.code)}">删除</button>
+        </td>
+      </tr>`).join('')}
+    </tbody></table>`;
+
+    list.querySelectorAll('[data-toggle]').forEach((button) => {
+      button.addEventListener('click', () => busy(button, async () => {
+        const response2 = await api('/api/dev/redeem-codes/update', { method: 'POST', body: { code: button.dataset.toggle, action: button.dataset.next } }).catch((error) => error);
+        if (!response2 || !response2.ok) { toast((response2 && response2.data && response2.data.message) || '操作失败', 'bad'); return; }
+        toast(button.dataset.next === 'disable' ? '已停用' : '已启用', 'ok');
+        paint();
+      }));
+    });
+    list.querySelectorAll('[data-delete]').forEach((button) => {
+      button.addEventListener('click', () => busy(button, async () => {
+        const response2 = await api('/api/dev/redeem-codes/update', { method: 'POST', body: { code: button.dataset.delete, action: 'delete' } }).catch((error) => error);
+        if (!response2 || !response2.ok) { toast('删除失败', 'bad'); return; }
+        toast('已删除', 'ok');
+        paint();
+      }));
+    });
   };
 
   host.querySelector('#rc-create').addEventListener('click', async (event) => {
@@ -332,6 +378,7 @@ function paintRedeemCodes(host) {
     });
   });
 
+  filter.addEventListener('change', paint);
   paint();
 }
 

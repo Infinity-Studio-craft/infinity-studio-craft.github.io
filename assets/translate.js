@@ -1518,6 +1518,15 @@ export const PHRASES = {
   "批量缓存写": "Batch cache write",
   "改动即时生效，对所有页面一致。": "Changes apply instantly and everywhere.",
   "关闭后有 30 天冷却，到期账号彻底删除，该用户名可以重新注册。": "Closing starts a 30-day cooling-off period; afterwards the account is deleted and the username becomes available again.",
+  "全部兑换码": "All redeem codes",
+  "全部状态": "All statuses",
+  "已停用": "Disabled",
+  "已兑换": "Redeemed",
+  "兑换人": "Redeemed by",
+  "停用": "Disable",
+  "启用": "Enable",
+  "共": "Total",
+  "VibeX / RunningHub": "VibeX / RunningHub",
 };
 
 export default PHRASES;

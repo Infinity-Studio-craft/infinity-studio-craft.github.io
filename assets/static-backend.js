@@ -1962,6 +1962,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!raw) return bad(422, 'CODE_REQUIRED', '请输入兑换码');
     const entry = db.redeem[raw];
     if (!entry) return bad(404, 'CODE_NOT_FOUND', '兑换码不存在');
+    if (entry.disabled) return bad(409, 'CODE_DISABLED', '兑换码已停用');
     if (entry.used_by) return bad(409, 'CODE_USED', '兑换码已被使用');
     if (!PLAN_IDS.includes(entry.plan)) return bad(422, 'INVALID_PLAN', '兑换码目标规格无效');
     entry.used_by = `${user.namespace}:${user.username}`;
@@ -1974,11 +1975,45 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ subscription: { product: entry.product, plan: entry.plan }, user: publicUser(user) });
   }
 
+  if (route === '/api/dev/redeem-codes/update' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有发布权限');
+    const code = String(body.code || '').trim().toUpperCase();
+    const entry = (db.redeem || {})[code];
+    if (!entry) return bad(404, 'CODE_NOT_FOUND', '兑换码不存在');
+    const action = String(body.action || '');
+    if (action === 'delete') {
+      delete db.redeem[code];
+      save();
+      return ok({ deleted: code });
+    }
+    if (action === 'disable') {
+      if (entry.used_by) return bad(409, 'CODE_USED', '已兑换的码不能停用');
+      entry.disabled = true;
+    } else if (action === 'enable') {
+      entry.disabled = false;
+    } else {
+      return bad(422, 'UNKNOWN_ACTION', '未知操作');
+    }
+    save();
+    return ok({ code, disabled: Boolean(entry.disabled), used_by: entry.used_by || null });
+  }
+
   if (route === '/api/dev/redeem-codes' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '没有发布权限');
-    const codes = Object.values(db.redeem || {}).sort((a, b) => b.created_at - a.created_at).slice(0, 40);
-    return ok({ codes });
+    const all = Object.values(db.redeem || {}).sort((a, b) => b.created_at - a.created_at);
+    const view = (entry) => ({
+      code: entry.code,
+      product: entry.product,
+      plan: entry.plan,
+      disabled: Boolean(entry.disabled),
+      used_by: entry.used_by || null,
+      used_at: entry.used_at || 0,
+      created_at: entry.created_at,
+      status: entry.used_by ? 'used' : entry.disabled ? 'disabled' : 'active',
+    });
+    return ok({ codes: all.slice(0, 200).map(view), total: all.length });
   }
 
   if (route === '/api/dev/redeem-codes' && method === 'POST') {
