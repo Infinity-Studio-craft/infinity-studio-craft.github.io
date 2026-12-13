@@ -1891,6 +1891,8 @@ async function handle(method, pathname, search, body, headers = {}) {
     user.usage.mail.sent = (user.usage.mail.sent || 0) + 1;
     save();
     const delivery = await deliverToCloud(user, body.to, item);
+    item.delivery = delivery;
+    save();
     return ok({ item, delivery });
   }
 

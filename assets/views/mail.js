@@ -144,6 +144,7 @@ export async function mailApp(root, context) {
           <span class="small faint">${esc(fmtDate(item.date))}</span></div>
         <div class="subject">${esc(item.subject)}</div>
         <div class="small muted">${esc(item.from.name)} &lt;${esc(item.from.email)}&gt; → ${item.to.map((to) => esc(to.email)).join(', ')}</div>
+        ${item.folder === 'sent' ? `<div class="small"><span class="badge ${item.delivery === 'queued' ? 'warn' : 'ok'}">${esc(item.delivery === 'cloud' ? '已写入云端信箱' : item.delivery === 'smtp' ? '已通过 SMTP 发出' : item.delivery === 'local' ? '已投递站内' : '待投递')}</span></div>` : ''}
         ${item.attachments.length ? `<div class="row wrap">${item.attachments.map((file) => (file.data
           ? `<a class="badge accent" download="${esc(file.name)}" href="${esc(file.data)}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</a>`
           : `<span class="badge">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`)).join('')}</div>` : ''}
