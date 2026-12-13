@@ -545,10 +545,10 @@ export function payPage(product) {
       }
       cardHost.innerHTML = `<form class="stack" id="card-form" style="gap:8px">
         <div class="row" style="justify-content:space-between"><strong>银行卡</strong><span class="small faint">仅保存后四位</span></div>
-        <label class="field"><span class="required">卡号</span><input name="number" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242"></label>
+        <label class="field"><span class="required">卡号</span><input name="number" inputmode="numeric" autocomplete="cc-number"></label>
         <div class="grid cols-2">
-          <label class="field"><span class="required">有效期</span><input name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="12/28"></label>
-          <label class="field"><span class="required">安全码</span><input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123"></label>
+          <label class="field"><span class="required">有效期</span><input name="expiry" inputmode="numeric" autocomplete="cc-exp"></label>
+          <label class="field"><span class="required">安全码</span><input name="cvc" inputmode="numeric" autocomplete="cc-csc"></label>
         </div>
         <label class="field"><span>持卡人</span><input name="name" autocomplete="cc-name"></label>
         <div class="row"><button class="btn primary" type="submit">绑定银行卡</button></div>

@@ -1,6 +1,6 @@
 ﻿// 账户：主页、个人信息、设置、关闭账户、个人空间与项目。
 
-import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks } from '../core.js';
+import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser, sectionHead, mountChunks, state, refreshSession } from '../core.js';
 import * as repo from '../repo-cloud.js';
 import { renderMarkdown } from '../markdown.js';
 
@@ -55,12 +55,32 @@ export function accountHome(root, context) {
   const ai = usage.ai || {};
   const mailUsage = usage.mail || {};
   const quotas = user.quotas || {};
+  const reopen = root.querySelector('#closure-reopen');
+  if (reopen) {
+    reopen.addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/account/reopen', { method: 'POST' });
+        if (!response.ok) { toast((response.data && response.data.message) || '恢复失败', 'bad'); return; }
+        await refreshSession();
+        toast('账户已恢复', 'ok');
+        navigate('/account');
+      });
+    });
+  }
+
   const usedOf = (product, key) => Number((((quotas[product] || {}).usage) || {})[key] || 0);
   const limitOf = (product, key) => {
     const value = (((quotas[product] || {}).limits) || {})[key];
     return value === undefined ? '—' : value < 0 ? '∞' : value;
   };
+  const closure = state.session && state.session.closure;
   root.innerHTML = layout('home', `
+    ${closure ? `<div class="card" id="closure-banner" style="border-color:var(--warn, #b45309)">
+      <h3>账户已关闭</h3>
+      <div class="small muted">关闭时间 ${esc(fmtDate(closure.closed_at))}，${esc(String(Math.max(0, Math.ceil((closure.reopen_deadline - Date.now()) / 86400000))))} 天后（${esc(fmtDate(closure.reopen_deadline))}）将永久清理。</div>
+      <div class="small faint">在冷却期内完成本人验证并登录后，可以随时取消关闭。</div>
+      <div class="row"><button class="btn primary" id="closure-reopen">取消关闭并恢复账户</button></div>
+    </div>` : ''}
     <div class="card">
       <div class="profile-head">
         <span class="avatar">${esc((user.display_name || user.username).slice(0, 1).toUpperCase())}</span>
@@ -140,7 +160,7 @@ export function myDataEdit(root, context) {
     <form class="card stack" id="profile-form">
       <label class="field"><span>显示名称</span><input name="display_name" value="${esc(user.display_name)}" maxlength="40"></label>
       <label class="field"><span>邮箱</span><input name="email" type="email" value="${esc(user.email)}"></label>
-      <label class="field"><span>简介</span><textarea name="bio" maxlength="280" placeholder="一句话介绍自己">${esc(user.bio || '')}</textarea></label>
+      <label class="field"><span>简介</span><textarea name="bio" maxlength="280">${esc(user.bio || '')}</textarea></label>
       <div class="row"><button class="btn primary" type="submit">保存</button><a class="btn ghost" href="/account/mydata">取消</a></div>
     </form>`);
   document.title = '编辑资料 · Infinity.Inc';
@@ -189,6 +209,14 @@ export function settings(root, context) {
     </div>
 
     <div class="card stack" id="security-card">
+      <h3>账号与安全</h3>
+      <div class="small muted">登录密码、验证邮箱与第三方账号都可以有多个，也可以随时解绑。</div>
+      <div id="email-state"></div>
+      <div id="password-state"></div>
+      <div id="identity-state"></div>
+    </div>
+
+    <div class="card stack" id="totp-card">
       <h3>两步验证</h3>
       <div id="totp-state"></div>
     </div>
@@ -323,8 +351,180 @@ export function settings(root, context) {
     }
   }
 
+  paintSecurity(root, user);
   paintTotp(root);
 }
+
+/* -------------------------------------------------------------- 账号与安全 */
+
+const IDENTITY_LABEL = {
+  password: '密码',
+  email: '邮箱',
+  github: 'GitHub',
+  discord: 'Discord',
+  microsoft: 'Microsoft',
+  infinity: 'Infinity',
+};
+
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function paintSecurity(root, user) {
+  const emailHost = root.querySelector('#email-state');
+  const pwdHost = root.querySelector('#password-state');
+  const idHost = root.querySelector('#identity-state');
+  if (!emailHost || !pwdHost || !idHost) return;
+
+  emailHost.innerHTML = `<div class="row" style="justify-content:space-between;align-items:flex-start">
+    <div>
+      <div class="small muted">验证邮箱</div>
+      <div>${esc(user.email || '未绑定')} ${user.email_verified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">未验证</span>'}</div>
+    </div>
+    <div class="row" style="gap:6px">
+      <input id="email-target" placeholder="换一个邮箱" style="max-width:190px">
+      <button class="btn sm" id="email-send">发送验证码</button>
+    </div>
+  </div>
+  <div id="email-verify-box" class="row" style="gap:8px" hidden>
+    <input id="email-code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" style="max-width:150px">
+    <button class="btn primary sm" id="email-verify">确认验证</button>
+  </div>
+  <div class="small faint" id="email-hint"></div>`;
+
+  emailHost.querySelector('#email-send').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const value = emailHost.querySelector('#email-target').value.trim();
+      const response = await api('/api/auth/email/code', { method: 'POST', body: value ? { email: value } : {} });
+      if (!response.ok) { toast(response.data.message || '验证码发送失败', 'bad'); return; }
+      emailHost.querySelector('#email-verify-box').hidden = false;
+      emailHost.querySelector('#email-hint').textContent =
+        response.data.delivery === 'local' ? '验证码已投递到站内信箱，可在 Infinity Mail 查看。'
+          : response.data.delivery === 'smtp' ? '验证码已通过邮件发出。'
+            : '没有可用的发送通道，验证码已记入服务端待投递队列。';
+      toast('验证码已发送', 'ok');
+    });
+  });
+
+  emailHost.querySelector('#email-verify').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const value = emailHost.querySelector('#email-target').value.trim();
+      const code = emailHost.querySelector('#email-code').value.trim();
+      const response = await api('/api/auth/email/verify', { method: 'POST', body: { email: value || user.email, code } });
+      if (!response.ok) { toast(response.data.message || '验证失败', 'bad'); return; }
+      const { refreshSession } = await import('../core.js');
+      await refreshSession();
+      toast('邮箱已验证', 'ok');
+      paintSecurity(root, response.data.user);
+    });
+  });
+
+  pwdHost.innerHTML = `<div class="stack" style="gap:8px">
+    <div class="small muted">修改密码</div>
+    <div class="grid cols-3">
+      <label class="field"><span>当前密码</span><input type="password" id="pwd-current" autocomplete="current-password"></label>
+      <label class="field"><span>新密码</span><input type="password" id="pwd-next" autocomplete="new-password"></label>
+      <label class="field"><span>确认新密码</span><input type="password" id="pwd-confirm" autocomplete="new-password"></label>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn primary sm" id="pwd-save">保存新密码</button>
+      <button class="btn ghost sm" id="pwd-reset">忘记当前密码，用邮箱验证码重置</button>
+    </div>
+  </div>`;
+
+  pwdHost.querySelector('#pwd-save').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const current = pwdHost.querySelector('#pwd-current').value;
+      const next = pwdHost.querySelector('#pwd-next').value;
+      const confirm = pwdHost.querySelector('#pwd-confirm').value;
+      if (next !== confirm) { toast('两次输入的新密码不一致', 'bad'); return; }
+      const response = await api('/api/auth/password/change', { method: 'POST', body: { current, next } });
+      if (!response.ok) { toast(response.data.message || '修改失败', 'bad'); return; }
+      pwdHost.querySelectorAll('input').forEach((input) => { input.value = ''; });
+      toast('密码已更新', 'ok');
+    });
+  });
+
+  pwdHost.querySelector('#pwd-reset').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const response = await api('/api/auth/password/code', { method: 'POST', body: { email: user.email } });
+      if (!response.ok) { toast('验证码发送失败', 'bad'); return; }
+      const box = document.createElement('div');
+      box.className = 'row';
+      box.style.gap = '8px';
+      box.innerHTML = `<input id="reset-code" placeholder="邮箱验证码" style="max-width:150px">
+        <input id="reset-next" type="password" placeholder="新密码" style="max-width:190px">
+        <button class="btn primary sm" id="reset-confirm">重置密码</button>`;
+      pwdHost.appendChild(box);
+      box.querySelector('#reset-confirm').addEventListener('click', async (event2) => {
+        await busy(event2.currentTarget, async () => {
+          const result = await api('/api/auth/password/reset', {
+            method: 'POST',
+            body: { email: user.email, code: box.querySelector('#reset-code').value.trim(), next: box.querySelector('#reset-next').value },
+          });
+          if (!result.ok) { toast(result.data.message || '重置失败', 'bad'); return; }
+          toast('密码已重置', 'ok');
+          box.remove();
+        });
+      });
+    });
+  });
+
+  const loaded = (await api('/api/account/identities').catch(() => null)) || { data: { identities: user.identities || [] } };
+  const identities = loaded.data.identities || user.identities || [];
+  idHost.innerHTML = `<div class="stack" style="gap:8px">
+    <div class="small muted">登录方式</div>
+    ${identities.map((item) => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:8px">
+      <div><span class="badge">${esc(IDENTITY_LABEL[item.type] || item.type)}</span> <span class="mono small">${esc(item.value)}</span>
+        ${item.verified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">未验证</span>'}
+        ${item.primary ? '<span class="badge">主身份</span>' : ''}</div>
+      ${item.primary ? '' : `<button class="btn sm danger" data-unbind="${esc(item.id)}">解绑</button>`}
+    </div>`).join('')}
+    <div class="row wrap" style="gap:6px">
+      <button class="btn sm" data-bind="password">添加密码</button>
+      <button class="btn sm" data-bind="github">绑定 GitHub</button>
+      <button class="btn sm" data-bind="discord">绑定 Discord</button>
+      <button class="btn sm" data-bind="microsoft">绑定 Microsoft</button>
+      <button class="btn sm" data-bind="infinity">绑定 Infinity</button>
+    </div>
+  </div>`;
+
+  idHost.querySelectorAll('[data-unbind]').forEach((button) => {
+    button.addEventListener('click', async (event) => {
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/account/identities/unbind', { method: 'POST', body: { id: button.dataset.unbind } });
+        if (!response.ok) { toast(response.data.message || '解绑失败', 'bad'); return; }
+        toast('已解绑', 'ok');
+        paintSecurity(root, user);
+      });
+    });
+  });
+
+  idHost.querySelectorAll('[data-bind]').forEach((button) => {
+    button.addEventListener('click', async (event) => {
+      const type = button.dataset.bind;
+      if (type === 'password') {
+        pwdHost.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        pwdHost.querySelector('#pwd-current').focus();
+        return;
+      }
+      await busy(event.currentTarget, async () => {
+        const response = await api('/api/account/identities/bind', { method: 'POST', body: { type } });
+        if (!response.ok) { toast(response.data.message || '该登录方式尚未配置凭据', 'bad'); return; }
+        if (response.data.redirect) window.location.href = response.data.redirect;
+      });
+    });
+  });
+}
+
 
 /* -------------------------------------------------------------- 关闭账户 */
 
@@ -437,7 +637,7 @@ export function projectNew(root, context) {
   root.innerHTML = layout('projects', `
     ${sectionHead('新项目', '项目名之后还能改，标识会跟着走。')}
     <form class="card stack" id="project-form">
-      <label class="field"><span class="required">项目名</span><input name="name" required minlength="2" maxlength="60" placeholder="例如 Infinity Router"></label>
+      <label class="field"><span class="required">项目名</span><input name="name" required minlength="2" maxlength="60"></label>
       <label class="field"><span>描述</span><textarea name="description" maxlength="280" placeholder="这个项目做什么"></textarea></label>
       <label class="field"><span>可见性</span><select name="visibility"><option value="private">私有</option><option value="public">公开</option></select></label>
       <div class="row"><button class="btn primary" type="submit">创建</button><a class="btn ghost" href="/account/myspace">取消</a></div>
@@ -468,7 +668,7 @@ export async function projectDetail(root, context) {
   const project = result.data.project;
   const rawTab = context.params.tab || 'code';
   const tab = rawTab === 'overview' ? 'code' : rawTab;
-  const base = `/account/myspace/project/${id}`;
+  const base = `/project/${id}`;
   const owner = project.owner || user.username;
   const tabs = [
     ['code', '代码', `${base}/code`],
@@ -487,9 +687,7 @@ export async function projectDetail(root, context) {
         <span class="repo-vis">${project.visibility === 'public' ? 'Public' : 'Private'}</span>
       </div>
       <div class="repo-actions">
-        <button class="btn sm" type="button" data-repo-action="watch">Watch</button>
-        <button class="btn sm" type="button" data-repo-action="fork">Fork</button>
-        <button class="btn sm" type="button" data-repo-action="star">Star</button>
+        <a class="btn sm" href="${base}/settings">项目设置</a>
       </div>
     </div>
     <nav class="repo-tabs">
@@ -528,27 +726,6 @@ export async function projectDetail(root, context) {
     if (counter) counter.textContent = `${files.length} 个文件`;
   };
   paintSide([], []);
-
-  const bumpStat = (key) => {
-    const storageKey = `infinity.repo.${key}.${id}`;
-    const next = Number(localStorage.getItem(storageKey) || 0) + 1;
-    try { localStorage.setItem(storageKey, String(next)); } catch { /* 忽略 */ }
-    return next;
-  };
-  const readStat = (key) => {
-    try { return Number(localStorage.getItem(`infinity.repo.${key}.${id}`) || 0); } catch { return 0; }
-  };
-  root.querySelectorAll('[data-repo-action]').forEach((button) => {
-    const key = button.dataset.repoAction;
-    const label = { watch: 'Watch', fork: 'Fork', star: 'Star' }[key];
-    const count = key === 'fork' ? readStat('fork') : readStat(key);
-    if (key !== 'fork') button.textContent = `${label}${count ? ` ${count}` : ''}`;
-    button.addEventListener('click', () => {
-      const value = bumpStat(key);
-      if (key !== 'fork') button.textContent = `${label} ${value}`;
-      toast(key === 'star' ? '已收藏这个项目' : key === 'watch' ? '已开始关注' : '已创建复刻', 'ok');
-    });
-  });
 
   if (tab === 'code') {
     let currentPath = '';
@@ -861,7 +1038,7 @@ export async function projectDetail(root, context) {
     panel.innerHTML = `<div class="repo-stack">
       <div class="repo-issue-head"><strong>反馈</strong><span class="spacer"></span><span class="small faint">${project.feedback.length} 条</span></div>
       <form class="card stack" id="feedback-form">
-        <label class="field"><span class="required">内容</span><textarea name="body" required maxlength="1000" placeholder="哪里好用，哪里卡住"></textarea></label>
+        <label class="field"><span class="required">内容</span><textarea name="body" required maxlength="1000"></textarea></label>
         <label class="field"><span>评分</span><select name="rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
         <div class="row"><button class="btn primary" type="submit">提交反馈</button></div>
       </form>
@@ -964,21 +1141,24 @@ async function paintTotp(root) {
       await busy(event.currentTarget, async () => {
         const response = await api('/api/auth/totp/setup', { method: 'POST' });
         if (!response.ok) { toast('生成失败', 'bad'); return; }
-        const { secret, otpauth, recovery } = response.data;
+        const { secret, otpauth, account } = response.data;
         const box = host.querySelector('#totp-setup');
         box.innerHTML = `<div class="stack" style="gap:10px">
+          <div class="small">账号 <span class="mono">${esc(account || '')}</span></div>
           <div class="small">密钥 <span class="mono">${esc(secret)}</span></div>
           <div class="small faint mono" style="word-break:break-all">${esc(otpauth)}</div>
-          <div><div class="small">恢复码（只显示一次）</div><div class="code" style="white-space:pre-wrap">${recovery.map((code) => esc(code)).join('\n')}</div></div>
+          <div class="small faint">在验证器里添加这个密钥，然后输入当前验证码完成开启；恢复码会在开启后生成，可导出为 infinity-recovery-codes.txt。</div>
           <label class="field"><span>验证码</span><input id="totp-code" inputmode="numeric" maxlength="6"></label>
           <div class="row"><button class="btn primary" id="totp-enable">确认开启</button></div>
         </div>`;
         box.querySelector('#totp-enable').addEventListener('click', async (event2) => {
           await busy(event2.currentTarget, async () => {
             const result = await api('/api/auth/totp/enable', { method: 'POST', body: { code: box.querySelector('#totp-code').value } });
-            if (!result.ok) { toast('验证码不正确', 'bad'); return; }
+            if (!result.ok) { toast(result.data.message || '验证码不正确', 'bad'); return; }
             toast('已开启两步验证', 'ok');
             paintTotp(root);
+            const codes = (result.data.recovery || []).join('\n');
+            if (codes) downloadText('infinity-recovery-codes.txt', `Infinity 恢复码\n账号：${account || ''}\n生成时间：${new Date().toISOString()}\n\n${codes}\n`);
           });
         });
       });
@@ -988,8 +1168,9 @@ async function paintTotp(root) {
 
   host.innerHTML = `<div class="stack" style="gap:10px">
     <div class="row"><span class="badge ok">已开启</span><span class="small muted">登录需要验证码或恢复码</span></div>
+    <div class="small muted">恢复码剩余 <span id="totp-left">-</span> 个</div>
     <label class="field"><span>验证码</span><input id="totp-code" inputmode="numeric" maxlength="6" placeholder="关闭或重新生成时需要"></label>
-    <div class="row"><button class="btn" id="totp-regen">重新生成恢复码</button><button class="btn danger" id="totp-disable">关闭两步验证</button></div>
+    <div class="row"><button class="btn" id="totp-regen">重新生成恢复码</button><button class="btn" id="totp-download">下载恢复码</button><button class="btn danger" id="totp-disable">关闭两步验证</button></div>
     <div id="totp-out"></div>
   </div>`;
 
@@ -1006,7 +1187,20 @@ async function paintTotp(root) {
     await busy(event.currentTarget, async () => {
       const result = await api('/api/auth/recovery/regenerate', { method: 'POST', body: { code: host.querySelector('#totp-code').value } });
       if (!result.ok) { toast('验证码不正确', 'bad'); return; }
-      host.querySelector('#totp-out').innerHTML = `<div class="code" style="white-space:pre-wrap">${result.data.recovery.map((code) => esc(code)).join('\n')}</div>`;
+      const codes = result.data.recovery || [];
+      host.querySelector('#totp-out').innerHTML = `<div class="code" style="white-space:pre-wrap">${codes.map((code) => esc(code)).join('\n')}</div>`;
+      downloadText('infinity-recovery-codes.txt', `Infinity 恢复码\n生成时间：${new Date().toISOString()}\n\n${codes.join('\n')}\n`);
+      const left = host.querySelector('#totp-left');
+      if (left) left.textContent = String(codes.length);
     });
   });
+
+  host.querySelector('#totp-download').addEventListener('click', () => {
+    downloadText('infinity-recovery-codes.txt', 'Infinity 恢复码\n恢复码只在生成时以明文提供，已哈希保存在服务端。\n如需新的恢复码，请用验证码重新生成一次，再保存下载的文件。\n');
+    toast('已下载恢复码说明', 'ok');
+  });
+
+  const status = await api('/api/auth/totp').catch(() => null);
+  const left = host.querySelector('#totp-left');
+  if (left && status && status.data) left.textContent = String(status.data.recovery_remaining ?? 0);
 }

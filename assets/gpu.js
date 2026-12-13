@@ -80,6 +80,8 @@ void main() {
     vec2 delta = (uv - u_drops[i]) * vec2(u_aspect, 1.0);
     height += exp(-dot(delta, delta) / u_radius) * u_strength;
   }
+  if (abs(height) < 0.0018) height = 0.0;
+  if (abs(velocity) < 0.0018) velocity = 0.0;
   outColor = vec4(clamp(height, -1.0, 1.0), clamp(velocity, -1.0, 1.0), 0.0, 1.0);
 }`;
 
@@ -96,7 +98,7 @@ float heightAt(vec2 uv) {
 }
 
 void main() {
-  vec2 p = vec2(gl_FragCoord.x / u_resolution.x, 1.0 - gl_FragCoord.y / u_resolution.y);
+  vec2 p = gl_FragCoord.xy / u_resolution;
   float h = heightAt(p);
   float hx = heightAt(p + vec2(u_texel.x, 0.0)) - heightAt(p - vec2(u_texel.x, 0.0));
   float hy = heightAt(p + vec2(0.0, u_texel.y)) - heightAt(p - vec2(0.0, u_texel.y));
@@ -260,11 +262,15 @@ export function createGPURenderer() {
   let lastDropX = -100;
   let lastDropY = -100;
   let quietFrames = 0;
+  let wavePeak = 0;
+  let waveIdleFrames = 0;
+  let simulationAccumulator = 0;
+  let lastSimulationTime = 0;
+  const simulationStep = 1 / 120;
+  const WAVE_QUIET = 0.0025;
   const drops = [];
   const waveReadback = new Float32Array(480 * 270 * 4);
   const waveBytes = new Uint8Array(480 * 270 * 4);
-  const floatTargets = new Map();
-  let floatTargetsDirty = true;
   let readbackFrame = 0;
   let frame = 0;
   let lastDraw = 0;
@@ -319,11 +325,28 @@ export function createGPURenderer() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  function simulateWaves() {
-    if (!waveProgram || (!rippleTrail && quietFrames > 180)) return false;
+  function simulateWaves(now) {
+    if (!waveProgram || (!rippleTrail && !drops.length && quietFrames > 180)) {
+      simulationAccumulator = 0;
+      lastSimulationTime = 0;
+      return false;
+    }
+    if (!drops.length && wavePeak < WAVE_QUIET) {
+      waveIdleFrames += 1;
+      if (waveIdleFrames > 90) {
+        simulationAccumulator = 0;
+        lastSimulationTime = 0;
+        return false;
+      }
+    } else {
+      waveIdleFrames = 0;
+    }
     ensureWaveTargets();
-    const iterations = trailSpeed < 25 ? 1 : trailSpeed < 70 ? 2 : 3;
-    for (let step = 0; step < iterations; step += 1) {
+    if (!lastSimulationTime) lastSimulationTime = now;
+    simulationAccumulator += Math.min(0.05, (now - lastSimulationTime) / 1000);
+    lastSimulationTime = now;
+    let steps = 0;
+    while (simulationAccumulator >= simulationStep && steps < 6) {
       const write = 1 - waveRead;
       gl.bindFramebuffer(gl.FRAMEBUFFER, waveTargets[write].framebuffer);
       gl.viewport(0, 0, waveWidth, waveHeight);
@@ -333,7 +356,8 @@ export function createGPURenderer() {
       gl.uniform1i(waveUniforms.u_state, 0);
       gl.uniform2f(waveUniforms.u_texel, 1 / waveWidth, 1 / waveHeight);
       gl.uniform1f(waveUniforms.u_speed, 0.12 + trailSpeed / 100 * 0.34);
-      gl.uniform1f(waveUniforms.u_damping, 0.988 - trailSpeed / 100 * 0.012);
+      const settle = now - lastDropAt > 900 ? 0.99 : 1;
+      gl.uniform1f(waveUniforms.u_damping, (0.993 - trailSpeed / 100 * 0.006) * settle);
       gl.uniform1f(waveUniforms.u_strength, 0.04 + trailStrength / 100 * 0.34);
       gl.uniform1f(waveUniforms.u_radius, 0.000018 + trailDepth / 100 * 0.00024);
       gl.uniform1f(waveUniforms.u_aspect, waveWidth / waveHeight);
@@ -343,6 +367,8 @@ export function createGPURenderer() {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       waveRead = write;
       window.__INFINITY_GPU__.waveFrames += 1;
+      simulationAccumulator -= simulationStep;
+      steps += 1;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (rippleTrail) quietFrames = 0;
@@ -352,66 +378,34 @@ export function createGPURenderer() {
 
   const FLOAT_SELECTOR = '.card, .product-tile, .btn, h1, h2, h3, .lede, .repo-row, .mail-item, .chat-item, .stat';
 
-  function refreshFloatTargets() {
-    for (const [node, target] of floatTargets) {
-      if (!node.isConnected) floatTargets.delete(node);
-    }
-    document.querySelectorAll(FLOAT_SELECTOR).forEach((node) => {
-      if (floatTargets.has(node) || node.parentElement?.closest(FLOAT_SELECTOR)) return;
-      const rect = node.getBoundingClientRect();
-      const current = node.style.translate.match(/-?\d+(?:\.\d+)?/g) || ['0', '0'];
-      floatTargets.set(node, {
-        x: (rect.left + rect.width / 2 - Number(current[0] || 0)) / Math.max(1, window.innerWidth),
-        y: 1 - (rect.top + rect.height / 2 - Number(current[1] || 0)) / Math.max(1, window.innerHeight),
-      });
+  function markFloatTargets() {
+    document.querySelectorAll(FLOAT_SELECTOR).forEach((node, index) => {
+      if (node.classList.contains('wave-float') || node.parentElement?.closest('.wave-float')) return;
+      if (node.closest('a, button, input, select, textarea, label, .switch, .segmented')) return;
+      if (node.querySelector('a, button, input, select, textarea')) return;
       node.classList.add('wave-float');
+      node.style.setProperty('--bob-delay', `${((index % 7) * -1.4).toFixed(1)}s`);
+      node.style.setProperty('--bob-range', `${(1.1 + (index % 5) * 0.22).toFixed(2)}px`);
     });
-    floatTargetsDirty = false;
-  }
-
-  function sampleHeight(u, v) {
-    const x = Math.min(waveWidth - 1, Math.max(0, u * (waveWidth - 1)));
-    const y = Math.min(waveHeight - 1, Math.max(0, v * (waveHeight - 1)));
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const x1 = Math.min(waveWidth - 1, x0 + 1);
-    const y1 = Math.min(waveHeight - 1, y0 + 1);
-    const tx = x - x0;
-    const ty = y - y0;
-    const at = (px, py) => waveReadback[(py * waveWidth + px) * 4];
-    const top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx;
-    const bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
-    return top * (1 - ty) + bottom * ty;
-  }
-
-  function applyWaveFloat() {
-    if (floatTargetsDirty) refreshFloatTargets();
-    const amplitude = 0.12 + trailStrength / 100 * 1.65;
-    for (const [node, target] of floatTargets) {
-      const h = sampleHeight(target.x, target.y);
-      const hx = sampleHeight(target.x + 2 / waveWidth, target.y) - sampleHeight(target.x - 2 / waveWidth, target.y);
-      const hy = sampleHeight(target.x, target.y + 2 / waveHeight) - sampleHeight(target.x, target.y - 2 / waveHeight);
-      const dx = Math.max(-8, Math.min(8, hx * 180 * amplitude));
-      const dy = Math.max(-10, Math.min(10, (h + hy * 0.35) * 120 * amplitude));
-      node.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
-    }
-  }
-
-  function resetWaveFloat() {
-    for (const [node] of floatTargets) node.style.translate = '0px 0px';
   }
 
   function readWaveState() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, waveTargets[waveRead].framebuffer);
     gl.readPixels(0, 0, waveWidth, waveHeight, gl.RGBA, gl.FLOAT, waveReadback);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let peak = 0;
     for (let index = 0; index < waveReadback.length; index += 4) {
-      const value = Math.round(128 + Math.max(-1, Math.min(1, waveReadback[index])) * 127);
+      const raw = waveReadback[index];
+      const magnitude = raw < 0 ? -raw : raw;
+      if (magnitude > peak) peak = magnitude;
+      const value = Math.round(128 + Math.max(-1, Math.min(1, raw)) * 127);
       waveBytes[index] = value;
       waveBytes[index + 1] = value;
       waveBytes[index + 2] = value;
       waveBytes[index + 3] = 255;
     }
+    wavePeak = peak;
+    if (window.__INFINITY_GPU__) window.__INFINITY_GPU__.wavePeak = peak;
   }
 
   function renderWaterOverlay(upload = false) {
@@ -443,24 +437,21 @@ export function createGPURenderer() {
   function draw(now) {
     frame = 0;
     if (contextLost || document.hidden) return;
-    if (motion && now - lastDraw < 15.5) {
+    if (now - lastDraw < 15.5) {
       frame = requestAnimationFrame(draw);
       return;
     }
     lastDraw = now;
     resize();
-    const hasWaves = simulateWaves();
+    const hasWaves = simulateWaves(now);
     if (hasWaves) {
       readbackFrame += 1;
       const updated = readbackFrame % 3 === 0;
-      if (updated) {
-        readWaveState();
-        applyWaveFloat();
-      }
-      renderWaterOverlay(updated);
+      if (updated) readWaveState();
+      if (wavePeak < WAVE_QUIET && !drops.length) clearWaterOverlay();
+      else renderWaterOverlay(updated);
     } else {
       clearWaterOverlay();
-      resetWaveFloat();
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -519,15 +510,49 @@ export function createGPURenderer() {
     pointerY = 1 - Math.min(1, Math.max(0, y / Math.max(1, window.innerHeight)));
     if (rippleTrail && waveProgram) {
       const now = performance.now();
-      if (now - lastDropAt > 8 && Math.hypot(x - lastDropX, y - lastDropY) > 5) {
-        drops.push([pointerX, pointerY]);
-        if (drops.length > 32) drops.shift();
+      if (!lastDropAt) {
         lastDropAt = now;
         lastDropX = x;
         lastDropY = y;
+        drops.push([pointerX, pointerY]);
         window.__INFINITY_GPU__.waveDrops += 1;
+        schedule();
+        return;
       }
+      const distance = Math.hypot(x - lastDropX, y - lastDropY);
+      if (distance < 2.5 || (now - lastDropAt < 8 && distance < 10)) return;
+      const count = Math.min(24, Math.max(1, Math.ceil(distance / 3)));
+      for (let index = 1; index <= count; index += 1) {
+        const ratio = index / count;
+        drops.push([
+          (lastDropX + (x - lastDropX) * ratio) / Math.max(1, window.innerWidth),
+          1 - (lastDropY + (y - lastDropY) * ratio) / Math.max(1, window.innerHeight),
+        ]);
+      }
+      if (drops.length > 64) drops.splice(0, drops.length - 64);
+      waveIdleFrames = 0;
+      lastDropAt = now;
+      lastDropX = x;
+      lastDropY = y;
+      window.__INFINITY_GPU__.waveDrops += count;
     }
+    schedule();
+  }
+
+  function burst(x, y, radiusPx = 10, count = 16) {
+    if (!waveProgram) return;
+    const cx = Math.min(1, Math.max(0, x / Math.max(1, window.innerWidth)));
+    const cy = 1 - Math.min(1, Math.max(0, y / Math.max(1, window.innerHeight)));
+    const rx = radiusPx / Math.max(1, window.innerWidth);
+    const ry = radiusPx / Math.max(1, window.innerHeight);
+    for (let index = 0; index < count; index += 1) {
+      const angle = (index / count) * Math.PI * 2;
+      drops.push([cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry]);
+    }
+    if (drops.length > 64) drops.splice(0, drops.length - 64);
+    waveIdleFrames = 0;
+    quietFrames = 0;
+    lastDropAt = performance.now();
     schedule();
   }
 
@@ -544,19 +569,16 @@ export function createGPURenderer() {
     window.__INFINITY_GPU__ = { state: 'lost', renderer, waveSimulation: false };
   });
   canvas.addEventListener('webglcontextrestored', () => window.location.reload());
-  window.addEventListener('resize', () => {
-    floatTargetsDirty = true;
-    schedule();
-  }, { passive: true });
-  document.addEventListener('scroll', () => { floatTargetsDirty = true; }, { passive: true, capture: true });
+  window.addEventListener('resize', () => schedule(), { passive: true });
   window.setInterval(() => {
-    floatTargetsDirty = true;
+    markFloatTargets();
     if (rippleTrail) schedule();
   }, 1200);
   document.addEventListener('visibilitychange', schedule);
   document.documentElement.addEventListener('pointerleave', resetPointer, { passive: true });
   window.addEventListener('blur', resetPointer);
   document.body.prepend(canvas);
+  markFloatTargets();
   update();
-  return { update, pointer, resetPointer, canvas, waveSimulation: Boolean(waveProgram) };
+  return { update, pointer, burst, resetPointer, canvas, waveSimulation: Boolean(waveProgram) };
 }

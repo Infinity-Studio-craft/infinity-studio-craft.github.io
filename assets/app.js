@@ -98,6 +98,9 @@ export function registerRoutes() {
   route('/account/myspace/project/:id', projectDetail);
   route('/account/myspace/project/:id/:tab', projectDetail);
   route('/account/myspace/project/:id/:tab/:leaf', projectDetail);
+  route('/project/:id', projectDetail);
+  route('/project/:id/:tab', projectDetail);
+  route('/project/:id/:tab/:leaf', projectDetail);
 
   registerAuth();
 }

@@ -302,11 +302,27 @@ function renderLoginForm(root, context, flow, { token, base }) {
   const form = root.querySelector('#cred-form');
   const result = root.querySelector('#cred-result');
   const codeField = root.querySelector('#code-field');
+  let ticket = '';
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(form);
     await busy(form.querySelector('button[type=submit]'), async () => {
+      if (ticket) {
+        const second = await api('/api/auth/login/2fa', {
+          method: 'POST',
+          body: { ticket, code: data.get('code'), product: flow.key === 'infinity' ? 'infinity' : flow.key },
+        }).catch((error) => ({ status: error.status || 0, data: error.data }));
+        if (!second.ok) {
+          result.innerHTML = `<div class="notice bad">${esc((second.data && second.data.message) || '验证码不正确')}</div>`;
+          return;
+        }
+        await refreshSession();
+        clearFlowTimers(base);
+        const redirect = context.query.get('redirect');
+        navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
+        return;
+      }
       const response = await api('/api/auth/login', {
         method: 'POST',
         body: {
@@ -318,6 +334,15 @@ function renderLoginForm(root, context, flow, { token, base }) {
         },
       }).catch((error) => ({ status: error.status || 0, data: error.data }));
 
+      if (response.ok && response.data && response.data.two_factor_required) {
+        ticket = response.data.ticket;
+        codeField.hidden = false;
+        codeField.querySelector('input').focus();
+        form.querySelector('input[name=password]').closest('label').hidden = true;
+        form.querySelector('input[name=username]').closest('label').hidden = true;
+        result.innerHTML = `<div class="notice">密码正确，请输入两步验证码或恢复码。</div>`;
+        return;
+      }
       if (response.status === 409 && response.data && response.data.error_code === 'PROVIDER_REQUIRED') {
         result.innerHTML = `<div class="notice">该账号使用 ${esc(response.data.provider || '第三方')} 登录，请在上方用 GitHub 继续。</div>`;
         return;
@@ -379,11 +404,11 @@ function renderSignupForm(root, context, flow, { token, base }) {
     step: 3,
     title: '创建账号',
     body: `<form class="stack" id="signup-form" novalidate>
-        <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" placeholder="3-32 位" autocomplete="username"></label>
-        <label class="field"><span>显示名称</span><input name="display_name" placeholder="可选，填写后会计入密码校验"></label>
-        <label class="field"><span class="required">邮箱</span><input name="email" type="email" required placeholder="you@example.com" autocomplete="email"></label>
-        <label class="field"><span class="required">出生日期</span><input name="birthday" type="date" required><span class="tiny faint">只用于密码校验，不写入公开资料</span></label>
-        <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="至少 8 个字符"></label>
+        <label class="field"><span class="required">用户名</span><input name="username" required minlength="3" maxlength="32" autocomplete="username"></label>
+        <label class="field"><span>显示名称</span><input name="display_name"></label>
+        <label class="field"><span class="required">邮箱</span><input name="email" type="email" required autocomplete="email"></label>
+        <label class="field"><span>出生日期</span><input name="birthday" type="date"><span class="tiny faint">可选，只用于密码校验，不写入公开资料</span></label>
+        <label class="field"><span class="required">密码</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
         <div class="pw-rules" id="pw-rules"></div>
         <button class="btn" type="submit">用用户名创建</button>
         <div id="signup-result"></div>

@@ -2,6 +2,7 @@
 
 import { PAGE_VERSION, PAGE_VERSIONS, versionInfo } from './versions.js';
 import { createGPURenderer } from './gpu.js';
+import { applyLanguage } from './i18n.js';
 
 export const state = {
   session: null,
@@ -109,6 +110,7 @@ export const DEFAULT_APPEARANCE = {
   lightScale: 1,
   renderer: 'webgl2',
   renderMode: 'async',
+  language: 'zh',
 };
 
 function loadAppearance() {
@@ -169,9 +171,10 @@ function applyWallpaper() {
   const value = appearance.wallpaper || 'none';
   const preset = WALLPAPER_PRESETS.find(([id]) => id === value);
   const custom = value.startsWith('data:image/');
-  const image = preset ? preset[2] : custom ? `url("${value}")` : 'none';
+  const release = /^release:\d+$/.test(value);
+  const image = preset ? preset[2] : custom ? `url("${value}")` : release ? `url("/api/uploads/asset?id=${value.split(':')[1]}")` : 'none';
   document.documentElement.style.setProperty('--wallpaper-image', image);
-  document.documentElement.dataset.wallpaper = preset ? value : custom ? 'custom' : 'none';
+  document.documentElement.dataset.wallpaper = preset ? value : custom ? 'custom' : release ? 'release' : 'none';
   const layer = document.getElementById('wallpaper');
   if (layer) layer.style.opacity = image === 'none' ? '0' : custom ? '0.62' : '0.55';
 }
@@ -197,24 +200,28 @@ function rippleLayerNode() {
   return layer;
 }
 
-function spawnWave(x, y, diameter, kind, speed = 50) {
+function spawnWave(x, y, diameter, kind, speed = 50, delay = 0) {
   const layer = rippleLayerNode();
   if (!layer || rippleCount > 150) return;
   rippleCount += 1;
   const node = document.createElement('span');
-  node.className = kind === 'click' ? 'fx-wave' : `fx-wave ${kind}`;
+  node.className = `fx-wave ${kind === 'click' ? 'ring' : kind}`;
   node.style.left = `${x - diameter / 2}px`;
   node.style.top = `${y - diameter / 2}px`;
   node.style.width = `${diameter}px`;
   node.style.height = `${diameter}px`;
   layer.appendChild(node);
-  const duration = kind === 'trail' ? 900 - Number(speed || 50) / 100 * 480 : kind === 'shock' ? 680 : 560;
+  const duration = kind === 'trail' ? 900 - Number(speed || 50) / 100 * 480 : kind === 'ring' ? 760 : 560;
+  const from = kind === 'ring' ? 0.04 : 0.12;
+  const to = kind === 'trail' ? 1.4 : kind === 'ring' ? 1.32 : 1;
+  const startOpacity = kind === 'ring' ? 0.5 : kind === 'shock' ? 0.5 : 0.62;
   const animation = node.animate(
     [
-      { transform: 'scale(0.12)', opacity: kind === 'shock' ? 0.5 : 0.62 },
-      { transform: `scale(${kind === 'trail' ? 1.4 : 1})`, opacity: 0 },
+      { transform: `scale(${from})`, opacity: 0 },
+      { transform: `scale(${from})`, opacity: startOpacity, offset: 0.08 },
+      { transform: `scale(${to})`, opacity: 0 },
     ],
-    { duration, easing: 'cubic-bezier(0.2, 0.7, 0.25, 1)' },
+    { duration, delay, easing: 'cubic-bezier(0.15, 0.65, 0.2, 1)', fill: 'backwards' },
   );
   const cleanup = () => {
     if (!node.isConnected) return;
@@ -258,9 +265,11 @@ function onRipple(event) {
   if (typeof event.button === 'number' && event.button !== 0) return;
   const target = event.target instanceof Element ? event.target : null;
   const rect = target ? target.getBoundingClientRect() : null;
-  const size = rect ? Math.min(620, Math.max(150, Math.max(rect.width, rect.height) * 1.45)) : 240;
-  spawnWave(event.clientX, event.clientY, size, 'click');
-  spawnWave(event.clientX, event.clientY, size * 1.85, 'shock');
+  const size = rect ? Math.min(560, Math.max(160, Math.max(rect.width, rect.height) * 1.4)) : 240;
+  [1, 0.68, 0.44].forEach((factor, index) => {
+    spawnWave(event.clientX, event.clientY, size * factor, 'ring', appearance.rippleTrailSpeed, index * 120);
+  });
+  if (gpuRenderer?.burst) gpuRenderer.burst(event.clientX, event.clientY, Math.max(8, size / 22), 18);
 }
 
 function ensureLayers() {
@@ -386,16 +395,33 @@ export function applyAppearance() {
   }
 }
 
+function syncAppearanceCloud() {
+  const cloud = { ...appearance };
+  delete cloud.pageVersion;
+  delete cloud.pageVersionPinned;
+  (async () => {
+    try {
+      const result = await api('/api/settings', { method: 'POST', body: { appearance: cloud } });
+      if (!result.ok) throw new Error('settings_sync_failed');
+      if (result.data && result.data.appearance) {
+        const localVersion = appearance.pageVersion;
+        const pinned = appearance.pageVersionPinned === true;
+        appearance = { ...appearance, ...result.data.appearance, pageVersion: localVersion, pageVersionPinned: pinned };
+        try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
+        applyAppearance();
+      }
+    } catch {
+      api('/api/account', { method: 'PATCH', body: { settings: { appearance: cloud } } }).catch(() => null);
+    }
+  })();
+}
+
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
   if (Object.prototype.hasOwnProperty.call(patch, 'pageVersion')) appearance.pageVersionPinned = true;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
-  if (state.session && state.session.authenticated && (appearance.sync || patch.sync === false)) {
-    const cloud = { ...appearance };
-    delete cloud.pageVersion;
-    api('/api/account', { method: 'PATCH', body: { settings: { appearance: cloud } } }).catch(() => null);
-  }
+  if (state.session && state.session.authenticated) syncAppearanceCloud();
   return { ...appearance };
 }
 
@@ -403,18 +429,18 @@ export function resetAppearance() {
   appearance = { ...DEFAULT_APPEARANCE, pageVersion: appearance.pageVersion || PAGE_VERSION };
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
-  if (state.session && state.session.authenticated) {
-    const cloud = { ...appearance };
-    delete cloud.pageVersion;
-    api('/api/account', { method: 'PATCH', body: { settings: { appearance: cloud } } }).catch(() => null);
-  }
+  if (state.session && state.session.authenticated) syncAppearanceCloud();
   return { ...appearance };
 }
 
-export function applyUserSettings(session) {
+export async function applyUserSettings(session) {
   const user = session && session.authenticated ? session.user : null;
   if (user && user.settings) {
-    const cloud = user.settings.appearance;
+    let cloud = user.settings.appearance;
+    try {
+      const remote = await api('/api/settings');
+      if (remote.ok && remote.data && remote.data.appearance) cloud = remote.data.appearance;
+    } catch { /* 静态部署使用账号设置回退 */ }
     if (cloud && typeof cloud === 'object' && cloud.sync) {
       const localVersion = appearance.pageVersion;
       appearance = { ...DEFAULT_APPEARANCE, ...cloud, renderer: 'webgl2', pageVersion: localVersion || PAGE_VERSION, pageVersionPinned: appearance.pageVersionPinned === true };
@@ -754,6 +780,7 @@ export async function render() {
   const url = new URL(location.href);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : '/';
   const app = document.getElementById('app');
+  document.documentElement.dataset.i18nApplied = '';
   const product = productOf(path);
   state.product = product;
   document.body.dataset.page = path === '/ai/chat' ? 'chat'
@@ -765,7 +792,7 @@ export async function render() {
   try {
     const current = await api(`/api/session?product=${product}`);
     state.session = current.data;
-    applyUserSettings(current.data);
+    await applyUserSettings(current.data);
   } catch {
     state.session = { authenticated: false };
   }
@@ -807,6 +834,7 @@ export async function render() {
     if (result && typeof result.then === 'function') await result;
     if (token !== renderToken) return;
     paintFooter();
+    applyLanguage(appearance.language);
   } catch (error) {
     if (token !== renderToken) return;
     app.innerHTML = `<div class="narrow stack">
@@ -972,6 +1000,18 @@ export function bootRouteTable(registrar) {
 
 window.addEventListener('popstate', () => { render(); });
 
+export function fromUrl(origin = location.pathname + location.search) {
+  const url = new URL(origin, location.origin);
+  if (!url.searchParams.has('fromurl')) url.searchParams.set('fromurl', location.pathname + location.search);
+  return url.pathname + url.search + url.hash;
+}
+
+export function backTarget(fallback = '/') {
+  const value = new URL(location.href).searchParams.get('fromurl');
+  if (!value || !value.startsWith('/')) return fallback;
+  return value;
+}
+
 document.addEventListener('click', (event) => {
   const anchor = event.target.closest('a[href]');
   if (!anchor) return;
@@ -980,5 +1020,6 @@ document.addEventListener('click', (event) => {
   if (/\.html?($|[?#])/.test(href)) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (href !== currentPath()) navigate(href);
+  const target = anchor.hasAttribute('data-no-fromurl') ? href : fromUrl(href);
+  if (target !== currentPath()) navigate(target);
 });

@@ -330,7 +330,7 @@ export async function mailApp(root, context) {
       title: preset.draftId ? '编辑草稿' : '写邮件',
       dismissible: true,
       body: `<form class="stack" id="compose-form">
-        <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}" placeholder="name@example.com"></label>
+        <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}"></label>
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
         <label class="field"><span>正文</span><textarea name="body" required style="min-height:180px">${esc(body)}</textarea></label>
         <label class="field"><span>附件</span><input name="attachment" type="file" multiple><span class="tiny faint">${limitText}</span></label>
@@ -394,39 +394,7 @@ export async function mailApp(root, context) {
           toast('附件读取失败', 'bad');
           return;
         }
-        const smtp = readSmtp();
-        if (!smtp) {
-          await saveDraft();
-          box.close();
-          toast('还没有配置发信通道，邮件已存为草稿', 'bad');
-          state.folder = 'drafts';
-          await reload();
-          return;
-        }
         stateHost.textContent = '正在发信…';
-        const smtpResponse = await fetch(`${MAIL_BASE}/mail/send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: data.get('to'),
-            subject: data.get('subject'),
-            body: data.get('body'),
-            smtp,
-            attachments: attachments.map((file) => ({ name: file.name, type: file.type, data: file.data })),
-          }),
-        }).then((res) => res.json()).catch(() => null);
-        if (!smtpResponse || !smtpResponse.ok) {
-          await saveDraft();
-          box.close();
-          const reason = !smtpResponse ? '发信服务不可达'
-            : smtpResponse.error === 'smtp_unconfigured' ? '服务端没有发信账户'
-              : smtpResponse.error === 'smtp_auth' ? 'SMTP 登录失败'
-                : smtpResponse.error || '发送失败';
-          toast(`${reason}，已存为草稿`, 'bad');
-          state.folder = 'drafts';
-          await reload();
-          return;
-        }
         const response = await api('/api/mail/send', {
           method: 'POST',
           body: {
@@ -442,7 +410,8 @@ export async function mailApp(root, context) {
         }
         if (preset.draftId) await act(preset.draftId, 'delete');
         box.close();
-        toast('邮件已发送', 'ok');
+        const delivery = response.data && response.data.delivery;
+        toast(delivery === 'local' ? '已投递到站内信箱' : delivery === 'smtp' ? '已通过发信通道发出' : '已进入外发队列，配置 SMTP 后自动补发', delivery === 'queued' ? 'bad' : 'ok');
         state.folder = 'sent';
         await reload();
       });
@@ -478,11 +447,11 @@ export async function mailSettings(root, context) {
 
       <form class="card stack" id="smtp-form">
         <div class="grid cols-2">
-          <label class="field"><span class="required">SMTP 服务器</span><input name="host" required value="${esc(smtp.host || '')}" placeholder="smtp.example.com"></label>
-          <label class="field"><span>端口</span><input name="port" type="number" value="${esc(smtp.port || 465)}" placeholder="465"></label>
+          <label class="field"><span class="required">SMTP 服务器</span><input name="host" required value="${esc(smtp.host || '')}"></label>
+          <label class="field"><span>端口</span><input name="port" type="number" value="${esc(smtp.port || 465)}"></label>
         </div>
         <div class="grid cols-2">
-          <label class="field"><span class="required">账号</span><input name="user" required value="${esc(smtp.user || '')}" placeholder="no-reply@example.com" autocomplete="off"></label>
+          <label class="field"><span class="required">账号</span><input name="user" required value="${esc(smtp.user || '')}" autocomplete="off"></label>
           <label class="field"><span class="required">授权码 / 密码</span><input name="pass" type="password" required value="${esc(smtp.pass || '')}" autocomplete="new-password"></label>
         </div>
         <label class="field"><span>发件地址</span><input name="from" value="${esc(smtp.from || '')}" placeholder="留空则使用账号"></label>
@@ -499,7 +468,7 @@ export async function mailSettings(root, context) {
 
       <form class="card stack" id="signature-form">
         <h3>邮件签名</h3>
-        <label class="field"><span>签名</span><textarea name="signature" maxlength="200" placeholder="例如 Infinity Studio 团队">${esc((user.settings && user.settings.signature) || '')}</textarea></label>
+        <label class="field"><span>签名</span><textarea name="signature" maxlength="200">${esc((user.settings && user.settings.signature) || '')}</textarea></label>
         <div class="row"><button class="btn primary" type="submit">保存签名</button></div>
       </form>
 

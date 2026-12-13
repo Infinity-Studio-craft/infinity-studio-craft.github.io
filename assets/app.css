@@ -246,6 +246,12 @@ body {
   border: 1px solid color-mix(in srgb, var(--accent) 46%, transparent);
   box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
 }
+.fx-wave.ring {
+  background: transparent;
+  border: 1.4px solid color-mix(in srgb, var(--accent) 52%, transparent);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 16%, transparent),
+    inset 0 0 20px color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .fx-wave.shock {
   background: transparent;
   border: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
@@ -1721,7 +1727,28 @@ html[data-immersive="on"] body[data-page="console"] main {
   pointer-events: none;
   transform: translateZ(0);
 }
-.wave-float { transition: translate 90ms linear; }
+/* UI 像浮在水面上：极缓慢的整体漂浮，不跟随波纹逐帧位移。 */
+@keyframes wave-float-bob {
+  0% { translate: 0 0; }
+  35% { translate: 0 calc(var(--bob-range, 1.4px) * -1); }
+  70% { translate: 0 calc(var(--bob-range, 1.4px) * 0.35); }
+  100% { translate: 0 0; }
+}
+.wave-float {
+  animation: wave-float-bob 11s ease-in-out infinite;
+  animation-delay: var(--bob-delay, 0s);
+  will-change: translate;
+}
+.wave-float:hover,
+.wave-float:focus-within,
+.wave-float:active {
+  animation-play-state: paused;
+  translate: 0 0;
+}
+html[data-motion="off"] .wave-float { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .wave-float { animation: none !important; }
+}
 html[data-renderer="webgl2"] body {
   isolation: isolate;
   background-image: none;

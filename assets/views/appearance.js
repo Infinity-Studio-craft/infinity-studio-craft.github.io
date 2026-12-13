@@ -6,6 +6,7 @@ import {
   requireUser,
   sectionHead,
   navigate,
+  api,
   getAppearance,
   saveAppearance,
   THEME_PRESETS,
@@ -111,6 +112,15 @@ export function pageSettings(root, context) {
     </div>
 
     <div class="card stack">
+      <h3>语言</h3>
+      <div class="row wrap" style="gap:8px">
+        <button type="button" class="btn sm ${appearance.language === 'zh' ? 'primary' : ''}" data-language="zh">中文</button>
+        <button type="button" class="btn sm ${appearance.language === 'en' ? 'primary' : ''}" data-language="en">English</button>
+      </div>
+      <div class="small faint">切换后导航、设置与按钮等界面文字立即改写，产品文案保持原文。</div>
+    </div>
+
+    <div class="card stack">
       <h3>页面材质</h3>
       <div class="segmented" id="materials">
         ${MATERIAL_PRESETS.map(([id, label]) => `<button type="button" class="${appearance.material === id ? 'active' : ''}" data-material="${id}">${esc(label)}</button>`).join('')}
@@ -209,7 +219,12 @@ export function pageSettings(root, context) {
     if (!file) return;
     try {
       const data = await compressImage(file);
-      update({ wallpaper: data });
+      let wallpaper = data;
+      try {
+        const uploaded = await api('/api/uploads', { method: 'POST', body: { filename: file.name, content: data } });
+        if (uploaded.ok && uploaded.data && uploaded.data.wallpaper) wallpaper = uploaded.data.wallpaper;
+      } catch { /* 静态部署保留本地图片回退 */ }
+      update({ wallpaper });
       toast('壁纸已更新', 'ok');
     } catch {
       toast('无法读取这张图片', 'bad');
@@ -224,6 +239,16 @@ export function pageSettings(root, context) {
     button.addEventListener('click', () => {
       update({ material: button.dataset.material });
       root.querySelectorAll('[data-material]').forEach((node) => node.classList.toggle('active', node === button));
+    });
+  });
+
+  root.querySelectorAll('[data-language]').forEach((button) => {
+    button.addEventListener('click', () => {
+      saveAppearance({ language: button.dataset.language });
+      root.querySelectorAll('[data-language]').forEach((node) => {
+        node.classList.toggle('primary', node === button);
+      });
+      location.reload();
     });
   });
 

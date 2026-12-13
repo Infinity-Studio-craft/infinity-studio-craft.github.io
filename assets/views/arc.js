@@ -27,16 +27,29 @@ export const ARC_SERVICES = [
 
 const REGION_TEXT = '中国非大陆地区、南美洲、非洲、德国、加拿大';
 
+const ORG_DOMAIN = 'arc-cloud.github.io';
+
 const SERVICE_SITES = {
-  credit: 'https://arc-cloud.github.io',
+  credit: `https://${ORG_DOMAIN}`,
+  kv: 'https://kv-arc.github.io',
   wkr: 'https://worker-arc.github.io',
-  'sto-1': 'https://stotage-arc.github.io',
-  'sto-2': 'https://stotage-arc.github.io',
-  'sto-3': 'https://stotage-arc.github.io',
-  'sto-4': 'https://stotage-arc.github.io',
+  'sto-1': 'https://storage-arc.github.io',
+  'sto-2': 'https://storage-arc.github.io',
+  'sto-3': 'https://storage-arc.github.io',
+  'sto-4': 'https://storage-arc.github.io',
+  cdn: 'https://cdn-arc.github.io',
   pages: 'https://page-arc.github.io',
-  tnl: 'https://tunnel-arc.github.io',
   server: 'https://server-arc.github.io',
+  captcha: 'https://captcha-arc.github.io',
+  'ddos-prot': 'https://ddos-arc.github.io',
+  tnl: 'https://tunnel-arc.github.io',
+  redir: 'https://redirect-arc.github.io',
+  bsi: 'https://bsi-arc.github.io',
+  'str-forw': 'https://stream-arc.github.io',
+  'vid-host': 'https://video-arc.github.io',
+  'img-host': 'https://image-arc.github.io',
+  'file-host': 'https://file-arc.github.io',
+  'cloud-hardware': 'https://hardware-arc.github.io',
 };
 
 function servicesTable() {
