@@ -665,7 +665,8 @@ export function signoutPage(root, context) {
       const { refreshSession } = await import('../core.js');
       await refreshSession();
       toast('已退出登录', 'ok');
-      navigate('/');
+      // 所有产品共用同一个会话，退出后整页重启，避免别的产品页残留登录态。
+      location.replace('/');
     });
   });
 }

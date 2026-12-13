@@ -1647,11 +1647,14 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/auth/login' && method === 'POST') {
     if (!verify(body.token, 'login').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
     purgeExpiredClosures();
-    let target = findUser(ns, body.username);
+    const wanted = String(body.username || '').trim();
+    const byEmail = wanted.indexOf('@') > 0;
+    // 可以用用户名，也可以用绑定邮箱登录。
+    let target = byEmail ? findUserByEmail(ns, wanted) : findUser(ns, wanted);
     if (!target || !passwordOk(target, body.password)) {
       for (const other of NAMESPACES) {
         if (other === ns) continue;
-        const candidate = findUser(other, body.username);
+        const candidate = byEmail ? findUserByEmail(other, wanted) : findUser(other, wanted);
         if (!candidate || !passwordOk(candidate, body.password)) continue;
         const copy = JSON.parse(JSON.stringify(candidate));
         copy.namespace = ns;
@@ -2074,7 +2077,8 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ changed_at: Date.now() });
   }
   if (route === '/api/auth/password/code' && method === 'POST') {
-    const target = findUserByEmail(ns, body.email);
+    const identity = String(body.email || body.username || '').trim();
+    const target = identity.indexOf('@') > 0 ? findUserByEmail(ns, identity) : findUser(ns, identity);
     if (target) {
       const code = issueCode(ns, 'reset', target.email);
       deliverMail(target, { subject: `Infinity 验证码 ${code}`, body: `你正在重置密码，验证码 ${code}，15 分钟内有效。` });
@@ -2082,8 +2086,9 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ delivery: target ? 'local' : 'none', expires_in: 900 });
   }
   if (route === '/api/auth/password/reset' && method === 'POST') {
-    const target = findUserByEmail(ns, body.email);
-    if (!target) return bad(404, 'ACCOUNT_NOT_FOUND', '该邮箱没有对应账号');
+    const identity2 = String(body.email || body.username || '').trim();
+    const target = identity2.indexOf('@') > 0 ? findUserByEmail(ns, identity2) : findUser(ns, identity2);
+    if (!target) return bad(404, 'ACCOUNT_NOT_FOUND', '找不到该账号');
     if (!consumeCode(ns, 'reset', target.email, body.code)) return bad(422, 'CODE_INVALID', '验证码不可用');
     const issue = strongPassword(body.next, target.username);
     if (issue) return bad(422, 'weak_password', issue);

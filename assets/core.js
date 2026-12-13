@@ -245,8 +245,18 @@ function pointerTrail(event) {
   spawnWave(event.clientX, event.clientY, 40 + Number(appearance.rippleTrailDepth || 55) * 1.8, 'trail', appearance.rippleTrailSpeed);
 }
 
+let pointerIdleTimer = 0;
+
+function markPointerActive() {
+  const root = document.documentElement;
+  if (!root.classList.contains('pointer-active')) root.classList.add('pointer-active');
+  clearTimeout(pointerIdleTimer);
+  pointerIdleTimer = setTimeout(() => root.classList.remove('pointer-active'), 620);
+}
+
 function onPointerMove(event) {
   const root = document.documentElement;
+  markPointerActive();
   if (appearance.pointerDepth) {
     root.style.setProperty('--mx', `${event.clientX}px`);
     root.style.setProperty('--my', `${event.clientY}px`);

@@ -1748,11 +1748,13 @@ html[data-immersive="on"] body[data-page="console"] main {
   70% { translate: 0 calc(var(--bob-range, 1.4px) * 0.35); }
   100% { translate: 0 0; }
 }
+/* 只做合成层内的位移，不申请独立合成层，避免鼠标命中测试卡住光标形状 */
 .wave-float {
   animation: wave-float-bob 11s ease-in-out infinite;
   animation-delay: var(--bob-delay, 0s);
-  will-change: translate;
 }
+html.pointer-active .wave-float { animation-play-state: paused; }
+canvas#gpu-surface, canvas#water-surface, .ripple-layer, .fx-wave { cursor: inherit; }
 .wave-float:hover,
 .wave-float:focus-within,
 .wave-float:active {
