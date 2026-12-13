@@ -305,12 +305,57 @@ function remoteUserFor(remote, address) {
   return null;
 }
 
+const RELAY_KEY = 'infinity.mailrelay.v1';
+
+export function relayConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(RELAY_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function setRelayConfig(config) {
+  const clean = {
+    endpoint: String((config && config.endpoint) || '').trim(),
+    key: String((config && config.key) || '').trim(),
+    from: String((config && config.from) || '').trim(),
+  };
+  try {
+    if (clean.endpoint) localStorage.setItem(RELAY_KEY, JSON.stringify(clean));
+    else localStorage.removeItem(RELAY_KEY);
+  } catch { /* 忽略 */ }
+  return clean;
+}
+
+async function sendViaRelay(user, to, subject, body) {
+  const config = relayConfig();
+  if (!config || !config.endpoint) return false;
+  try {
+    const response = await fetch(config.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(config.key ? { Authorization: `Bearer ${config.key}` } : {}) },
+      body: JSON.stringify({ from: config.from || user.email, to, subject, text: body }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export function mailDeliveryMode() {
   const config = cloudConfig();
   return config && config.token ? 'cloud' : 'local';
 }
 
 async function deliverToCloud(user, address, item) {
+  const localPart = String(address).split('@')[1] || '';
+  const isLocal = localPart === 'infinity.mail' || localPart === 'infinity.inc';
+  if (!isLocal) {
+    const sent = await sendViaRelay(user, address, item.subject, item.body);
+    if (sent) return 'smtp';
+    return 'mailto';
+  }
   const config = cloudConfig();
   if (!config || !config.token) return 'local';
   try {
@@ -1287,6 +1332,12 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (cloudConfig()) await cloudPull();
     return ok(cloudStatus());
   }
+  if (route === '/api/mail/relay') {
+    if (method === 'GET') return ok({ ...relayConfig(), configured: Boolean((relayConfig() || {}).endpoint) });
+    setRelayConfig(body || {});
+    return ok({ ...relayConfig(), configured: Boolean((relayConfig() || {}).endpoint) });
+  }
+
   if (route === '/api/cloud/sync' && method === 'POST') {
     try {
       const result = body && body.direction === 'pull' ? await cloudPull() : await cloudPush();

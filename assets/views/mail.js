@@ -430,7 +430,13 @@ export async function mailApp(root, context) {
         if (preset.draftId) await act(preset.draftId, 'delete');
         box.close();
         const delivery = response.data && response.data.delivery;
-        toast(delivery === 'local' ? '已投递到站内信箱' : delivery === 'smtp' ? '已通过发信通道发出' : '已进入外发队列，配置 SMTP 后自动补发', delivery === 'queued' ? 'bad' : 'ok');
+        if (delivery === 'mailto') {
+          const link = `mailto:${encodeURIComponent(data.get('to'))}?subject=${encodeURIComponent(data.get('subject'))}&body=${encodeURIComponent(data.get('body'))}`;
+          window.open(link, '_self');
+          toast('已交给本机邮件应用发送（未配置外发通道时使用）', 'ok');
+        } else {
+          toast(delivery === 'local' ? '已投递到站内信箱' : delivery === 'cloud' ? '已写入云端信箱' : delivery === 'smtp' ? '已通过发信通道发出' : '已进入外发队列，配置发信通道后自动补发', delivery === 'queued' ? 'bad' : 'ok');
+        }
         state.folder = 'sent';
         await reload();
       });
@@ -481,6 +487,17 @@ export async function mailSettings(root, context) {
 
       <div class="card stack" id="mail-quota"><div class="small faint">额度读取中…</div></div>
 
+      <form class="card stack" id="relay-form">
+        <h3>外发通道（浏览器可用）</h3>
+        <div class="small muted">静态站点无法直接连 SMTP，填一个支持跨域的邮件 API 地址即可真正发到站外；不填时会调用本机邮件应用发送。</div>
+        <label class="field"><span>接口地址</span><input name="endpoint" placeholder="https://api.example.com/send"></label>
+        <div class="grid cols-2">
+          <label class="field"><span>令牌</span><input name="key" type="password" autocomplete="off"></label>
+          <label class="field"><span>发件地址</span><input name="from" placeholder="no-reply@your-domain.com"></label>
+        </div>
+        <div class="row"><button class="btn primary" type="submit">保存通道</button><span class="small faint" id="relay-state"></span></div>
+      </form>
+
       <form class="card stack" id="smtp-form">
         <div class="grid cols-2">
           <label class="field"><span class="required">SMTP 服务器</span><input name="host" required value="${esc(smtp.host || '')}"></label>
@@ -516,6 +533,31 @@ export async function mailSettings(root, context) {
     </div>`;
 
   document.title = '发信设置 · Infinity Mail';
+
+  const relayForm = root.querySelector('#relay-form');
+  const relayState = root.querySelector('#relay-state');
+  if (relayForm) {
+    api('/api/mail/relay').then((response) => {
+      if (!response.ok || !response.data) return;
+      if (response.data.managed === 'server') {
+        relayState.textContent = response.data.configured ? '服务端已配置 SMTP' : '服务端未配置 SMTP';
+        relayForm.querySelectorAll('input').forEach((input) => { input.disabled = true; });
+        return;
+      }
+      relayForm.elements.endpoint.value = response.data.endpoint || '';
+      relayForm.elements.key.value = response.data.key || '';
+      relayForm.elements.from.value = response.data.from || '';
+      relayState.textContent = response.data.configured ? '已配置' : '未配置';
+    }).catch(() => null);
+    relayForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = new FormData(relayForm);
+      const response = await api('/api/mail/relay', { method: 'POST', body: { endpoint: data.get('endpoint'), key: data.get('key'), from: data.get('from') } });
+      if (!response.ok) { toast('保存失败', 'bad'); return; }
+      relayState.textContent = response.data.configured ? '已配置' : '未配置';
+      toast('外发通道已保存', 'ok');
+    });
+  }
 
   const form = root.querySelector('#smtp-form');
   const result = root.querySelector('#smtp-result');
