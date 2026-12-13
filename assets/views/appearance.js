@@ -9,6 +9,8 @@ import {
   api,
   getAppearance,
   saveAppearance,
+  previewAppearance,
+  reloadAppearance,
   THEME_PRESETS,
   MATERIAL_PRESETS,
   WALLPAPER_PRESETS,
@@ -176,12 +178,12 @@ export function pageSettings(root, context) {
   `);
   document.title = '页面 · Infinity.Inc';
 
-  // 改动立刻落盘并应用，这样任何子页面都读到同一份设置。
+  // 改动先进草稿并即时预览，保存后才写入存储、对其他页面生效。
   const update = (patch) => {
-    pendingAppearance = null;
-    saveAppearance(patch);
+    pendingAppearance = { ...(pendingAppearance || getAppearance()), ...patch };
+    previewAppearance(patch);
     const hint = root.querySelector('#appearance-hint');
-    if (hint) hint.textContent = '已保存';
+    if (hint) hint.textContent = '有未保存的改动。';
   };
 
   root.querySelector('#set-page-version').addEventListener('change', (event) => {
@@ -348,6 +350,7 @@ export function pageSettings(root, context) {
   });
   root.querySelector('#appearance-cancel').addEventListener('click', () => {
     pendingAppearance = null;
+    reloadAppearance();
     navigate('/account/settings');
   });
 }

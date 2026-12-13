@@ -2957,14 +2957,15 @@ async function handle(method, pathname, search, body, headers = {}) {
 /* ------------------------------------------------------------------ 安装 */
 
 export function installStaticBackend() {
-  const bootConfig = cloudConfig();
-  if (bootConfig && bootConfig.token) cloudPull().catch(() => null);
   if (window.__infinityStaticInstalled) return;
   window.__infinityStaticInstalled = true;
   db = load();
   save();
 
   const nativeFetch = window.fetch.bind(window);
+  // 首屏渲染完再在后台拉一次云端状态，避免同步请求把首屏拖慢。
+  setTimeout(() => { cloudPull().catch(() => null); }, 2500);
+
   window.fetch = async (input, init = {}) => {
     const raw = typeof input === 'string' ? input : input.url;
     const url = new URL(raw, location.origin);

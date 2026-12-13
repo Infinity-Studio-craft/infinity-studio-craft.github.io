@@ -453,6 +453,25 @@ function syncAppearanceCloud() {
 let lastLocalSaveAt = 0;
 let settingsCache = { key: '', at: 0, appearance: null };
 
+// 设置页的即时预览：只改内存里的外观，不写存储，取消或离开后回到已保存的值。
+// 取消预览：丢掉内存里的草稿，回到已保存的外观。
+export function reloadAppearance() {
+  try {
+    const raw = localStorage.getItem(APPEARANCE_KEY);
+    appearance = raw ? { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) } : { ...DEFAULT_APPEARANCE };
+  } catch {
+    appearance = { ...DEFAULT_APPEARANCE };
+  }
+  applyAppearance();
+  return { ...appearance };
+}
+
+export function previewAppearance(patch) {
+  appearance = { ...appearance, ...patch };
+  applyAppearance();
+  return { ...appearance };
+}
+
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
   lastLocalSaveAt = Date.now();

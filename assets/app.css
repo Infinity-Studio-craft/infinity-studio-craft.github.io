@@ -705,7 +705,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 
 /* ------------------------------------------------------------------ 账户 */
 
-.account-grid { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; align-items: start; }
+.account-grid { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); gap: 24px; align-items: start; }
 .side-nav { display: grid; gap: 1px; position: sticky; top: 64px; }
 .side-nav a {
   padding: 7px 10px;
@@ -736,7 +736,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 
 .mail-shell {
   display: grid;
-  grid-template-columns: 196px 320px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) 320px minmax(0, 1fr);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
@@ -2646,3 +2646,10 @@ html[data-dev="on"] #site-header{border-bottom-color:color-mix(in srgb,var(--acc
 
 /* 开发者面板 */
 .dev-panel{border-color:color-mix(in srgb,var(--accent) 34%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 9%,var(--layer)),var(--layer))}
+
+/* 键盘可见焦点：与外壳一致的 2px 主色描边 */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
