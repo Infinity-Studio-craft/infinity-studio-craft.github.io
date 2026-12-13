@@ -312,6 +312,10 @@ function ensureLayers() {
     rippleBound = true;
     document.addEventListener('pointerdown', onRipple, true);
   }
+  syncImmersiveExit();
+}
+
+function syncImmersiveExit() {
   const existing = document.getElementById('immersive-exit');
   if (appearance.immersive && !existing) {
     const button = document.createElement('button');
@@ -319,14 +323,34 @@ function ensureLayers() {
     button.className = 'immersive-exit';
     button.type = 'button';
     button.textContent = '退出沉浸';
-    button.addEventListener('click', () => saveAppearance({ immersive: false }));
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      saveAppearance({ immersive: false });
+      toast('已退出沉浸模式', 'ok');
+    });
     document.body.appendChild(button);
+  } else if (!appearance.immersive && existing) {
+    existing.remove();
   }
-  if (!appearance.immersive && existing) existing.remove();
 }
+
+export function toggleImmersive(next) {
+  const value = typeof next === 'boolean' ? next : !appearance.immersive;
+  saveAppearance({ immersive: value });
+  return value;
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (!appearance.immersive) return;
+  saveAppearance({ immersive: false });
+  toast('已退出沉浸模式', 'ok');
+});
 
 export function applyAppearance() {
   const root = document.documentElement;
+  syncImmersiveExit();
   root.dataset.theme = resolvedTheme(appearance.theme);
   root.dataset.appearance = appearance.theme;
   root.dataset.material = appearance.material || 'default';
@@ -840,8 +864,9 @@ export async function render() {
     if (token !== renderToken) return;
     paintFooter();
     applyLanguage(appearance.language);
-    if (document.documentElement.dataset.pagefx !== 'none' && gpuRenderer?.burst) {
-      gpuRenderer.burst(window.innerWidth / 2, window.innerHeight * 0.32, 26, 24);
+    if (document.documentElement.dataset.pagefx !== 'none' && gpuRenderer) {
+      if (gpuRenderer.flash) gpuRenderer.flash(0.85);
+      if (gpuRenderer.burst) gpuRenderer.burst(window.innerWidth / 2, window.innerHeight * 0.32, 26, 24);
     }
   } catch (error) {
     if (token !== renderToken) return;

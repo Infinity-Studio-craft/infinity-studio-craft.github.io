@@ -15,6 +15,7 @@ uniform sampler2D u_waves;
 uniform vec2 u_waveTexel;
 uniform float u_hasWaves;
 uniform float u_waveDepth;
+uniform float u_flash;
 out vec4 outColor;
 
 float glow(vec2 p, vec2 center, float radius) {
@@ -45,6 +46,13 @@ void main() {
     float diffuse = dot(normal, normalize(vec3(-0.45, 0.55, 1.0)));
     color *= 0.84 + diffuse * 0.28;
     color += tint * smoothstep(0.008, 0.12, abs(h)) * 0.34 * u_waveDepth;
+  }
+
+  if (u_flash > 0.001) {
+    float d = length((p - vec2(0.5, 0.42)) * vec2(u_resolution.x / u_resolution.y, 1.0));
+    float ring = smoothstep(0.62, 0.02, d) * (1.0 - smoothstep(0.0, 0.55, d));
+    color += mix(tint, vec3(0.72, 0.9, 1.0), 0.35) * ring * u_flash * 0.22;
+    color *= 1.0 + u_flash * 0.05;
   }
 
   float vignette = smoothstep(0.35, 0.95, length(p - 0.5));
@@ -180,7 +188,7 @@ export function createGPURenderer() {
   }
 
   bindTriangle(program);
-  const uniforms = Object.fromEntries(['u_resolution', 'u_time', 'u_accent', 'u_dark', 'u_pointer', 'u_pointer_strength', 'u_pointer_radius', 'u_waves', 'u_waveTexel', 'u_hasWaves', 'u_waveDepth'].map((name) => [name, gl.getUniformLocation(program, name)]));
+  const uniforms = Object.fromEntries(['u_resolution', 'u_time', 'u_accent', 'u_dark', 'u_pointer', 'u_pointer_strength', 'u_pointer_radius', 'u_waves', 'u_waveTexel', 'u_hasWaves', 'u_waveDepth', 'u_flash'].map((name) => [name, gl.getUniformLocation(program, name)]));
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   const vendor = debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
@@ -264,6 +272,8 @@ export function createGPURenderer() {
   let quietFrames = 0;
   let wavePeak = 0;
   let waveIdleFrames = 0;
+  let flashAmount = 0;
+  let lastFlashAt = 0;
   let simulationAccumulator = 0;
   let lastSimulationTime = 0;
   const simulationStep = 1 / 120;
@@ -468,6 +478,11 @@ export function createGPURenderer() {
     gl.uniform1i(uniforms.u_waves, 0);
     gl.uniform2f(uniforms.u_waveTexel, 1 / Math.max(1, waveWidth), 1 / Math.max(1, waveHeight));
     gl.uniform1f(uniforms.u_hasWaves, hasWaves ? 1 : 0);
+    if (flashAmount > 0) {
+      const elapsed = now - lastFlashAt;
+      flashAmount = Math.max(0, 1 - elapsed / 520);
+    }
+    gl.uniform1f(uniforms.u_flash, flashAmount);
     gl.uniform1f(uniforms.u_waveDepth, 0.35 + trailDepth / 100 * 1.3);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frames += 1;
@@ -539,6 +554,12 @@ export function createGPURenderer() {
     schedule();
   }
 
+  function flash(strength = 1) {
+    flashAmount = Math.min(1, Math.max(0, strength));
+    lastFlashAt = performance.now();
+    schedule();
+  }
+
   function burst(x, y, radiusPx = 10, count = 16) {
     if (!waveProgram) return;
     const cx = Math.min(1, Math.max(0, x / Math.max(1, window.innerWidth)));
@@ -580,5 +601,5 @@ export function createGPURenderer() {
   document.body.prepend(canvas);
   markFloatTargets();
   update();
-  return { update, pointer, burst, resetPointer, canvas, waveSimulation: Boolean(waveProgram) };
+  return { update, pointer, burst, flash, resetPointer, canvas, waveSimulation: Boolean(waveProgram) };
 }
