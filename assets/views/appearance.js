@@ -162,7 +162,6 @@ export function pageSettings(root, context) {
       <div class="row wrap"><h3 style="margin:0">GPU 硬件加速</h3><span class="badge ok" id="gpu-state">WebGL 2</span></div>
       <label class="switch"><input type="checkbox" id="set-webgl" checked disabled><span class="track"></span><span>WebGL 2 着色器渲染（真实 GPU 绘图）</span></label>
       <div class="small faint" id="gpu-info">正在检测图形设备…</div>
-      <div class="small faint">背景由 GPU 实时绘制；自动关闭实时毛玻璃，降低合成开销。</div>
       <label class="switch"><input type="checkbox" id="set-sync-render" ${appearance.renderMode === 'sync' ? 'checked' : ''}><span class="track"></span><span>等待页面完全渲染后再进行加载</span></label>
       <label class="switch"><input type="checkbox" id="set-async-render" ${appearance.renderMode === 'async' ? 'checked' : ''}><span class="track"></span><span>异步渲染</span></label>
     </div>

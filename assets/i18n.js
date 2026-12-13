@@ -202,6 +202,24 @@ const LINES = {
 };
 
 const WORDS = {
+  '翻译': 'translation',
+  '建议': 'suggestions',
+  '注册于': 'joined ',
+  '个': '',
+  '人': '',
+  '项目': 'projects',
+  '个人空间': 'workspace',
+  '昨天': 'yesterday',
+  '小时': 'hours',
+  '分钟': 'minutes',
+  '天前': 'days ago',
+  '有效期': 'valid for',
+  '链接有效期': 'link valid for',
+  '演示引擎': 'demo engine',
+  '今日': 'today',
+  '封': 'messages',
+  '秒': 's',
+
   '页面版本': 'page version',
   '页面同步': 'page sync',
   '页面材质': 'page material',
@@ -387,29 +405,46 @@ Object.assign(WORDS, {
 Object.assign(LINES, PHRASES);
 
 const REVERSE_LINES = Object.fromEntries(Object.entries(LINES).map(([zh, en]) => [en, zh]));
-const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'OPTION']);
+const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'CODE', 'PRE']);
 const CJK = /[\u4e00-\u9fa5]/;
 const WORD_KEYS = Object.keys(WORDS).sort((a, b) => b.length - a.length);
 
-function translateWords(text) {
-  let rest = text;
+function translateCjkRun(run) {
+  let rest = run;
   let out = '';
   let guard = 0;
   while (rest && guard < 40) {
     guard += 1;
     const key = WORD_KEYS.find((item) => rest.startsWith(item));
     if (key) {
-      const word = WORDS[key];
-      out = out && !out.endsWith(' ') ? `${out} ${word}` : `${out}${word}`;
+      out += WORDS[key];
       rest = rest.slice(key.length);
       continue;
     }
-    const char = rest[0];
-    if (CJK.test(char)) out += char;
-    else out = out.endsWith(' ') || !out ? `${out}${char}` : `${out} ${char}`;
+    out += rest[0];
     rest = rest.slice(1);
   }
-  return out.trim();
+  return out;
+}
+
+// 只在中文片段里替换词根；数字、拉丁字母和标点原样保留，避免把邮箱、数字拆成一格一个字符。
+function translateWords(text) {
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    if (CJK.test(text[index])) {
+      let end = index;
+      while (end < text.length && CJK.test(text[end])) end += 1;
+      out += translateCjkRun(text.slice(index, end));
+      index = end;
+      continue;
+    }
+    let end = index;
+    while (end < text.length && !CJK.test(text[end])) end += 1;
+    out += text.slice(index, end);
+    index = end;
+  }
+  return out;
 }
 
 function walk(node, map, fallback) {
