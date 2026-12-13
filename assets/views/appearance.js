@@ -171,15 +171,17 @@ export function pageSettings(root, context) {
       <button class="btn primary" type="button" id="appearance-save">保存</button>
       <button class="btn" type="button" id="appearance-apply">应用</button>
       <button class="btn ghost" type="button" id="appearance-cancel">取消</button>
-      <span class="small faint" id="appearance-hint">${pendingAppearance ? '有未保存的改动。' : '改动先留在这里，保存或应用后才生效。'}</span>
+      <span class="small faint" id="appearance-hint">改动即时生效，对所有页面一致。</span>
     </div>
   `);
   document.title = '页面 · Infinity.Inc';
 
+  // 改动立刻落盘并应用，这样任何子页面都读到同一份设置。
   const update = (patch) => {
-    pendingAppearance = { ...(pendingAppearance || getAppearance()), ...patch };
+    pendingAppearance = null;
+    saveAppearance(patch);
     const hint = root.querySelector('#appearance-hint');
-    if (hint) hint.textContent = '有未保存的改动。';
+    if (hint) hint.textContent = '已保存';
   };
 
   root.querySelector('#set-page-version').addEventListener('change', (event) => {

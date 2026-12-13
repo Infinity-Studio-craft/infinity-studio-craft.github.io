@@ -1516,6 +1516,7 @@ export const PHRASES = {
   "批量输出": "Batch out",
   "批量缓存读": "Batch cache read",
   "批量缓存写": "Batch cache write",
+  "改动即时生效，对所有页面一致。": "Changes apply instantly and everywhere.",
 };
 
 export default PHRASES;
