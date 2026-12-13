@@ -236,8 +236,9 @@ export function passwordCheck(password, context = {}) {
   const now = context.now instanceof Date ? context.now : new Date();
   const labels = new Set();
 
-  const dateNow = [...dateTokens(now), ...timeTokens(now)];
-  if (dateNow.some((token) => containsToken(text, token))) labels.add('当前日期或时间');
+  const fullDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  const dashedDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  if (text === fullDate || text === dashedDate) labels.add('当前日期');
 
   const names = [
     ...nameTokens(context.username),
@@ -253,17 +254,16 @@ export function passwordCheck(password, context = {}) {
   const birthday = parseBirthday(context.birthday);
   if (birthday) {
     const tokens = [
-      ...dateTokens(birthday.date),
-      String(birthday.year),
+      `${birthday.year}${pad(birthday.month)}${pad(birthday.day)}`,
       `${birthday.year}-${pad(birthday.month)}-${pad(birthday.day)}`,
       `${birthday.year}/${pad(birthday.month)}/${pad(birthday.day)}`,
     ];
-    if (tokens.some((token) => containsToken(text, token))) labels.add('出生日期');
+    if (text === tokens[0] || text === tokens[1] || text === tokens[2]) labels.add('出生日期');
   }
 
   const issues = [];
   if (length < 8) issues.push({ code: 'length', message: '长度不能小于 8 个字符' });
-  if (categories.count < 3) issues.push({ code: 'categories', message: '至少包含数字、字母、符号、emoji 中的三种' });
+  if (categories.count < 2) issues.push({ code: 'categories', message: '至少包含数字、字母、符号、emoji 中的两种' });
   if (labels.size) issues.push({ code: 'personal', message: `不能包含${Array.from(labels).join('、')}` });
 
   return {
@@ -278,7 +278,7 @@ export function passwordCheck(password, context = {}) {
 export function passwordRuleList() {
   return [
     { code: 'length', label: '至少 8 个字符' },
-    { code: 'categories', label: '数字、字母、符号、emoji 中至少三种' },
-    { code: 'personal', label: '不含当前日期时间、姓名拼音、国家地区与出生日期' },
+    { code: 'categories', label: '数字、字母、符号、emoji 中至少两种' },
+    { code: 'personal', label: '不含姓名拼音、国家地区与完整出生日期' },
   ];
 }
