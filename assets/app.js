@@ -5,7 +5,7 @@ import { home, productPage, docsPage, archivePage, versionsPage, releasePage, do
 import { authEntry } from './views/auth.js';
 import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
 import { pageSettings } from './views/appearance.js';
-import { mailApp, mailSettings } from './views/mail.js';
+import { mailApp, mailSettings, outlookCallback } from './views/mail.js';
 import { studioApp } from './views/studio.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
 import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
@@ -61,6 +61,7 @@ export function registerRoutes() {
 
   route('/mail', mailApp);
   route('/mail/settings', mailSettings);
+  route('/outlook/callback', outlookCallback);
 
   route('/studio/app', studioApp);
   route('/studio/app/:module', studioApp);

@@ -2192,6 +2192,67 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ ok: true });
   }
 
+  if (route === '/api/mail/outlook/import' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const incoming = Array.isArray(body.items) ? body.items : [];
+    const keys = mailKeysFor(user);
+    let added = 0;
+    for (const raw of incoming.slice(0, 80)) {
+      const ext = String(raw && raw.ext ? raw.ext : '');
+      if (!ext) continue;
+      let exists = false;
+      for (const key of keys) {
+        if ((db.mail[key] || []).some((entry) => entry && entry.ext === ext)) { exists = true; break; }
+      }
+      if (exists) continue;
+      const date = Number(raw.date) || Date.now();
+      const text = String(raw.body || '');
+      const item = {
+        id: `msg_${hash(ext + date)}`,
+        ext,
+        folder: 'inbox',
+        source: 'outlook',
+        from: { name: String((raw.from && raw.from.name) || ''), email: String((raw.from && raw.from.email) || '') },
+        to: [{ name: user.username, email: user.email || `${user.username}@infinity.mail` }],
+        subject: String(raw.subject || '(无主题)').slice(0, 200),
+        body: text,
+        preview: String(raw.preview || text).replace(/\s+/g, ' ').slice(0, 96),
+        date,
+        unread: raw.unread !== false,
+        labels: ['outlook'],
+        attachments: [],
+      };
+      for (const key of keys) {
+        if (!Array.isArray(db.mail[key])) db.mail[key] = [];
+        db.mail[key].unshift({ ...item, attachments: [] });
+      }
+      added += 1;
+    }
+    if (added) save();
+    return ok({ added, received: incoming.length });
+  }
+  if (route === '/api/mail/outlook/record' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const item = {
+      id: `msg_${hash(String(Date.now()) + Math.random())}`,
+      folder: 'sent',
+      source: 'outlook',
+      delivery: 'outlook',
+      from: { name: user.display_name || user.username, email: user.email || `${user.username}@infinity.mail` },
+      to: [{ name: String(body.to || '').split('@')[0], email: String(body.to || '') }],
+      subject: String(body.subject || '(无主题)').slice(0, 200),
+      body: String(body.body || ''),
+      preview: String(body.body || '').replace(/\s+/g, ' ').slice(0, 96),
+      date: Date.now(),
+      unread: false,
+      labels: ['outlook'],
+      attachments: [],
+    };
+    boxOf(user).unshift(item);
+    save();
+    return ok({ item });
+  }
+
   if (route === '/api/mail' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     return ok(mailList(user));

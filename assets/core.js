@@ -441,10 +441,12 @@ function syncAppearanceCloud() {
 }
 
 let lastLocalSaveAt = 0;
+let settingsCache = { key: '', at: 0, appearance: null };
 
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
   lastLocalSaveAt = Date.now();
+  settingsCache.at = 0;
   if (Object.prototype.hasOwnProperty.call(patch, 'pageVersion')) appearance.pageVersionPinned = true;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
@@ -454,6 +456,7 @@ export function saveAppearance(patch) {
 
 export function resetAppearance() {
   appearance = { ...DEFAULT_APPEARANCE, pageVersion: appearance.pageVersion || PAGE_VERSION };
+  settingsCache.at = 0;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
   if (state.session && state.session.authenticated) syncAppearanceCloud();
@@ -464,10 +467,19 @@ export async function applyUserSettings(session) {
   const user = session && session.authenticated ? session.user : null;
   if (user && user.settings) {
     let cloud = user.settings.appearance;
-    try {
-      const remote = await api('/api/settings');
-      if (remote.ok && remote.data && remote.data.appearance) cloud = remote.data.appearance;
-    } catch { /* 静态部署使用账号设置回退 */ }
+    const cacheKey = `${user.namespace || ''}:${user.username || ''}`;
+    const cached = settingsCache.key === cacheKey && Date.now() - settingsCache.at < 60000;
+    if (cached) {
+      if (settingsCache.appearance) cloud = settingsCache.appearance;
+    } else {
+      try {
+        const remote = await api('/api/settings');
+        if (remote.ok && remote.data) {
+          settingsCache = { key: cacheKey, at: Date.now(), appearance: remote.data.appearance || null };
+          if (remote.data.appearance) cloud = remote.data.appearance;
+        }
+      } catch { /* 静态部署使用账号设置回退 */ }
+    }
     const recentlySaved = Date.now() - lastLocalSaveAt < 6000;
     if (cloud && typeof cloud === 'object' && cloud.sync && !recentlySaved) {
       const localVersion = appearance.pageVersion;

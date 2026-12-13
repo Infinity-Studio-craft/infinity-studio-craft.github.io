@@ -1,7 +1,7 @@
 {
   "github": {
     "clientId": "",
-    "exchangeUrl": "https://37p7lt87mdv4yo5s604.traesite.cn/api/oauth/github/exchange"
+    "exchangeUrl": "https://infinity-studio-craft.github.io/api/oauth/github/exchange"
   },
   "discord": {
     "clientId": ""

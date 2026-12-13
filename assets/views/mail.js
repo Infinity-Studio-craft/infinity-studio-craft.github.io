@@ -1,6 +1,7 @@
 // Infinity Mail：三栏邮箱、草稿、附件、星标与发信通道。
 
 import { api, esc, fmtDate, navigate, toast, busy, modal, requireUser } from '../core.js';
+import * as outlook from '../outlook.js';
 
 const FOLDERS = [
   ['inbox', '收件箱'],
@@ -414,6 +415,23 @@ export async function mailApp(root, context) {
           return;
         }
         stateHost.textContent = '正在发信…';
+        const recipient = String(data.get('to') || '');
+        const domain = recipient.split('@')[1] || '';
+        const external = Boolean(domain) && domain !== 'infinity.mail' && domain !== 'infinity.inc';
+        if (external && outlook.status().connected) {
+          const sent = await outlook.send(recipient, String(data.get('subject') || ''), String(data.get('body') || ''));
+          if (!sent.ok) {
+            toast(`Outlook 发信失败：${sent.reason || '未知错误'}`, 'bad');
+            return;
+          }
+          await api('/api/mail/outlook/record', { method: 'POST', body: { to: recipient, subject: data.get('subject'), body: data.get('body') } });
+          if (preset.draftId) await act(preset.draftId, 'delete');
+          box.close();
+          toast('已通过 Outlook 发出', 'ok');
+          state.folder = 'sent';
+          await reload();
+          return;
+        }
         const response = await api('/api/mail/send', {
           method: 'POST',
           body: {
@@ -473,6 +491,58 @@ export async function mailApp(root, context) {
 
 /* -------------------------------------------------------------- 发信设置 */
 
+async function paintOutlookCard(root) {
+  const stateHost = root.querySelector('#outlook-state');
+  const input = root.querySelector('#outlook-client');
+  const result = root.querySelector('#outlook-result');
+  if (!stateHost) return;
+
+  const paint = async () => {
+    const info = outlook.status();
+    const id = await outlook.clientId();
+    if (input && !input.value) input.value = id;
+    stateHost.textContent = info.connected
+      ? (info.account ? `已连接 ${info.account}` : '已连接 Outlook')
+      : (id ? '未连接' : '未配置应用 ID');
+  };
+
+  const runSync = async () => {
+    result.innerHTML = '<div class="notice">正在拉取 Outlook 收件箱…</div>';
+    const inbox = await outlook.fetchInbox(30);
+    if (!inbox.ok) {
+      result.innerHTML = `<div class="notice bad">拉取失败：${esc(inbox.reason || '未知错误')}</div>`;
+      return;
+    }
+    const saved = await api('/api/mail/outlook/import', { method: 'POST', body: { items: inbox.data } });
+    if (!saved.ok) {
+      result.innerHTML = '<div class="notice bad">写入信箱失败</div>';
+      return;
+    }
+    result.innerHTML = `<div class="notice good">收件箱新增 ${saved.data.added} 封，共读取 ${inbox.data.length} 封。</div>`;
+    paint();
+  };
+
+  root.querySelector('#outlook-save')?.addEventListener('click', async () => {
+    outlook.setClientId(input.value);
+    await paint();
+    toast('已保存应用 ID', 'ok');
+  });
+  root.querySelector('#outlook-connect')?.addEventListener('click', async () => {
+    if (input.value && !(await outlook.clientId())) outlook.setClientId(input.value);
+    const started = await outlook.connect();
+    if (!started.ok) result.innerHTML = '<div class="notice bad">先保存应用（客户端）ID</div>';
+  });
+  root.querySelector('#outlook-sync')?.addEventListener('click', runSync);
+  root.querySelector('#outlook-off')?.addEventListener('click', async () => {
+    outlook.disconnect();
+    result.innerHTML = '<div class="notice">已断开 Outlook。</div>';
+    paint();
+  });
+
+  paint();
+  if (outlook.status().connected) runSync();
+}
+
 export async function mailSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
@@ -484,6 +554,20 @@ export async function mailSettings(root, context) {
       <div class="row"><a class="btn sm ghost" href="/mail">← 返回邮箱</a><span class="spacer"></span><span class="small faint">${esc(user.username)}@infinity.mail</span></div>
       <div class="eyebrow">设置</div>
       <h1 style="margin:0">发信通道</h1>
+
+      <div class="card stack" id="outlook-card">
+        <div class="row"><h3 style="margin:0">Outlook 收发</h3><span class="spacer"></span><span class="small faint" id="outlook-state">检查中…</span></div>
+        <div class="small muted">用 Microsoft 账号直连，收件箱与发信都走 Graph，不需要服务器。</div>
+        <label class="field"><span>应用（客户端）ID</span><input id="outlook-client" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></label>
+        <div class="row wrap">
+          <button class="btn primary" type="button" id="outlook-save">保存 ID</button>
+          <button class="btn" type="button" id="outlook-connect">连接 Outlook</button>
+          <button class="btn" type="button" id="outlook-sync">立即同步</button>
+          <button class="btn ghost" type="button" id="outlook-off">断开</button>
+        </div>
+        <div class="small faint">重定向地址填 <span class="mono">${esc(location.origin)}/outlook/callback</span>，权限勾选 <span class="mono">Mail.ReadWrite Mail.Send offline_access</span>。</div>
+        <div id="outlook-result"></div>
+      </div>
 
       <div class="card stack" id="mail-quota"><div class="small faint">额度读取中…</div></div>
 
@@ -533,6 +617,8 @@ export async function mailSettings(root, context) {
     </div>`;
 
   document.title = '发信设置 · Infinity Mail';
+
+  paintOutlookCard(root);
 
   const relayForm = root.querySelector('#relay-form');
   const relayState = root.querySelector('#relay-state');
@@ -629,4 +715,37 @@ export async function mailSettings(root, context) {
       toast('签名已保存', 'ok');
     });
   });
+}
+
+export async function outlookCallback(root, context) {
+  root.innerHTML = '<div class="auth-card card center" style="padding:40px"><span class="muted small">正在完成 Outlook 授权…</span></div>';
+  const code = context.query.get('code') || '';
+  const stateParam = context.query.get('state') || '';
+  const error = context.query.get('error_description') || context.query.get('error') || '';
+
+  const fail = (text) => {
+    root.innerHTML = `<div class="auth-card card stack">
+      <h1 style="font-size:20px">Outlook 未连接</h1>
+      <p class="muted small">${esc(text)}</p>
+      <a class="btn primary" href="/mail/settings">回到发信设置</a>
+    </div>`;
+  };
+
+  if (error) return fail(error);
+  if (!code) return fail('没有拿到授权码');
+  const result = await outlook.handleRedirect(code, stateParam);
+  if (!result.ok) return fail(result.reason === 'state' ? '状态校验失败，请重新发起' : String(result.reason || '授权失败'));
+
+  const inbox = await outlook.fetchInbox(30);
+  let summary = '已连接 Outlook。';
+  if (inbox.ok) {
+    const saved = await api('/api/mail/outlook/import', { method: 'POST', body: { items: inbox.data } });
+    if (saved.ok) summary = `已连接 ${result.account || 'Outlook'}，收件箱写入 ${saved.data.added} 封。`;
+  }
+  root.innerHTML = `<div class="auth-card card stack center">
+    <div style="font-size:40px">✓</div>
+    <h1 style="font-size:20px">${esc(summary)}</h1>
+    <a class="btn primary" href="/mail">打开收件箱</a>
+  </div>`;
+  document.title = 'Outlook · Infinity Mail';
 }
