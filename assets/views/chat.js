@@ -28,6 +28,17 @@ function isDeveloper() {
 const showThinking = () => isDeveloper() || chatSettings().show_thinking !== 'off';
 const preferredThinking = () => chatSettings().thinking || 'high';
 
+async function paintUpstreamHint(root) {
+  const hint = root.querySelector('#upstream-hint');
+  if (!hint) return;
+  const upstream = await api('/api/ai/upstream').catch(() => null);
+  if (upstream && upstream.ok && upstream.data && upstream.data.configured) {
+    hint.textContent = upstream.data.managed === 'server' ? '已接服务端模型' : '已接上游模型';
+    return;
+  }
+  hint.innerHTML = '演示引擎 <a href="/ai/platform/console">接上游模型</a>';
+}
+
 function escText(value) {
   return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -44,6 +55,7 @@ export function chatView(root, context) {
         <select id="model"></select>
         <select id="thinking"></select>
         <span class="spacer"></span>
+        <span class="small faint" id="upstream-hint"></span>
       </div>
       <div class="chat-thread" id="thread"></div>
       <div class="chat-composer">
@@ -308,6 +320,7 @@ export function chatView(root, context) {
   });
 
   (async () => {
+    paintUpstreamHint(root);
     const models = await api('/api/ai/models').catch(() => null);
     if (models && models.ok) {
       state.all = models.data.all || [];
