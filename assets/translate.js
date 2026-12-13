@@ -1527,6 +1527,17 @@ export const PHRASES = {
   "启用": "Enable",
   "共": "Total",
   "VibeX / RunningHub": "VibeX / RunningHub",
+  "托管模型": "Hosted model",
+  "检测中": "Checking",
+  "已启用": "Enabled",
+  "未启用": "Not enabled",
+  "模型由 Infinity 服务端托管，无需填写任何密钥。": "Models are hosted by Infinity. No key needed.",
+  "服务端还没有配置上游令牌，对话暂由本地引擎生成。": "The server has no upstream token yet, replies come from the local engine.",
+  "模型由服务端托管，不能自行接入外部接口": "Models are hosted server-side; external endpoints cannot be added",
+  "服务端模型尚未启用": "Server model is not enabled yet",
+  "离线": "Offline",
+  "上游": "Upstream",
+  "默认": "Default",
 };
 
 export default PHRASES;

@@ -290,39 +290,27 @@ async function cloudWriteRemote(doc) {
   throw lastError || new Error('sync unreachable');
 }
 
+const HOSTED_TTL = 60 * 1000;
+let hostedCache = { at: 0, value: null };
+
+export async function hostedStatus(force = false) {
+  if (!force && hostedCache.value && Date.now() - hostedCache.at < HOSTED_TTL) return hostedCache.value;
+  let value = { configured: false, managed: 'server', provider: 'vibex', baseUrl: '', model: '', models: [] };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const response = await fetch(`${CLOUD_API}/api/ai/status`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (response.ok) {
+      const payload = await response.json();
+      if (payload && payload.ok && payload.data) value = { managed: 'server', ...payload.data, hasKey: Boolean(payload.data.configured) };
+    }
+  } catch { /* 离线时保持未配置 */ }
+  hostedCache = { at: Date.now(), value };
+  return value;
+}
+
 const UPSTREAM_KEY = 'infinity.ai.upstream.v1';
-
-function readUpstream() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(UPSTREAM_KEY) || 'null');
-    return { baseUrl: (parsed && parsed.baseUrl) || '', apiKey: (parsed && parsed.apiKey) || '', model: (parsed && parsed.model) || '', provider: (parsed && parsed.provider) || '' };
-  } catch {
-    return { baseUrl: '', apiKey: '', model: '', provider: '' };
-  }
-}
-
-function writeUpstream(config) {
-  const previous = readUpstream();
-  const rawKey = config && typeof config.apiKey === 'string' ? config.apiKey.trim() : null;
-  const keepKey = rawKey === null || (rawKey === '' && config && config.keepKey);
-  const clean = {
-    baseUrl: String((config && config.baseUrl) || '').trim().replace(/\/+$/, ''),
-    provider: String((config && (config.provider || previous.provider)) || '').trim().slice(0, 24),
-    apiKey: keepKey ? previous.apiKey : rawKey,
-    model: String((config && config.model) || '').trim(),
-  };
-  if (clean.baseUrl && !/^https?:\/\//i.test(clean.baseUrl)) return null;
-  try {
-    if (clean.baseUrl) localStorage.setItem(UPSTREAM_KEY, JSON.stringify(clean));
-    else localStorage.removeItem(UPSTREAM_KEY);
-  } catch { /* 忽略 */ }
-  return clean;
-}
-
-function upstreamStatus() {
-  const current = readUpstream();
-  return { configured: Boolean(current.baseUrl), managed: 'user', baseUrl: current.baseUrl, model: current.model, provider: current.provider, hasKey: Boolean(current.apiKey) };
-}
 
 const RELAY_KEY = 'infinity.mailrelay.v1';
 
@@ -1526,44 +1514,28 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok(cloudStatus());
   }
   if (route === '/api/ai/upstream') {
-    if (method === 'GET') return ok(upstreamStatus());
-    const saved = writeUpstream(body || {});
-    if (!saved) return bad(422, 'BASE_URL_INVALID', '接口地址必须是 http(s) 地址');
-    return ok(upstreamStatus());
+    if (method === 'GET') return ok(await hostedStatus());
+    return bad(403, 'MANAGED_ONLY', '模型由服务端托管，不能自行接入外部接口');
   }
 
   if (route === '/api/ai/upstream/models' && method === 'POST') {
-    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const upstream = readUpstream();
-    const baseUrl = String((body && body.baseUrl) || upstream.baseUrl || '').trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//i.test(baseUrl)) return bad(422, 'BASE_URL_INVALID', '接口地址必须是 http(s) 地址');
-    let response;
-    try {
-      response = await fetch(`${baseUrl}/models`, {
-        headers: upstream.apiKey ? { Authorization: `Bearer ${upstream.apiKey}` } : {},
-      });
-    } catch (error) {
-      return bad(502, 'UPSTREAM_UNREACHABLE', `上游不可达：${String(error && error.message ? error.message : error).slice(0, 80)}`);
-    }
-    if (!response.ok) return bad(502, 'UPSTREAM_ERROR', `上游返回 ${response.status}`);
-    const payload = await response.json().catch(() => null);
-    const list = payload && Array.isArray(payload.data) ? payload.data : [];
-    return ok({ models: list.map((item) => String(item.id || '')).filter(Boolean).slice(0, 100) });
+    const hosted = await hostedStatus(true);
+    return ok({ models: hosted.models || [], managed: 'server' });
   }
 
   if (route === '/api/ai/relay' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const upstream = readUpstream();
-    if (!upstream.baseUrl) return bad(409, 'upstream_unconfigured', '还没有配置上游模型接口');
+    const hosted = await hostedStatus(true);
+    if (!hosted.configured) return bad(409, 'upstream_unconfigured', '服务端模型尚未启用');
     const messages = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const model = String(body.model || upstream.model || 'Genius1');
+    const model = String(body.model || hosted.model || (hosted.models && hosted.models[0]) || 'Genius1');
     const wantStream = Boolean(body.stream);
     let response;
     try {
-      response = await fetch(`${upstream.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      response = await fetch(`${CLOUD_API}/api/ai/relay`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(upstream.apiKey ? { Authorization: `Bearer ${upstream.apiKey}` } : {}) },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, messages: messages.map((item) => ({ role: item.role, content: item.content })), stream: wantStream }),
       });
     } catch (error) {
@@ -1571,7 +1543,8 @@ async function handle(method, pathname, search, body, headers = {}) {
     }
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
-      return bad(502, 'upstream_error', (detail && detail.error && detail.error.message) || `上游返回 ${response.status}`);
+      const message = (detail && detail.message) || `上游返回 ${response.status}`;
+      return bad(502, (detail && detail.error_code) || 'upstream_error', message);
     }
     if (!wantStream || !response.body) {
       const data = await response.json().catch(() => null);
@@ -2859,7 +2832,9 @@ async function handle(method, pathname, search, body, headers = {}) {
     const plan = user ? (user.plans[slot] || 'free') : 'free';
     // 开发者账号不按规格裁剪：全部模型可用。
     const models = user && user.unlimited ? MODEL_CATALOG.map(publicModel) : modelsForPlan(plan);
-    return ok({ plan, unlimited: Boolean(user && user.unlimited), models, all: MODEL_CATALOG.map(publicModel) });
+    const hosted = await hostedStatus();
+    const hostedModels = (hosted && hosted.configured ? hosted.models || [] : []).map((id) => ({ id, label: id, hosted: true }));
+    return ok({ plan, unlimited: Boolean(user && user.unlimited), models: [...models, ...hostedModels], all: MODEL_CATALOG.map(publicModel), hosted: hostedModels });
   }
   if (route === '/api/arc/instances' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');

@@ -166,115 +166,37 @@ function sessionModels() {
   return (session && session.access && session.access.ai) || [];
 }
 
-const UPSTREAM_PRESETS = [
-  ['vibex', 'VibeX / RunningHub', 'https://vibex.runninghub.cn/vc', ['qwen3.8max']],
-  ['deepseek', 'DeepSeek', 'https://api.deepseek.com/v1', ['deepseek-chat', 'deepseek-reasoner']],
-  ['moonshot', 'Moonshot', 'https://api.moonshot.cn/v1', ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k']],
-  ['openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet']],
-  ['openai', 'OpenAI', 'https://api.openai.com/v1', ['gpt-4o-mini', 'gpt-4o']],
-  ['groq', 'Groq', 'https://api.groq.com/openai/v1', ['llama-3.3-70b-versatile']],
-  ['custom', '自定义', '', []],
-];
-
 function paintUpstream(host) {
+  const card = document.createElement('div');
+  card.className = 'card stack';
+  card.style.marginTop = '14px';
+  card.innerHTML = `<div class="row"><h3 style="margin:0">托管模型</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
+    <div class="small muted" id="hosted-text">模型由 Infinity 服务端托管，无需填写任何密钥。</div>
+    <div id="hosted-models" class="row wrap" style="gap:6px"></div>`;
+  host.appendChild(card);
+
+  const stateBadge = card.querySelector('#hosted-state');
+  const text = card.querySelector('#hosted-text');
+  const list = card.querySelector('#hosted-models');
+
   api('/api/ai/upstream').then((response) => {
-    if (!response.ok || !response.data) return;
-    const data = response.data;
-    const card = document.createElement('div');
-    card.className = 'card stack';
-    card.style.marginTop = '14px';
-    if (data.managed === 'server') {
-      card.innerHTML = `<h3>上游模型</h3>
-        <div class="small muted">由环境变量管理，当前${data.configured ? '已配置' : '未配置'}${data.baseUrl ? `：${esc(data.baseUrl)}` : ''}${data.model ? ` · ${esc(data.model)}` : ''}。</div>`;
-      host.appendChild(card);
-      return;
+    const data = (response && response.ok && response.data) || { configured: false };
+    if (data.configured) {
+      stateBadge.className = 'badge ok';
+      stateBadge.textContent = '已启用';
+      text.textContent = `上游 ${data.provider || 'vibex'} · ${data.baseUrl || ''}${data.model ? ` · 默认 ${data.model}` : ''}`;
+    } else {
+      stateBadge.className = 'badge';
+      stateBadge.textContent = '未启用';
+      text.textContent = '服务端还没有配置上游令牌，对话暂由本地引擎生成。';
     }
-    card.innerHTML = `<h3>上游模型</h3>
-      <label class="field"><span>提供方</span><select id="up-provider">${UPSTREAM_PRESETS.map(([id, label]) => `<option value="${id}" ${data.provider === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
-      <label class="field"><span>接口地址</span><input id="up-base" value="${esc(data.baseUrl || '')}" placeholder="https://api.deepseek.com/v1"></label>
-      <div class="grid cols-2">
-        <label class="field"><span>密钥</span><input id="up-key" type="password" value="" placeholder="${data.hasKey ? '已保存，留空保持不变' : 'sk-...'}" autocomplete="off"></label>
-        <label class="field"><span>默认模型</span><input id="up-model" value="${esc(data.model || '')}" placeholder="deepseek-chat"></label>
-      </div>
-      <div class="row wrap">
-        <button class="btn primary sm" id="up-save">保存</button>
-        <button class="btn sm" id="up-list">拉取模型</button>
-        <span class="small faint" id="up-state">${data.configured ? '已配置' : '未配置'}</span>
-      </div>
-      <div id="up-result"></div>`;
-    host.appendChild(card);
-
-    const providerSelect = card.querySelector('#up-provider');
-    const baseInput = card.querySelector('#up-base');
-    const modelInput = card.querySelector('#up-model');
-    const result = card.querySelector('#up-result');
-
-    providerSelect.addEventListener('change', () => {
-      const picked = UPSTREAM_PRESETS.find((item) => item[0] === providerSelect.value);
-      if (picked && picked[2]) {
-        baseInput.value = picked[2];
-        modelInput.value = picked[3][0] || '';
-      }
-    });
-
-    const save = async (button) => {
-      let savedOk = false;
-      await busy(button, async () => {
-        const key = card.querySelector('#up-key').value.trim();
-        const saved = await api('/api/ai/upstream', {
-          method: 'POST',
-          body: {
-            provider: providerSelect.value,
-            baseUrl: baseInput.value.trim(),
-            model: modelInput.value.trim(),
-            ...(key ? { apiKey: key } : { keepKey: true }),
-          },
-        });
-        if (!saved.ok) {
-          toast((saved.data && saved.data.message) || '保存失败', 'bad');
-          return;
-        }
-        card.querySelector('#up-state').textContent = saved.data.configured ? '已配置' : '未配置';
-        card.querySelector('#up-key').value = '';
-        card.querySelector('#up-key').placeholder = saved.data.hasKey ? '已保存，留空保持不变' : 'sk-...';
-        toast('上游已保存', 'ok');
-        savedOk = true;
-      });
-      return savedOk;
-    };
-    card.querySelector('#up-save').addEventListener('click', (event) => save(event.currentTarget));
-
-    card.querySelector('#up-list').addEventListener('click', async (event) => {
-      await busy(event.currentTarget, async () => {
-        const saved = await save(card.querySelector('#up-save'));
-        if (!saved) return;
-        const baseUrl = baseInput.value.trim().replace(/\/+$/, '');
-        if (!baseUrl) {
-          result.innerHTML = '<div class="notice bad">先填接口地址</div>';
-          return;
-        }
-        const listed = await api('/api/ai/upstream/models', { method: 'POST', body: { baseUrl } }).catch((error) => error);
-        if (!listed || !listed.ok) {
-          const picked = UPSTREAM_PRESETS.find((item) => item[0] === providerSelect.value);
-          const suggestions = (picked && picked[3]) || [];
-          result.innerHTML = suggestions.length
-            ? `<div class="notice">该提供方不允许浏览器直连，先用这些模型名：${suggestions.map((name) => `<code class="mono small">${esc(name)}</code>`).join(' ')}</div>`
-            : '<div class="notice bad">拉取失败，手动填写模型名</div>';
-          return;
-        }
-        const models = listed.data.models || [];
-        result.innerHTML = models.length
-          ? `<div class="notice good">可用模型 ${models.length} 个：${models.slice(0, 12).map((name) => `<button type="button" class="btn sm" data-model="${esc(name)}">${esc(name)}</button>`).join(' ')}</div>`
-          : '<div class="notice bad">上游没有返回模型</div>';
-        result.querySelectorAll('[data-model]').forEach((button) => {
-          button.addEventListener('click', () => {
-            modelInput.value = button.dataset.model;
-            card.querySelector('#up-save').click();
-          });
-        });
-      });
-    });
-  }).catch(() => null);
+    const models = data.models || [];
+    list.innerHTML = models.length
+      ? models.slice(0, 24).map((name) => `<span class="badge">${esc(name)}</span>`).join('')
+      : '';
+  }).catch(() => {
+    stateBadge.textContent = '离线';
+  });
 }
 
 function paintRedeemCodes(host) {
