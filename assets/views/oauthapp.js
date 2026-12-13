@@ -49,7 +49,7 @@ export function paintOAuthApps(host) {
           <tr><td class="mono">POST</td><td class="mono">/api/oauth/token</td><td>用授权码换 access_token</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/oauth/userinfo</td><td>Bearer 令牌取账号资料</td></tr>
         </tbody></table>
-        <p class="small faint" style="margin:0">回调地址必须与白名单完全一致；授权码一次性使用，过期或重复使用都会失败。</p>
+        <p class="small faint" style="margin:0">回调地址需与白名单完全一致，授权码一次性使用。</p>
       </div>
     </div>`;
 

@@ -366,7 +366,7 @@ function renderLoginForm(root, context, flow, { token, base }) {
         return;
       }
       if (response.status === 409 && response.data && response.data.error_code === 'PROVIDER_REQUIRED') {
-        result.innerHTML = `<div class="notice">该账号最早用 ${esc(response.data.provider || '第三方')} 身份创建，还没有设置 Infinity 密码；请在「我的账号 → 身份」里添加密码后再用 Infinity OAuth 登录。</div>`;
+        result.innerHTML = `<div class="notice">该账号还没有 Infinity 密码，请先在「我的账号 → 身份」里添加。</div>`;
         return;
       }
       if (response.status === 428) {

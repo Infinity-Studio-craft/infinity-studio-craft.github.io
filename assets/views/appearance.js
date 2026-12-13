@@ -117,7 +117,7 @@ export function pageSettings(root, context) {
         <button type="button" class="btn sm ${appearance.language === 'zh' ? 'primary' : ''}" data-language="zh">中文</button>
         <button type="button" class="btn sm ${appearance.language === 'en' ? 'primary' : ''}" data-language="en">English</button>
       </div>
-      <div class="small faint">切换后导航、设置与按钮等界面文字立即改写，产品文案保持原文。</div>
+      <div class="small faint">导航、设置与按钮立即改写，产品文案保持原文。</div>
     </div>
 
     <div class="card stack">

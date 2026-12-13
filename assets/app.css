@@ -2623,3 +2623,15 @@ html[data-page-era="1"] :is(.card, .stat-card, .product-tile, .chat-shell, .mail
 
 /* 载入页cover 期间不要闪出三点占位 */
 html[data-booting="on"] #app > .boot { display: none; }
+
+/* 命令面板 */
+.cmd-mask{position:fixed;inset:0;z-index:9500;display:flex;align-items:flex-start;justify-content:center;padding-top:14vh;background:rgba(8,10,22,.42);backdrop-filter:blur(6px)}
+.cmd-mask[hidden]{display:none}
+.cmd-panel{width:min(560px,92vw);border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--layer) 96%,transparent);box-shadow:0 30px 80px rgba(6,8,20,.36);overflow:hidden}
+.cmd-input{width:100%;border:0;border-bottom:1px solid var(--line);padding:14px 16px;background:transparent;color:var(--text);font:500 14px/1.4 inherit;outline:none}
+.cmd-list{max-height:46vh;overflow:auto;padding:6px}
+.cmd-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.cmd-list button.on{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.cmd-hint{font-size:11px;color:var(--text-3)}
+.cmd-empty{padding:18px;text-align:center;color:var(--text-3);font-size:12.5px}
+.cmd-foot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--line);color:var(--text-3);font-size:11px}

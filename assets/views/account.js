@@ -210,7 +210,7 @@ export function settings(root, context) {
 
     <div class="card stack" id="security-card">
       <h3>账号与安全</h3>
-      <div class="small muted">登录密码、验证邮箱与第三方账号都可以有多个，也可以随时解绑。</div>
+      <div class="small muted">可以同时绑定多个，也可以随时解绑。</div>
       <div id="email-state"></div>
       <div id="password-state"></div>
       <div id="identity-state"></div>
@@ -1209,7 +1209,7 @@ async function paintTotp(root) {
           <div class="small">账号 <span class="mono">${esc(account || '')}</span></div>
           <div class="small">密钥 <span class="mono">${esc(secret)}</span></div>
           <div class="small faint mono" style="word-break:break-all">${esc(otpauth)}</div>
-          <div class="small faint">在验证器里添加这个密钥，然后输入当前验证码完成开启；恢复码会在开启后生成，可导出为 infinity-recovery-codes.txt。</div>
+          <div class="small faint">把密钥加进验证器，再输入当前验证码。</div>
           <label class="field"><span>验证码</span><input id="totp-code" inputmode="numeric" maxlength="6"></label>
           <div class="row"><button class="btn primary" id="totp-enable">确认开启</button></div>
         </div>`;

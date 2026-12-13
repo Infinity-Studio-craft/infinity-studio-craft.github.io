@@ -12,6 +12,7 @@ import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConso
 import { chatView } from './views/chat.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 import { installContextMenu } from './contextmenu.js';
+import { installCommandPalette } from './palette.js';
 
 function registerProduct(slug) {
   route(`/${slug}`, productPage(slug));
@@ -122,6 +123,7 @@ async function start() {
   await render();
   if (window.__infinityBootStage) window.__infinityBootStage('rendered');
   installContextMenu();
+  installCommandPalette();
   // 等首屏真的有内容再收起载入页，避免中间闪一下三点加载。
   if (typeof window.__infinityBootDone === 'function') {
     const done = window.__infinityBootDone;

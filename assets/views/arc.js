@@ -105,12 +105,12 @@ export function arcDocs(root) {
     <h1>Arc Cloud 接入</h1>
     <div class="card stack">
       <h3>开通</h3>
-      <p class="small muted" style="margin:0">登录后进入控制台，绑定银行卡并开启按量付费，即可调用全部服务。</p>
+      <p class="small muted" style="margin:0">登录后绑卡即可调用全部服务。</p>
       <div class="row"><a class="btn primary sm" href="/arc/console">打开控制台</a><a class="btn sm" href="/arc/console/docs">控制台文档</a></div>
     </div>
     <div class="card stack">
       <h3>计费</h3>
-      <p class="small muted" style="margin:0">每条服务按自己的单位结算：存储按 GB 每日，缓存按 GB 每小时，请求与流量按次或按 TB。点数存在时优先抵扣点数。</p>
+      <p class="small muted" style="margin:0">各服务按自身单位计费，点数优先抵扣。</p>
     </div>
     <div class="card stack">
       <h3>区域</h3>
@@ -344,7 +344,7 @@ export function arcConsoleDocs(root) {
       <div class="console-head"><h1 style="margin:0;font-size:20px">文档</h1></div>
       <div class="card stack">
         <h3>调用方式</h3>
-        <p class="small muted" style="margin:0">在控制台开启按量付费后，用账号凭据调用各项服务；每条服务使用自己的端点与单位。</p>
+        <p class="small muted" style="margin:0">开启后按用量计费。</p>
       </div>
       <div class="card stack">
         <h3>区域</h3>

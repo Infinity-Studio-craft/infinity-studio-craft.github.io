@@ -544,7 +544,7 @@ export function aiDocs(root) {
       </tbody></table>
     </div>
 
-    <div class="notice">规格不包含某个模型时，请求会回落到同规格下最接近的模型，并在响应里标注 downgraded。</div>
+    <div class="notice">缺少的模型会回落到同规格最接近的模型。</div>
   </div>`;
   document.title = '接口文档 · Infinity.Inc';
 }

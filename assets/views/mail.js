@@ -573,7 +573,7 @@ export async function mailSettings(root, context) {
 
       <form class="card stack" id="relay-form">
         <h3>外发通道（浏览器可用）</h3>
-        <div class="small muted">静态站点无法直接连 SMTP，填一个支持跨域的邮件 API 地址即可真正发到站外；不填时会调用本机邮件应用发送。</div>
+        <div class="small muted">填跨域邮件 API 才能发到站外，不填则调用本机邮件应用。</div>
         <label class="field"><span>接口地址</span><input name="endpoint" placeholder="https://api.example.com/send"></label>
         <div class="grid cols-2">
           <label class="field"><span>令牌</span><input name="key" type="password" autocomplete="off"></label>
@@ -599,7 +599,7 @@ export async function mailSettings(root, context) {
           <span class="spacer"></span>
           <span class="small faint" id="smtp-state"></span>
         </div>
-        <div class="notice">凭据只保存在这台浏览器里，发信时随请求发给发信服务；测试只做登录与退出，不发送邮件。</div>
+        <div class="notice">凭据只存在本机浏览器。</div>
         <div id="smtp-result"></div>
       </form>
 
@@ -612,7 +612,7 @@ export async function mailSettings(root, context) {
       <div class="card">
         <h3>发信服务</h3>
         <div class="small faint mono" style="word-break:break-all">${esc(MAIL_BASE || location.origin)}/mail/send</div>
-        <div class="small muted" style="margin-top:6px">未配置发信服务时，发送会失败并把邮件留在草稿，不会假装成功。</div>
+        <div class="small muted" style="margin-top:6px">未配置发信服务时不会假装成功。</div>
       </div>
     </div>`;
 
