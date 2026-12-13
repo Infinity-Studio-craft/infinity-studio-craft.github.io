@@ -191,39 +191,28 @@ export function chatView(root, context) {
 
     try {
       const upstream = await api('/api/ai/upstream').catch(() => null);
-      if (upstream && upstream.ok && upstream.data && upstream.data.configured) {
-        const relay = await api('/api/ai/relay', {
-          method: 'POST',
-          body: {
-            model: root.querySelector('#model').value,
-            messages: state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content })),
-          },
-        }).catch(() => null);
-        if (relay && relay.ok && relay.data) {
-          bubble.content = relay.data.text || '';
-          bodyBox.textContent = bubble.content;
-        } else {
-          bubble.content = `上游接口返回失败：${(relay && relay.data && relay.data.message) || '未知错误'}`;
-          bodyBox.textContent = bubble.content;
-        }
-        state.streaming = false;
-        root.querySelector('#stop').hidden = true;
-        root.querySelector('#send').disabled = false;
-        paintMessages();
-        return;
-      }
-      const response = await fetch('/api/ai/chat', {
+      const useUpstream = Boolean(upstream && upstream.ok && upstream.data && upstream.data.configured);
+      const response = await fetch(useUpstream ? '/api/ai/relay' : '/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: state.controller.signal,
-        body: JSON.stringify({
-          product: 'ai',
-          model: root.querySelector('#model').value,
-          thinking: root.querySelector('#thinking').value,
-          messages: state.messages.filter((message) => message.content),
-        }),
+        body: JSON.stringify(useUpstream
+          ? {
+            model: root.querySelector('#model').value,
+            messages: state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content })),
+            stream: true,
+          }
+          : {
+            product: 'ai',
+            model: root.querySelector('#model').value,
+            thinking: root.querySelector('#thinking').value,
+            messages: state.messages.filter((message) => message.content),
+          }),
       });
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok || !response.body) {
+        const detail = await response.json().catch(() => null);
+        throw new Error((detail && detail.message) || `HTTP ${response.status}`);
+      }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';

@@ -317,12 +317,25 @@ function readUpstream() {
 }
 
 function writeUpstream(config) {
-  const clean = { baseUrl: String((config && config.baseUrl) || '').trim(), apiKey: String((config && config.apiKey) || '').trim(), model: String((config && config.model) || '').trim() };
+  const previous = readUpstream();
+  const rawKey = config && typeof config.apiKey === 'string' ? config.apiKey.trim() : null;
+  const keepKey = rawKey === null || (rawKey === '' && config && config.keepKey);
+  const clean = {
+    baseUrl: String((config && config.baseUrl) || '').trim().replace(/\/+$/, ''),
+    apiKey: keepKey ? previous.apiKey : rawKey,
+    model: String((config && config.model) || '').trim(),
+  };
+  if (clean.baseUrl && !/^https?:\/\//i.test(clean.baseUrl)) return null;
   try {
     if (clean.baseUrl) localStorage.setItem(UPSTREAM_KEY, JSON.stringify(clean));
     else localStorage.removeItem(UPSTREAM_KEY);
   } catch { /* 忽略 */ }
   return clean;
+}
+
+function upstreamStatus() {
+  const current = readUpstream();
+  return { configured: Boolean(current.baseUrl), managed: 'user', baseUrl: current.baseUrl, model: current.model, hasKey: Boolean(current.apiKey) };
 }
 
 const RELAY_KEY = 'infinity.mailrelay.v1';
@@ -1353,28 +1366,78 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok(cloudStatus());
   }
   if (route === '/api/ai/upstream') {
-    if (method === 'GET') return ok({ ...(readUpstream()), configured: Boolean(readUpstream().baseUrl) });
-    writeUpstream(body || {});
-    return ok({ ...(readUpstream()), configured: Boolean(readUpstream().baseUrl) });
+    if (method === 'GET') return ok(upstreamStatus());
+    const saved = writeUpstream(body || {});
+    if (!saved) return bad(422, 'BASE_URL_INVALID', '接口地址必须是 http(s) 地址');
+    return ok(upstreamStatus());
   }
 
   if (route === '/api/ai/relay' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const upstream = readUpstream();
     if (!upstream.baseUrl) return bad(409, 'upstream_unconfigured', '还没有配置上游模型接口');
+    const messages = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+    if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
+    const model = String(body.model || upstream.model || 'Genius1');
+    const wantStream = Boolean(body.stream);
+    let response;
     try {
-      const response = await fetch(`${upstream.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      response = await fetch(`${upstream.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(upstream.apiKey ? { Authorization: `Bearer ${upstream.apiKey}` } : {}) },
-        body: JSON.stringify({ model: body.model || upstream.model || 'Genius1', messages: body.messages || [], stream: false }),
+        body: JSON.stringify({ model, messages: messages.map((item) => ({ role: item.role, content: item.content })), stream: wantStream }),
       });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) return bad(502, 'upstream_error', (data && data.error && data.error.message) || `上游返回 ${response.status}`);
-      const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-      return ok({ text, model: (data && data.model) || body.model || upstream.model, usage: data && data.usage ? data.usage : null });
     } catch (error) {
-      return bad(502, 'upstream_unreachable', String(error && error.message).slice(0, 120));
+      return bad(502, 'upstream_unreachable', String((error && error.message) || error).slice(0, 120));
     }
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      return bad(502, 'upstream_error', (detail && detail.error && detail.error.message) || `上游返回 ${response.status}`);
+    }
+    if (!wantStream || !response.body) {
+      const data = await response.json().catch(() => null);
+      const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      return ok({ text, model: (data && data.model) || model, usage: (data && data.usage) || null });
+    }
+
+    return sseResponse(async ({ sendData }) => {
+      sendData({ type: 'start', model });
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let text = '';
+      let upstreamUsage = null;
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          let event = null;
+          try {
+            event = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          const choice = event.choices && event.choices[0];
+          const delta = choice && choice.delta ? choice.delta.content : '';
+          if (event.usage) upstreamUsage = event.usage;
+          if (delta) {
+            text += delta;
+            sendData({ type: 'delta', delta });
+          }
+        }
+      }
+      const usage = upstreamUsage || {
+        prompt_tokens: Math.max(1, Math.ceil(messages.reduce((sum, item) => sum + String(item.content).length, 0) / 4)),
+        completion_tokens: Math.max(1, Math.ceil(text.length / 4)),
+      };
+      usage.total_tokens = usage.total_tokens || (usage.prompt_tokens || 0) + (usage.completion_tokens || 0);
+      recordAi(user, { model, tokens: usage.total_tokens, credits: 0, source: 'relay', status: 200 });
+      sendData({ type: 'done', usage });
+    });
   }
 
   if (route === '/api/mail/relay') {
@@ -2394,10 +2457,11 @@ export function installStaticBackend() {
   window.fetch = async (input, init = {}) => {
     const raw = typeof input === 'string' ? input : input.url;
     const url = new URL(raw, location.origin);
-    const isApi = url.pathname.startsWith('/api/')
+    const sameOrigin = url.origin === location.origin;
+    const isApi = sameOrigin && (url.pathname.startsWith('/api/')
       || url.pathname === '/v1/models'
       || url.pathname === '/v1/chat/completions'
-      || url.pathname === '/anthropic/v1/messages';
+      || url.pathname === '/anthropic/v1/messages');
     if (!isApi) return nativeFetch(input, init);
 
     let body = {};

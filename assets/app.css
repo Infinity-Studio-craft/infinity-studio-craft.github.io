@@ -341,6 +341,20 @@ img { max-width: 100%; }
 }
 .nav-links::-webkit-scrollbar { display: none; }
 
+.nav-badge {
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
 .nav-links a {
   position: relative;
   display: flex;

@@ -870,6 +870,7 @@ export async function render() {
     if (routeChanged && document.documentElement.dataset.pagefx !== 'none' && gpuRenderer) {
       if (gpuRenderer.flash) gpuRenderer.flash(0.85);
     }
+    paintMailBadge();
   } catch (error) {
     if (token !== renderToken) return;
     app.innerHTML = `<div class="narrow stack">
@@ -879,6 +880,27 @@ export async function render() {
       <a class="btn" href="/">返回主页</a>
     </div>`;
   }
+}
+
+function paintMailBadge() {
+  if (!state.session || !state.session.authenticated) return;
+  api('/api/mail').then((response) => {
+    if (!response.ok || !response.data || !response.data.counts) return;
+    const unread = Number(response.data.counts.unread) || 0;
+    const link = document.querySelector('.nav-links a[href="/mail"]');
+    if (!link) return;
+    let badge = link.querySelector('.nav-badge');
+    if (!unread) {
+      if (badge) badge.remove();
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'nav-badge';
+      link.appendChild(badge);
+    }
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+  }).catch(() => null);
 }
 
 function paintHeader(path) {
