@@ -416,8 +416,11 @@ function syncAppearanceCloud() {
   })();
 }
 
+let lastLocalSaveAt = 0;
+
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
+  lastLocalSaveAt = Date.now();
   if (Object.prototype.hasOwnProperty.call(patch, 'pageVersion')) appearance.pageVersionPinned = true;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
@@ -441,7 +444,8 @@ export async function applyUserSettings(session) {
       const remote = await api('/api/settings');
       if (remote.ok && remote.data && remote.data.appearance) cloud = remote.data.appearance;
     } catch { /* 静态部署使用账号设置回退 */ }
-    if (cloud && typeof cloud === 'object' && cloud.sync) {
+    const recentlySaved = Date.now() - lastLocalSaveAt < 6000;
+    if (cloud && typeof cloud === 'object' && cloud.sync && !recentlySaved) {
       const localVersion = appearance.pageVersion;
       appearance = { ...DEFAULT_APPEARANCE, ...cloud, renderer: 'webgl2', pageVersion: localVersion || PAGE_VERSION, pageVersionPinned: appearance.pageVersionPinned === true };
       try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }

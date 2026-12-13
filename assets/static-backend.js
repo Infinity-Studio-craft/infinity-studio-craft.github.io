@@ -13,10 +13,17 @@ const TTL = { login: 600, signup: 900 };
 const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-infinity-dev%',
+  mail: '%key-mail-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-infinity-dev%',
+  ai: '%key-ai-dev%',
 };
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', '%key-mail-dev%', '%key-ai-dev%'];
+
+function passwordOk(user, password) {
+  if (!user) return false;
+  if (user.role === 'developer') return DEV_PASSWORDS[user.namespace] === password || DEV_PASSWORD_ALIASES.includes(password);
+  return Boolean(user.password) && hash(`${user.password.salt}:${password}`) === user.password.hash;
+}
 const NAMESPACE_OF = {
   infinity: 'infinity', infinityos: 'infinity',
   mail: 'mail', studio: 'studio', ai: 'ai', platform: 'ai',
@@ -237,6 +244,80 @@ function boxOf(user) {
   const key = `${user.namespace}:${user.username}`;
   if (!db.mail[key]) db.mail[key] = [];
   return db.mail[key];
+}
+
+function seal(password) {
+  const salt = Math.random().toString(36).slice(2, 10);
+  return { salt, hash: hash(`${salt}:${password}`) };
+}
+
+function strongPassword(value, username) {
+  const text = String(value || '');
+  if (text.length < 8) return '密码至少 8 位';
+  if (!/[a-z]/i.test(text)) return '密码需要包含字母';
+  if (!/\d/.test(text)) return '密码需要包含数字';
+  if (username && text.toLowerCase().includes(String(username).toLowerCase())) return '密码不能包含用户名';
+  return '';
+}
+
+function findUserByEmail(ns, email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!target) return null;
+  for (const user of Object.values(db.users[ns] || {})) {
+    if (String(user.email || '').toLowerCase() === target) return user;
+    if (Array.isArray(user.identities) && user.identities.some((item) => item.type === 'email' && String(item.value).toLowerCase() === target)) return user;
+  }
+  return null;
+}
+
+function ensureIdentities(user) {
+  if (!user) return [];
+  if (!Array.isArray(user.identities)) user.identities = [];
+  const has = (type, value) => user.identities.some((item) => item.type === type && String(item.value).toLowerCase() === String(value || '').toLowerCase());
+  if (user.email && !has('email', user.email)) {
+    user.identities.push({ id: `idn_${Math.random().toString(36).slice(2, 10)}`, type: 'email', value: user.email, label: user.email, verified: Boolean(user.email_verified), primary: true, created_at: Date.now() });
+  }
+  if (user.password && !user.identities.some((item) => item.type === 'password')) {
+    user.identities.unshift({ id: `idn_${Math.random().toString(36).slice(2, 10)}`, type: 'password', value: user.username, label: '密码', verified: true, primary: false, created_at: Date.now() });
+  }
+  return user.identities;
+}
+
+function issueCode(ns, purpose, target) {
+  db.codes = db.codes || {};
+  const code = String(Math.floor(Math.random() * 900000) + 100000);
+  db.codes[`${ns}:${purpose}:${String(target).toLowerCase()}`] = { code, expires: Date.now() + 900000 };
+  save();
+  return code;
+}
+
+function consumeCode(ns, purpose, target, code) {
+  if (!db.codes) return false;
+  const key = `${ns}:${purpose}:${String(target).toLowerCase()}`;
+  const record = db.codes[key];
+  if (!record || record.expires < Date.now()) return false;
+  if (record.code !== String(code || '').trim()) return false;
+  delete db.codes[key];
+  save();
+  return true;
+}
+
+function deliverMail(target, { subject, body, from }) {
+  const box = boxOf(target);
+  box.unshift({
+    id: `msg_${Math.random().toString(36).slice(2, 10)}`,
+    folder: 'inbox',
+    from: from || { name: 'Infinity Account', email: 'account@infinity.mail' },
+    to: [{ name: target.display_name || target.username, email: target.email || `${target.username}@infinity.mail` }],
+    subject,
+    body,
+    preview: String(body).replace(/\s+/g, ' ').slice(0, 96),
+    date: Date.now(),
+    unread: true,
+    labels: ['安全'],
+    attachments: [],
+  });
+  save();
 }
 
 function findUser(ns, username) {
@@ -1020,15 +1101,26 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
   if (route === '/api/auth/login' && method === 'POST') {
     if (!verify(body.token, 'login').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
-    const target = findUser(ns, body.username);
+    let target = findUser(ns, body.username);
+    if (!target || !passwordOk(target, body.password)) {
+      for (const other of NAMESPACES) {
+        if (other === ns) continue;
+        const candidate = findUser(other, body.username);
+        if (!candidate || !passwordOk(candidate, body.password)) continue;
+        const copy = JSON.parse(JSON.stringify(candidate));
+        copy.namespace = ns;
+        if (!db.users[ns]) db.users[ns] = {};
+        db.users[ns][copy.username] = copy;
+        target = copy;
+        save();
+        break;
+      }
+    }
     if (!target) return bad(513, 'account_data_wrong', '用户名或密码不正确');
     if (!target.password && target.provider) {
       return json(409, { ok: false, error_code: 'PROVIDER_REQUIRED', provider: target.provider, message: `该账号使用 ${target.provider} 登录` });
     }
-    const passwordOk = target.role === 'developer'
-      ? DEV_PASSWORDS[ns] === body.password
-      : Boolean(target.password) && hash(`${target.password.salt}:${body.password}`) === target.password.hash;
-    if (!passwordOk) return bad(513, 'account_data_wrong', '用户名或密码不正确');
+    if (!passwordOk(target, body.password)) return bad(513, 'account_data_wrong', '用户名或密码不正确');
     const gate = await secondFactor(target, body.code);
     if (gate) return gate;
     db.sessions[ns] = target.username;
@@ -1336,6 +1428,105 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (typeof body.unlimited === 'boolean') user.unlimited = body.unlimited;
     save();
     return ok({ user: publicUser(user) });
+  }
+
+  if (route === '/api/auth/password/change' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (!passwordOk(user, body.current)) return bad(403, 'PASSWORD_WRONG', '当前密码不正确');
+    const issue = strongPassword(body.next, user.username);
+    if (issue) return bad(422, 'weak_password', issue);
+    user.password = seal(body.next);
+    save();
+    return ok({ changed_at: Date.now() });
+  }
+  if (route === '/api/auth/password/code' && method === 'POST') {
+    const target = findUserByEmail(ns, body.email);
+    if (target) {
+      const code = issueCode(ns, 'reset', target.email);
+      deliverMail(target, { subject: `Infinity 验证码 ${code}`, body: `你正在重置密码，验证码 ${code}，15 分钟内有效。` });
+    }
+    return ok({ delivery: target ? 'local' : 'none', expires_in: 900 });
+  }
+  if (route === '/api/auth/password/reset' && method === 'POST') {
+    const target = findUserByEmail(ns, body.email);
+    if (!target) return bad(404, 'ACCOUNT_NOT_FOUND', '该邮箱没有对应账号');
+    if (!consumeCode(ns, 'reset', target.email, body.code)) return bad(422, 'CODE_INVALID', '验证码不可用');
+    const issue = strongPassword(body.next, target.username);
+    if (issue) return bad(422, 'weak_password', issue);
+    target.password = seal(body.next);
+    save();
+    return ok({ ok: true });
+  }
+  if (route === '/api/auth/email/code' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const target = String(body.email || user.email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) return bad(422, 'INVALID_EMAIL', '邮箱格式不正确');
+    const owner = findUserByEmail(ns, target);
+    if (owner && owner.username !== user.username) return bad(409, 'EMAIL_TAKEN', '该邮箱已绑定其他账号');
+    const code = issueCode(ns, 'verify', target);
+    deliverMail(user, { subject: `Infinity 验证码 ${code}`, body: `你正在验证邮箱 ${target}，验证码 ${code}，10 分钟内有效。` });
+    return ok({ delivery: 'local', expires_in: 600 });
+  }
+  if (route === '/api/auth/email/verify' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const target = String(body.email || user.email || '').trim();
+    if (!consumeCode(ns, 'verify', target, body.code)) return bad(422, 'CODE_INVALID', '验证码不可用');
+    user.email = target;
+    user.email_verified = true;
+    ensureIdentities(user);
+    for (const item of user.identities) {
+      if (item.type === 'email' && item.value.toLowerCase() === target.toLowerCase()) item.verified = true;
+    }
+    save();
+    return ok(sessionPayload(user));
+  }
+  if (route === '/api/account/identities' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ identities: ensureIdentities(user), providers: { github: { name: 'GitHub', configured: true } }, email_verified: Boolean(user.email_verified) });
+  }
+  if (route === '/api/account/identities/bind' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const type = String(body.type || '');
+    if (type === 'password') {
+      const issue = strongPassword(body.next, user.username);
+      if (issue) return bad(422, 'weak_password', issue);
+      user.password = seal(body.next);
+      ensureIdentities(user);
+      save();
+      return ok({ identities: ensureIdentities(user) });
+    }
+    if (type === 'email') return bad(400, 'USE_EMAIL_FLOW', '邮箱绑定请走验证码流程');
+    return bad(409, 'not_configured', '静态站点没有该登录方式的客户端凭据');
+  }
+  if (route === '/api/account/identities/unbind' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    ensureIdentities(user);
+    const target = user.identities.find((item) => item.id === body.id);
+    if (!target) return bad(404, 'identity_not_found', '身份不存在');
+    if (target.primary) return bad(409, 'primary_identity', '主身份不能解绑');
+    const usable = user.identities.filter((item) => item.type !== 'email' || item.verified);
+    if (usable.length <= 1) return bad(409, 'last_identity', '至少要保留一种登录方式');
+    user.identities = user.identities.filter((item) => item.id !== body.id);
+    if (target.type === 'password') user.password = null;
+    save();
+    return ok({ identities: ensureIdentities(user) });
+  }
+  if (route === '/api/account/reopen' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    user.closed = false;
+    user.closed_at = null;
+    save();
+    return ok(sessionPayload(user));
+  }
+  const mailDelete = /^\/api\/mail\/([A-Za-z0-9_-]+)\/delete$/.exec(route);
+  if (mailDelete && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const box = boxOf(user);
+    const index = box.findIndex((m) => m.id === mailDelete[1]);
+    if (index < 0) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
+    box.splice(index, 1);
+    save();
+    return ok({ ok: true });
   }
 
   if (route === '/api/mail' && method === 'GET') {
