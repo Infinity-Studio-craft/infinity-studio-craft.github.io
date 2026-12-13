@@ -295,6 +295,7 @@ function renderLoginForm(root, context, flow, { token, base }) {
       <button class="btn primary" type="submit">登录</button>
       <div class="row" id="provider-divider" hidden><span class="small faint">或</span></div>
       <div class="stack" id="providers" style="gap:8px"></div>
+      <button class="btn ghost block" type="button" id="github-token">用 GitHub 令牌登录</button>
       <div id="cred-result"></div>
     </form>`,
   });
@@ -374,6 +375,28 @@ function renderLoginForm(root, context, flow, { token, base }) {
   });
 
   providerButtons(root, flow, { mode: 'login', base, gate: token });
+
+  const tokenButton = root.querySelector('#github-token');
+  if (tokenButton) {
+    tokenButton.addEventListener('click', async () => {
+      const value = window.prompt('粘贴 GitHub 令牌（只需要 read:user 权限）');
+      if (!value) return;
+      await busy(tokenButton, async () => {
+        const response = await api('/api/auth/github/verify', {
+          method: 'POST',
+          body: { gate: token, gh_token: value.trim(), product: flow.key === 'infinity' ? 'infinity' : flow.key, mode: 'login' },
+        });
+        if (!response.ok) {
+          result.innerHTML = `<div class="notice bad">${esc((response.data && response.data.message) || 'GitHub 令牌无效')}</div>`;
+          return;
+        }
+        await refreshSession();
+        clearFlowTimers(base);
+        const redirect = context.query.get('redirect');
+        navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
+      });
+    });
+  }
 }
 
 function renderStepDone(root, flow, base) {
