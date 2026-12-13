@@ -802,6 +802,7 @@ export function currentPath() {
 }
 
 let renderToken = 0;
+let lastRenderedPath = '';
 
 export async function render() {
   const token = ++renderToken;
@@ -864,9 +865,10 @@ export async function render() {
     if (token !== renderToken) return;
     paintFooter();
     applyLanguage(appearance.language);
-    if (document.documentElement.dataset.pagefx !== 'none' && gpuRenderer) {
+    const routeChanged = lastRenderedPath !== path;
+    lastRenderedPath = path;
+    if (routeChanged && document.documentElement.dataset.pagefx !== 'none' && gpuRenderer) {
       if (gpuRenderer.flash) gpuRenderer.flash(0.85);
-      if (gpuRenderer.burst) gpuRenderer.burst(window.innerWidth / 2, window.innerHeight * 0.32, 26, 24);
     }
   } catch (error) {
     if (token !== renderToken) return;
