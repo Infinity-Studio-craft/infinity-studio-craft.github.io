@@ -56,7 +56,10 @@ function compare(a, b) {
 
 const history = HISTORY.split(',').map((id) => [id, id === '3.3.67' ? '当前版本。' : '历史版本。']);
 
-export const PAGE_VERSIONS = [...EARLY, ...history]
+// 版本切换只保留最近 48 个版本，避免下拉框塞进几百条历史。
+export const PAGE_VERSIONS = HISTORY.split(',')
+  .slice(-48)
+  .map((id) => [id, id === PAGE_VERSION ? '当前版本。' : '历史版本。'])
   .sort((a, b) => compare(a[0], b[0]))
   .map(([id, note]) => {
     const major = parts(id)[0] || 1;

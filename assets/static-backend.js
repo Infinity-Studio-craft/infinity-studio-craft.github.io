@@ -1669,7 +1669,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!passwordOk(target, body.password)) return bad(513, 'account_data_wrong', '用户名或密码不正确');
     const gate = await secondFactor(target, body.code);
     if (gate) return gate;
-    db.sessions[ns] = target.username;
+    for (const key of NAMESPACES) db.sessions[key] = target.username;
     save();
     return ok(sessionPayload(target));
   }
@@ -1696,7 +1696,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     }
     const gate = await secondFactor(target, body.code);
     if (gate) return gate;
-    db.sessions[ns] = target.username;
+    for (const key of NAMESPACES) db.sessions[key] = target.username;
     save();
     return ok({ ...sessionPayload(target), github: { login: identity.login, avatar: identity.avatar } });
   }
@@ -1725,7 +1725,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     }
     const gate = await secondFactor(target, body.code);
     if (gate) return gate;
-    db.sessions[ns] = target.username;
+    for (const key of NAMESPACES) db.sessions[key] = target.username;
     save();
     return ok(sessionPayload(target));
   }
@@ -1849,7 +1849,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok(sessionPayload(findUser(ns, name)));
   }
   if (route === '/api/auth/signout' && method === 'POST') {
-    db.sessions[ns] = null;
+    for (const key of NAMESPACES) db.sessions[key] = null;
     save();
     return ok({});
   }
