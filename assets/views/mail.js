@@ -328,19 +328,33 @@ export async function mailApp(root, context) {
     const maxFiles = state.quota.attachmentCount || 10;
     const maxTotal = Math.min((state.quota.attachmentMb || 500) * 1024 * 1024, CHANNEL_LIMIT);
     const limitText = `${maxFiles} 个，单次总计 ≤ ${(maxTotal / 1024 / 1024).toFixed(0)} MB`;
-    const box = modal({
-      title: preset.draftId ? '编辑草稿' : '写邮件',
-      dismissible: true,
-      body: `<form class="stack" id="compose-form">
+    const inline = preset.host || readHost;
+    const formHtml = `<form class="stack compose-inline" id="compose-form">
         <label class="field"><span class="required">收件人</span><input name="to" type="email" required value="${esc(preset.to || '')}"></label>
         <label class="field"><span class="required">主题</span><input name="subject" required value="${esc(preset.subject || '')}"></label>
-        <label class="field"><span>正文</span><textarea name="body" required style="min-height:180px">${esc(body)}</textarea></label>
+        <label class="field"><span>正文</span><textarea name="body" required style="min-height:220px">${esc(body)}</textarea></label>
         <label class="field"><span>附件</span><input name="attachment" type="file" multiple><span class="tiny faint">${limitText}</span></label>
         <div class="row wrap" id="attach-list"></div>
-        <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button><span class="spacer"></span><span class="small faint" id="compose-state"></span></div>
-      </form>`,
-      actions: [],
-    });
+        <div class="row"><button class="btn primary" type="submit">发送</button><button class="btn" type="button" id="save-draft">存草稿</button><button class="btn ghost" type="button" id="cancel-compose">取消</button><span class="spacer"></span><span class="small faint" id="compose-state"></span></div>
+      </form>`;
+    const box = { close: () => {} };
+    if (preset.dialog) {
+      const dialog = modal({
+        title: preset.draftId ? '编辑草稿' : '写邮件',
+        dismissible: true,
+        body: formHtml.replace('class="stack compose-inline"', 'class="stack"'),
+        actions: [],
+      });
+      box.close = dialog.close;
+      box.mask = dialog.mask;
+    } else {
+      inline.innerHTML = `<div class="compose-pane"><div class="small faint" style="margin-bottom:8px">${preset.draftId ? '编辑草稿' : '写邮件'}</div>${formHtml}</div>`;
+      box.close = () => {
+        inline.innerHTML = '<div class="empty" style="border:none">选择一封邮件</div>';
+        state.selected = null;
+      };
+      box.mask = inline;
+    }
     const form = box.mask.querySelector('#compose-form');
     const attachHost = form.querySelector('#attach-list');
     const stateHost = form.querySelector('#compose-state');
@@ -370,6 +384,9 @@ export async function mailApp(root, context) {
       if (!response.ok) { toast(response.data && response.data.message ? response.data.message : '保存失败', 'bad'); return false; }
       return true;
     };
+
+    const cancel = form.querySelector('#cancel-compose');
+    if (cancel) cancel.addEventListener('click', () => box.close());
 
     form.querySelector('#save-draft').addEventListener('click', async (event) => {
       await busy(event.currentTarget, async () => {
