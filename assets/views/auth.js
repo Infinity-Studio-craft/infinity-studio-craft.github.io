@@ -187,7 +187,7 @@ function renderStep1(root, context, flow, { token, timeout, base, check }) {
     flow,
     step: 1,
     title: 'Infinity OAuth',
-    description: '所有 Infinity 产品统一使用 Infinity 通行证登录，一个账号通行全站。',
+    
     body: `<a class="btn primary block" href="${stepUrl(base, 2, context)}">使用 Infinity 账号继续</a>
       <div class="small faint center" id="countdown"></div>`,
   });
@@ -227,7 +227,7 @@ function renderGithubGate(root, context, flow, base) {
     flow,
     step: 2,
     title: '授权 Infinity OAuth',
-    description: `${flow.config.label} 将通过 Infinity OAuth 获取你的账号身份（用户名、邮箱、显示名称），不会读取密码。`,
+    description: `${flow.config.label} 使用 Infinity 账号登录。`,
     body: `<button class="btn primary block" id="authorize">授权并继续</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });
@@ -317,7 +317,6 @@ function renderLoginForm(root, context, flow, { token, base }) {
       <label class="field"><span class="required">密码</span><input name="password" type="password" autocomplete="current-password" required></label>
       <label class="field" id="code-field" hidden><span>两步验证码或恢复码</span><input name="code" autocomplete="one-time-code" placeholder="6 位数字，或恢复码"></label>
       <button class="btn primary" type="submit">登录</button>
-      <p class="tiny faint" style="margin:0">统一使用 Infinity OAuth 登录。GitHub、Discord、Microsoft 等第三方账号可在登录后到「我的账号 → 身份」里关联，不再作为独立登录入口。</p>
       <div id="cred-result"></div>
     </form>`,
   });
@@ -412,7 +411,7 @@ function renderProvider(root, context, flow, { token, base }) {
     flow,
     step: 2,
     title: 'Infinity OAuth 注册',
-    description: '创建的是 Infinity 通行证，全站通用；第三方平台可在创建后到「我的账号 → 身份」里关联。',
+    
     body: `<button class="btn primary block" id="local">用 Infinity 通行证创建</button>
       <a class="btn ghost block" href="${base}/step1?${context.query.toString()}">返回</a>`,
   });

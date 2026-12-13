@@ -167,7 +167,6 @@ function paintUpstream(host) {
       return;
     }
     card.innerHTML = `<h3>上游模型接口</h3>
-      <div class="small muted">填入任何 OpenAI 兼容的 base_url 与密钥，对话会直接调用它（不再使用内置演示引擎）。留空接口地址即可恢复内置引擎。</div>
       <label class="field"><span>接口地址</span><input id="up-base" value="${esc(data.baseUrl || '')}" placeholder="https://api.example.com/v1"></label>
       <div class="grid cols-2">
         <label class="field"><span>密钥</span><input id="up-key" type="password" value="" placeholder="${data.hasKey ? '已保存，留空保持不变' : 'sk-...'}" autocomplete="off"></label>

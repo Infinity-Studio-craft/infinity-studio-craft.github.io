@@ -208,24 +208,72 @@ const CLOUD_ASSET = 'state-web.json';
 let cloudTimer = null;
 let cloudState = { busy: false, last: 0, error: '' };
 
+// 同步交给 Worker：令牌由服务端保管，浏览器不接触任何令牌。
+const CLOUD_API = 'https://infinity-data.zssx2026.workers.dev';
+const CLOUD_CLIENT = 'infinity-portal-static';
+
 export function cloudConfig() {
   try {
-    return JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null');
+    const stored = JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null');
+    if (stored && stored.disabled) return null;
+    return stored || { mode: 'worker' };
   } catch {
-    return null;
+    return { mode: 'worker' };
   }
 }
 
 export function setCloudConfig(config) {
-  const clean = {
-    token: String((config && config.token) || '').trim(),
-    repo: String((config && config.repo) || 'zssx-2026/infinity-chat-data').trim(),
-  };
+  const clean = { disabled: Boolean(config && config.disabled), mode: 'worker' };
   try {
-    if (clean.token) localStorage.setItem(CLOUD_KEY, JSON.stringify(clean));
+    if (clean.disabled) localStorage.setItem(CLOUD_KEY, JSON.stringify(clean));
     else localStorage.removeItem(CLOUD_KEY);
   } catch { /* 忽略 */ }
   return clean;
+}
+
+// 两个由服务端持有令牌的同步端点：优先 Cloudflare 上的 Worker。
+const CLOUD_FALLBACK = 'https://37p7lt87mdv4yo5s604.traesite.cn';
+let cloudEndpoint = '';
+
+function cloudUrls() {
+  const list = [`${CLOUD_API}/state`];
+  list.push(`${CLOUD_FALLBACK}/api/cloud/state`);
+  return cloudEndpoint ? [cloudEndpoint, ...list.filter((url) => !url.startsWith(cloudEndpoint))] : list;
+}
+
+async function cloudFetchRemote() {
+  let lastError = null;
+  for (const url of cloudUrls()) {
+    try {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) { lastError = new Error(`sync ${response.status}`); continue; }
+      const payload = await response.json();
+      cloudEndpoint = url;
+      return payload && payload.ok ? payload.data : null;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('sync unreachable');
+}
+
+async function cloudWriteRemote(doc) {
+  let lastError = null;
+  for (const url of cloudUrls()) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-infinity-key': CLOUD_CLIENT },
+        body: JSON.stringify(doc),
+      });
+      if (!response.ok) { lastError = new Error(`sync ${response.status}`); continue; }
+      cloudEndpoint = url;
+      return true;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('sync unreachable');
 }
 
 function cloudHeaders(token) {
@@ -408,9 +456,9 @@ async function deliverToCloud(user, address, item) {
 
 export async function cloudPull() {
   const config = cloudConfig();
-  if (!config || !config.token) return { ok: false, error: 'not_configured' };
+  if (!config) return { ok: false, error: 'disabled' };
   try {
-    const remote = await cloudFetchState(config);
+    const remote = await cloudFetchRemote();
     if (!remote) return { ok: true, pulled: false };
     const local = db;
     db = normalize(remote);
@@ -440,11 +488,11 @@ export async function cloudPull() {
 
 export async function cloudPush() {
   const config = cloudConfig();
-  if (!config || !config.token) return { ok: false, error: 'not_configured' };
+  if (!config) return { ok: false, error: 'disabled' };
   if (cloudState.busy) return { ok: false, error: 'busy' };
   cloudState.busy = true;
   try {
-    const uploaded = await cloudUploadState(config, db);
+    const uploaded = await cloudWriteRemote(db);
     if (!uploaded) return { ok: false, error: 'upload_failed' };
     cloudState.last = Date.now();
     return { ok: true, pushed: true, at: cloudState.last };
@@ -458,14 +506,14 @@ export async function cloudPush() {
 
 function scheduleCloudPush() {
   const config = cloudConfig();
-  if (!config || !config.token) return;
+  if (!config) return;
   clearTimeout(cloudTimer);
   cloudTimer = setTimeout(() => { cloudTimer = null; cloudPush(); }, 1600);
 }
 
 export function cloudStatus() {
   const config = cloudConfig();
-  return { configured: Boolean(config && config.token), repo: config ? config.repo : '', last: cloudState.last, busy: cloudState.busy, error: cloudState.error };
+  return { configured: Boolean(config), mode: 'worker', endpoint: CLOUD_API, last: cloudState.last, busy: cloudState.busy, error: cloudState.error };
 }
 
 function seedMail(username) {

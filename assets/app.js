@@ -117,6 +117,11 @@ async function start() {
   await boot();
   registerRoutes();
   await render();
+  if (typeof window.__infinityBootDone === 'function') {
+    const done = window.__infinityBootDone;
+    window.__infinityBootDone = null;
+    requestAnimationFrame(() => done());
+  }
 }
 
 start();

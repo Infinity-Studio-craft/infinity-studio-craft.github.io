@@ -253,7 +253,7 @@ function onPointerMove(event) {
   }
   if (appearance.ui3d) {
     const intensity = (Number(appearance.ui3dDepth) || 30) / 100 * 10;
-    root.style.setProperty('--tilt-x', `${(0.5 - event.clientY / window.innerHeight) * intensity}deg`);
+    root.style.setProperty('--tilt-x', `${(event.clientY / window.innerHeight - 0.5) * intensity}deg`);
     root.style.setProperty('--tilt-y', `${(event.clientX / window.innerWidth - 0.5) * intensity}deg`);
   }
   if (gpuRenderer) gpuRenderer.pointer(event.clientX, event.clientY);

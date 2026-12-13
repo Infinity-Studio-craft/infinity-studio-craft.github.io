@@ -521,15 +521,18 @@ export function createGPURenderer() {
   }
 
   function pointer(x, y) {
+    // 着色器里的 p.y 是从上往下（1 - gl_FragCoord.y），指针坐标必须同向，否则光晕上下镜像。
     pointerX = Math.min(1, Math.max(0, x / Math.max(1, window.innerWidth)));
-    pointerY = 1 - Math.min(1, Math.max(0, y / Math.max(1, window.innerHeight)));
+    pointerY = Math.min(1, Math.max(0, y / Math.max(1, window.innerHeight)));
     if (rippleTrail && waveProgram) {
       const now = performance.now();
+      // 水波纹理的 uv.y 从屏幕底部起算，所以滴落点要取 1 - y。
+      const dropY = 1 - pointerY;
       if (!lastDropAt) {
         lastDropAt = now;
         lastDropX = x;
         lastDropY = y;
-        drops.push([pointerX, pointerY]);
+        drops.push([pointerX, dropY]);
         window.__INFINITY_GPU__.waveDrops += 1;
         schedule();
         return;
@@ -550,6 +553,10 @@ export function createGPURenderer() {
       lastDropX = x;
       lastDropY = y;
       window.__INFINITY_GPU__.waveDrops += count;
+    }
+    if (window.__INFINITY_GPU__) {
+      window.__INFINITY_GPU__.pointerX = pointerX;
+      window.__INFINITY_GPU__.pointerY = pointerY;
     }
     schedule();
   }

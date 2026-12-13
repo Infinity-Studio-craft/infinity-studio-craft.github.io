@@ -1,4 +1,6 @@
-// 界面语言：中文（默认）与英文。整句优先命中词典，未收录的短语按词根翻译。
+// 界面语言：中文（默认）与英文。整句优先命中 translate.js 的词条表，未收录的短语按词根翻译。
+
+import { PHRASES } from './translate.js';
 
 const LINES = {
   '账户主页': 'Account',
@@ -382,6 +384,8 @@ Object.assign(WORDS, {
   '正在': 'working',
 });
 
+Object.assign(LINES, PHRASES);
+
 const REVERSE_LINES = Object.fromEntries(Object.entries(LINES).map(([zh, en]) => [en, zh]));
 const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'OPTION']);
 const CJK = /[\u4e00-\u9fa5]/;
@@ -412,9 +416,9 @@ function walk(node, map, fallback) {
   if (node.nodeType === 3) {
     const raw = node.nodeValue;
     const key = raw.trim();
-    if (!key || key.length > 40) return;
+    if (!key || key.length > 400) return;
     if (!CJK.test(key)) return;
-    const hit = map[key] || (fallback ? translateWords(key) : '');
+    const hit = map[key] || (fallback && key.length <= 40 ? translateWords(key) : '');
     if (!hit) return;
     const before = raw.slice(0, raw.indexOf(key));
     const after = raw.slice(raw.indexOf(key) + key.length);
