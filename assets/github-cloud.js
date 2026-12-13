@@ -22,7 +22,7 @@ function localCall(path, init = {}) {
   const list = localRead();
   const url = new URL(path, 'https://local.invalid');
   if (url.pathname === '/list') {
-    return { ok: true, conversations: list.map((item) => ({ id: item.id, title: item.title, updated_at: item.updated_at, count: (item.messages || []).length })) };
+    return { ok: true, items: list.map((item) => ({ id: item.id, title: item.title, updated_at: item.updated_at, count: (item.messages || []).length })) };
   }
   if (url.pathname === '/item') {
     const found = list.find((item) => String(item.id) === String(url.searchParams.get('id')));

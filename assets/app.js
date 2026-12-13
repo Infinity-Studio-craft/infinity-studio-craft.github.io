@@ -117,8 +117,10 @@ async function start() {
     installStaticBackend();
   }
   await boot();
+  if (window.__infinityBootStage) window.__infinityBootStage('booted');
   registerRoutes();
   await render();
+  if (window.__infinityBootStage) window.__infinityBootStage('rendered');
   installContextMenu();
   // 等首屏真的有内容再收起载入页，避免中间闪一下三点加载。
   if (typeof window.__infinityBootDone === 'function') {

@@ -805,10 +805,30 @@ export function route(pattern, handler) {
   routes.push({ re: new RegExp(`^${source}/?$`), keys, handler });
 }
 
+const BASE_PATH = typeof window !== 'undefined' && window.__BASE_PATH__ ? String(window.__BASE_PATH__).replace(/\/+$/, '') : '';
+
+export function withBase(path) {
+  if (!BASE_PATH) return path;
+  return path.startsWith(BASE_PATH) ? path : `${BASE_PATH}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
 export function navigate(path, { replace = false } = {}) {
-  if (replace) history.replaceState({}, '', path);
-  else history.pushState({}, '', path);
+  const target = withBase(path);
+  if (replace) history.replaceState({}, '', target);
+  else history.pushState({}, '', target);
   render();
+}
+
+if (typeof document !== 'undefined' && BASE_PATH) {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+    const href = anchor.getAttribute('href') || '';
+    if (!href.startsWith('/') || href.startsWith('//')) return;
+    event.preventDefault();
+    navigate(href);
+  });
 }
 
 export function currentPath() {
@@ -821,7 +841,9 @@ let lastRenderedPath = '';
 export async function render() {
   const token = ++renderToken;
   const url = new URL(location.href);
-  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : '/';
+  let raw = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : '/';
+  if (BASE_PATH && raw.startsWith(BASE_PATH)) raw = raw.slice(BASE_PATH.length) || '/';
+  const path = raw;
   const app = document.getElementById('app');
   document.documentElement.dataset.i18nApplied = '';
   const product = productOf(path);

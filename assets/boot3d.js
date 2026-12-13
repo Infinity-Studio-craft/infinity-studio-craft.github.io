@@ -102,14 +102,86 @@
   });
 
   var fill = overlay.querySelector('.b3d-track i');
-  var progress = 12;
+  var progress = 4;
+  var shown = 4;
+  var lastStepAt = performance.now();
+  var tickCount = 0;
   function setProgress(value) {
-    progress = Math.max(progress, Math.min(96, value));
-    fill.style.width = progress + '%';
+    var next = Math.max(progress, Math.min(100, value));
+    if (next > progress) lastStepAt = performance.now();
+    progress = next;
   }
-  setProgress(28);
-  setTimeout(function () { setProgress(58); }, 320);
-  setTimeout(function () { setProgress(82); }, 760);
+  // 进度条跟着真实加载走：样式表、模块脚本、启动会话、首屏渲染各占一段。
+  var marks = { css: false, modules: 0, totalModules: 0, booted: false, rendered: false };
+  function recompute() {
+    var ratio = marks.totalModules ? Math.min(1, marks.modules / marks.totalModules) : 0;
+    var value = 4;
+    if (marks.css) value = 18;
+    value += ratio * 34;
+    if (marks.booted) value = Math.max(value, 72);
+    if (marks.rendered) value = Math.max(value, 94);
+    setProgress(value);
+  }
+  function trackResources() {
+    try {
+      var links = document.querySelectorAll('link[rel="modulepreload"]');
+      marks.totalModules = links.length || 6;
+      var seen = {};
+      var count = function (name) {
+        if (!name || seen[name]) return;
+        if (name.indexOf('/assets/') === -1 || name.indexOf('.js') === -1) return;
+        seen[name] = true;
+        marks.modules += 1;
+        recompute();
+      };
+      if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+        performance.getEntriesByType('resource').forEach(function (entry) { count(entry.name); });
+      }
+      if (typeof PerformanceObserver === 'function') {
+        var observer = new PerformanceObserver(function (list) {
+          list.getEntries().forEach(function (entry) { count(entry.name); });
+        });
+        observer.observe({ entryTypes: ['resource'] });
+      }
+    } catch (e) { marks.totalModules = 0; }
+    var css = document.querySelector('link[rel="stylesheet"]');
+    if (css) {
+      if (css.sheet) { marks.css = true; recompute(); }
+      else {
+        css.addEventListener('load', function () { marks.css = true; recompute(); });
+        css.addEventListener('error', function () { marks.css = true; recompute(); });
+      }
+    } else {
+      marks.css = true;
+    }
+  }
+  trackResources();
+  recompute();
+  setInterval(function () {
+    tickCount += 1;
+    if (!overlay.isConnected) return;
+    if (document.readyState !== 'loading' && !marks.css) { marks.css = true; recompute(); }
+    var target = progress;
+    if (target - shown > 0.4) {
+      shown += Math.max(0.4, (target - shown) * 0.18);
+    } else if (performance.now() - lastStepAt > 650) {
+      // 真实阶段还没到，进度条也缓慢往前挪，但不会越过下一个里程碑。
+      var creepCap = Math.min(progress + 7, 92);
+      if (shown < creepCap) shown = Math.min(creepCap, shown + 0.22);
+    }
+    if (shown > target) shown = target;
+    fill.style.width = shown.toFixed(1) + '%';
+  }, 90);
+
+  window.__infinityBootDebug = function () {
+    return { progress: progress, shown: shown, ticks: tickCount, idle: Math.round(performance.now() - lastStepAt), marks: JSON.parse(JSON.stringify(marks)), width: fill.style.width };
+  };
+
+  window.__infinityBootStage = function (stage) {
+    if (stage === 'booted') marks.booted = true;
+    if (stage === 'rendered') marks.rendered = true;
+    recompute();
+  };
 
   var rings = overlay.querySelector('.b3d-rings');
   overlay.addEventListener('pointerdown', function (event) {
@@ -128,7 +200,10 @@
   });
 
   function finish() {
+    marks.rendered = true;
     setProgress(100);
+    shown = 100;
+    fill.style.width = '100%';
     overlay.classList.add('done');
     delete document.documentElement.dataset.booting;
     setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 720);
