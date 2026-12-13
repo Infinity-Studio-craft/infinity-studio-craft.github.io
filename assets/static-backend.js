@@ -195,6 +195,115 @@ function load() {
 
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* 忽略 */ }
+  scheduleCloudPush();
+}
+
+/* ------------------------------------------------------------------ 云端同步（GitHub Releases） */
+
+const CLOUD_KEY = 'infinity.cloud.v1';
+const CLOUD_TAG = 'portal-state';
+const CLOUD_ASSET = 'state-web.json';
+let cloudTimer = null;
+let cloudState = { busy: false, last: 0, error: '' };
+
+export function cloudConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function setCloudConfig(config) {
+  const clean = {
+    token: String((config && config.token) || '').trim(),
+    repo: String((config && config.repo) || 'zssx-2026/infinity-chat-data').trim(),
+  };
+  try {
+    if (clean.token) localStorage.setItem(CLOUD_KEY, JSON.stringify(clean));
+    else localStorage.removeItem(CLOUD_KEY);
+  } catch { /* 忽略 */ }
+  return clean;
+}
+
+function cloudHeaders(token) {
+  return { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal', 'Content-Type': 'application/json' };
+}
+
+async function cloudRelease(config) {
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/releases/tags/${CLOUD_TAG}`, { headers: cloudHeaders(config.token) });
+  if (response.ok) return response.json();
+  const created = await fetch(`https://api.github.com/repos/${config.repo}/releases`, {
+    method: 'POST',
+    headers: cloudHeaders(config.token),
+    body: JSON.stringify({ tag_name: CLOUD_TAG, name: 'Portal runtime state', body: 'Infinity 门户运行态数据', prerelease: true }),
+  });
+  return created.ok ? created.json() : null;
+}
+
+export async function cloudPull() {
+  const config = cloudConfig();
+  if (!config || !config.token) return { ok: false, error: 'not_configured' };
+  try {
+    const release = await cloudRelease(config);
+    if (!release) return { ok: false, error: 'release_unavailable' };
+    const assets = await fetch(`https://api.github.com/repos/${config.repo}/releases/${release.id}/assets?per_page=100`, { headers: cloudHeaders(config.token) }).then((item) => (item.ok ? item.json() : []));
+    const asset = (assets || []).find((item) => item.name === CLOUD_ASSET);
+    if (!asset) return { ok: true, pulled: false };
+    const raw = await fetch(`https://api.github.com/repos/${config.repo}/releases/assets/${asset.id}`, {
+      headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/octet-stream', 'User-Agent': 'infinity-portal' },
+    }).then((item) => (item.ok ? item.json() : null));
+    if (!raw) return { ok: false, error: 'asset_unavailable' };
+    db = normalize(raw);
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* 忽略 */ }
+    cloudState.last = Date.now();
+    return { ok: true, pulled: true, users: Object.values(db.users || {}).reduce((sum, bucket) => sum + Object.keys(bucket).length, 0) };
+  } catch (error) {
+    cloudState.error = String(error && error.message);
+    return { ok: false, error: cloudState.error };
+  }
+}
+
+export async function cloudPush() {
+  const config = cloudConfig();
+  if (!config || !config.token) return { ok: false, error: 'not_configured' };
+  if (cloudState.busy) return { ok: false, error: 'busy' };
+  cloudState.busy = true;
+  try {
+    const release = await cloudRelease(config);
+    if (!release) return { ok: false, error: 'release_unavailable' };
+    const assets = await fetch(`https://api.github.com/repos/${config.repo}/releases/${release.id}/assets?per_page=100`, { headers: cloudHeaders(config.token) }).then((item) => (item.ok ? item.json() : []));
+    for (const asset of assets || []) {
+      if (asset.name === CLOUD_ASSET) {
+        await fetch(`https://api.github.com/repos/${config.repo}/releases/assets/${asset.id}`, { method: 'DELETE', headers: cloudHeaders(config.token) });
+      }
+    }
+    const uploaded = await fetch(`https://uploads.github.com/repos/${config.repo}/releases/${release.id}/assets?name=${CLOUD_ASSET}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json', 'User-Agent': 'infinity-portal' },
+      body: JSON.stringify(db),
+    });
+    if (!uploaded.ok) return { ok: false, error: `upload_${uploaded.status}` };
+    cloudState.last = Date.now();
+    return { ok: true, pushed: true, at: cloudState.last };
+  } catch (error) {
+    cloudState.error = String(error && error.message);
+    return { ok: false, error: cloudState.error };
+  } finally {
+    cloudState.busy = false;
+  }
+}
+
+function scheduleCloudPush() {
+  const config = cloudConfig();
+  if (!config || !config.token) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => { cloudTimer = null; cloudPush(); }, 1600);
+}
+
+export function cloudStatus() {
+  const config = cloudConfig();
+  return { configured: Boolean(config && config.token), repo: config ? config.repo : '', last: cloudState.last, busy: cloudState.busy, error: cloudState.error };
 }
 
 function seedMail(username) {
@@ -1088,6 +1197,16 @@ async function handle(method, pathname, search, body, headers = {}) {
   const route = pathname;
 
   if (route === '/api/health') return ok({ uptime: 0 });
+  if (route === '/api/cloud') {
+    if (method === 'GET') return ok(cloudStatus());
+    setCloudConfig(body || {});
+    if (cloudConfig()) await cloudPull();
+    return ok(cloudStatus());
+  }
+  if (route === '/api/cloud/sync' && method === 'POST') {
+    const result = body && body.direction === 'pull' ? await cloudPull() : await cloudPush();
+    return ok({ ...cloudStatus(), result });
+  }
   if (route === '/api/catalog') return ok(catalog());
   if (route === '/api/session') return ok(sessionPayload(user));
 
@@ -2077,6 +2196,8 @@ async function handle(method, pathname, search, body, headers = {}) {
 /* ------------------------------------------------------------------ 安装 */
 
 export function installStaticBackend() {
+  const bootConfig = cloudConfig();
+  if (bootConfig && bootConfig.token) cloudPull().catch(() => null);
   if (window.__infinityStaticInstalled) return;
   window.__infinityStaticInstalled = true;
   db = load();

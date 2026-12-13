@@ -221,6 +221,12 @@ export function settings(root, context) {
       <div id="totp-state"></div>
     </div>
 
+    <div class="card stack" id="cloud-card">
+      <h3>云端同步</h3>
+      <div class="small muted">把账号、邮箱、设置与身份写入 GitHub Releases，换设备后用同一令牌即可恢复。</div>
+      <div id="cloud-state"></div>
+    </div>
+
     ${user.role === 'developer' ? `<form class="card stack" id="dev-form">
       <h3>开发者</h3>
       <div class="grid cols-3">
@@ -353,6 +359,62 @@ export function settings(root, context) {
 
   paintSecurity(root, user);
   paintTotp(root);
+  paintCloud(root);
+}
+
+/* -------------------------------------------------------------- 云端同步 */
+
+async function paintCloud(root) {
+  const host = root.querySelector('#cloud-state');
+  if (!host) return;
+  const status = (await api('/api/cloud').catch(() => null)) || { data: { configured: false } };
+  const data = status.data || {};
+  host.innerHTML = `<div class="stack" style="gap:8px">
+    <div class="row" style="justify-content:space-between">
+      <span class="small muted">存储仓库</span>
+      <span class="mono small">${esc(data.repo || 'zssx-2026/infinity-chat-data')}</span>
+    </div>
+    <label class="field"><span>访问令牌</span><input type="password" id="cloud-token" autocomplete="off" placeholder="${data.configured ? '已保存，重新输入可替换' : '粘贴具有 repo 权限的令牌'}"></label>
+    <label class="field"><span>仓库</span><input id="cloud-repo" value="${esc(data.repo || 'zssx-2026/infinity-chat-data')}"></label>
+    <div class="row" style="gap:8px">
+      <button class="btn primary sm" id="cloud-save">保存并同步</button>
+      <button class="btn sm" id="cloud-pull">从云端拉取</button>
+      <button class="btn sm" id="cloud-push">推送到云端</button>
+    </div>
+    <div class="small faint" id="cloud-hint">${data.configured ? `已配置${data.last ? `，上次同步 ${new Date(data.last).toLocaleString()}` : ''}` : '未配置：当前数据只保存在这台设备'}</div>
+  </div>`;
+
+  const hint = host.querySelector('#cloud-hint');
+  host.querySelector('#cloud-save').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const token = host.querySelector('#cloud-token').value.trim();
+      const repo = host.querySelector('#cloud-repo').value.trim();
+      if (!token) { toast('请先粘贴访问令牌', 'bad'); return; }
+      const saved = await api('/api/cloud', { method: 'POST', body: { token, repo } });
+      if (!saved.ok) { toast('保存失败', 'bad'); return; }
+      const sync = await api('/api/cloud/sync', { method: 'POST', body: { direction: 'push' } });
+      if (!sync.ok || !(sync.data.result && sync.data.result.ok)) { toast('已保存，但推送失败', 'bad'); }
+      else toast('已同步到云端', 'ok');
+      if (hint) hint.textContent = sync.data && sync.data.result && sync.data.result.ok ? '刚刚同步完成' : '配置已保存，尚未成功同步';
+    });
+  });
+
+  host.querySelector('#cloud-pull').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const result = await api('/api/cloud/sync', { method: 'POST', body: { direction: 'pull' } });
+      if (!result.ok || !(result.data.result && result.data.result.ok)) { toast('拉取失败', 'bad'); return; }
+      toast('已从云端恢复', 'ok');
+      location.reload();
+    });
+  });
+
+  host.querySelector('#cloud-push').addEventListener('click', async (event) => {
+    await busy(event.currentTarget, async () => {
+      const result = await api('/api/cloud/sync', { method: 'POST', body: { direction: 'push' } });
+      if (!result.ok || !(result.data.result && result.data.result.ok)) { toast('推送失败', 'bad'); return; }
+      toast('已推送到云端', 'ok');
+    });
+  });
 }
 
 /* -------------------------------------------------------------- 账号与安全 */

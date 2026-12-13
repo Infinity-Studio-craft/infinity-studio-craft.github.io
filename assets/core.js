@@ -817,6 +817,7 @@ export async function render() {
     }
   }
 
+  document.documentElement.dataset.pagefx = appearance.motion === false ? 'none' : '3d';
   paintHeader(path);
 
   if (!matched) {
@@ -839,6 +840,9 @@ export async function render() {
     if (token !== renderToken) return;
     paintFooter();
     applyLanguage(appearance.language);
+    if (document.documentElement.dataset.pagefx !== 'none' && gpuRenderer?.burst) {
+      gpuRenderer.burst(window.innerWidth / 2, window.innerHeight * 0.32, 26, 24);
+    }
   } catch (error) {
     if (token !== renderToken) return;
     app.innerHTML = `<div class="narrow stack">
