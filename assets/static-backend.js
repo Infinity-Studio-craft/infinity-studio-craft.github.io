@@ -203,8 +203,6 @@ function save() {
 /* ------------------------------------------------------------------ 云端同步（GitHub Releases） */
 
 const CLOUD_KEY = 'infinity.cloud.v1';
-const CLOUD_TAG = 'portal-state';
-const CLOUD_ASSET = 'state-web.json';
 let cloudTimer = null;
 let cloudState = { busy: false, last: 0, error: '' };
 
@@ -241,11 +239,21 @@ function cloudUrls() {
   return cloudEndpoint ? [cloudEndpoint, ...list.filter((url) => !url.startsWith(cloudEndpoint))] : list;
 }
 
+async function fetchWithTimeout(url, options = {}, ms = 2500) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), ms) : 0;
+  try {
+    return await fetch(url, { ...options, signal: controller ? controller.signal : undefined });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function cloudFetchRemote() {
   let lastError = null;
   for (const url of cloudUrls()) {
     try {
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetchWithTimeout(url, { cache: 'no-store' });
       if (!response.ok) { lastError = new Error(`sync ${response.status}`); continue; }
       const payload = await response.json();
       cloudEndpoint = url;
@@ -261,11 +269,11 @@ async function cloudWriteRemote(doc) {
   let lastError = null;
   for (const url of cloudUrls()) {
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-infinity-key': CLOUD_CLIENT },
         body: JSON.stringify(doc),
-      });
+      }, 4000);
       if (!response.ok) { lastError = new Error(`sync ${response.status}`); continue; }
       cloudEndpoint = url;
       return true;
@@ -274,83 +282,6 @@ async function cloudWriteRemote(doc) {
     }
   }
   throw lastError || new Error('sync unreachable');
-}
-
-function cloudHeaders(token) {
-  return { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal', 'Content-Type': 'application/json' };
-}
-
-async function cloudRelease(config) {
-  const response = await fetch(`https://api.github.com/repos/${config.repo}/releases/tags/${CLOUD_TAG}`, { headers: cloudHeaders(config.token) });
-  if (response.ok) return response.json();
-  const created = await fetch(`https://api.github.com/repos/${config.repo}/releases`, {
-    method: 'POST',
-    headers: cloudHeaders(config.token),
-    body: JSON.stringify({ tag_name: CLOUD_TAG, name: 'Portal runtime state', body: 'Infinity 门户运行态数据', prerelease: true }),
-  });
-  return created.ok ? created.json() : null;
-}
-
-const CLOUD_PATH = 'portal/state-web.json';
-let cloudSha = '';
-
-function b64Encode(text) {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-  return btoa(binary);
-}
-
-function b64Decode(text) {
-  const binary = atob(String(text).replace(/\s/g, ''));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return new TextDecoder().decode(bytes);
-}
-
-async function cloudFetchState(config) {
-  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${CLOUD_PATH}`, { headers: cloudHeaders(config.token) });
-  if (response.status === 404) return null;
-  if (!response.ok) return null;
-  const data = await response.json();
-  cloudSha = data.sha || '';
-  if (!data.content) return null;
-  try {
-    return JSON.parse(b64Decode(data.content));
-  } catch {
-    return null;
-  }
-}
-
-async function cloudUploadState(config, payload) {
-  if (!cloudSha) await cloudFetchState(config).catch(() => null);
-  const body = {
-    message: `portal state ${new Date().toISOString()}`,
-    content: b64Encode(JSON.stringify(payload)),
-    ...(cloudSha ? { sha: cloudSha } : {}),
-  };
-  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${CLOUD_PATH}`, {
-    method: 'PUT',
-    headers: cloudHeaders(config.token),
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) return false;
-  const data = await response.json();
-  cloudSha = (data.content && data.content.sha) || '';
-  return true;
-}
-
-function remoteUserFor(remote, address) {
-  const email = String(address || '').trim().toLowerCase();
-  const local = email.split('@')[0];
-  for (const [ns, bucket] of Object.entries((remote && remote.users) || {})) {
-    for (const [username, user] of Object.entries(bucket || {})) {
-      if (user.email && String(user.email).toLowerCase() === email) return { ns, username, user };
-      if (username.toLowerCase() === local) return { ns, username, user };
-      if (Array.isArray(user.identities) && user.identities.some((item) => item.type === 'email' && String(item.value).toLowerCase() === email)) return { ns, username, user };
-    }
-  }
-  return null;
 }
 
 const UPSTREAM_KEY = 'infinity.ai.upstream.v1';
@@ -429,26 +360,60 @@ export function mailDeliveryMode() {
   return config && config.token ? 'cloud' : 'local';
 }
 
+function mailboxAliasesFor(address, accounts) {
+  const local = String(address).split('@')[0].toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+  const keys = new Set([`mail:${local}`]);
+  const target = String(address).toLowerCase();
+  for (const [ns, bucket] of Object.entries(accounts || {})) {
+    for (const [name, account] of Object.entries(bucket || {})) {
+      const email = String((account && account.email) || '').toLowerCase();
+      if (name.toLowerCase() === local || email === target) {
+        for (const alias of NAMESPACES) keys.add(`${alias}:${name}`);
+        keys.add(`mail:${name}`);
+      }
+    }
+  }
+  return [...keys];
+}
+
 async function deliverToCloud(user, address, item) {
-  const localPart = String(address).split('@')[1] || '';
-  const isLocal = localPart === 'infinity.mail' || localPart === 'infinity.inc';
+  const domain = String(address).split('@')[1] || '';
+  const isLocal = domain === 'infinity.mail' || domain === 'infinity.inc';
   if (!isLocal) {
     const sent = await sendViaRelay(user, address, item.subject, item.body);
     if (sent) return 'smtp';
     return 'mailto';
   }
+
+  const copy = {
+    ...item,
+    id: `msg_${hash(String(Date.now()) + Math.random())}`,
+    folder: 'inbox',
+    unread: true,
+    from: item.from,
+  };
+  const keys = mailboxAliasesFor(address, db.users);
+  let delivered = 0;
+  for (const key of keys) {
+    if (!Array.isArray(db.mail[key])) db.mail[key] = [];
+    if (db.mail[key].some((entry) => entry && entry.id === copy.id)) continue;
+    db.mail[key].unshift({ ...copy });
+    delivered += 1;
+  }
+  save();
+
   const config = cloudConfig();
-  if (!config || !config.token) return 'local';
+  if (!config) return delivered ? 'local' : 'local';
   try {
-    const remote = (await cloudFetchState(config)) || { users: {}, mail: {} };
-    const target = remoteUserFor(remote, address);
+    const remote = (await cloudFetchRemote()) || { users: {}, mail: {} };
     remote.mail = remote.mail || {};
-    const localName = String(address).split('@')[0].toLowerCase().replace(/[^a-z0-9_.-]/g, '');
-    const key = target ? `${target.ns}:${target.username}` : `mail:${localName}`;
-    if (!Array.isArray(remote.mail[key])) remote.mail[key] = [];
-    remote.mail[key].unshift({ ...item, id: `msg_${hash(String(Date.now()) + Math.random())}`, folder: 'inbox', unread: true, from: item.from });
-    const uploaded = await cloudUploadState(config, remote);
-    return uploaded ? 'cloud' : 'queued';
+    const keysAll = mailboxAliasesFor(address, remote.users);
+    for (const key of keysAll) {
+      if (!Array.isArray(remote.mail[key])) remote.mail[key] = [];
+      remote.mail[key].unshift({ ...copy });
+    }
+    await cloudWriteRemote(remote);
+    return 'cloud';
   } catch (error) {
     return `queued:${String(error && error.message).slice(0, 60)}`;
   }
@@ -559,10 +524,50 @@ function seedMail(username) {
   }));
 }
 
+// 一个用户名在产品线里有多个邮箱键（infinity:/mail:/studio: 以及邮箱本地部分），
+// 写入和读取都要覆盖全部别名，否则在自己产品里发出的信不会出现在收件箱。
+function boxKeySet(user) {
+  const keys = new Set();
+  const name = String(user.username || '');
+  for (const ns of [...NAMESPACES, 'mail']) keys.add(`${ns}:${name}`);
+  const localPart = String(user.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+  if (localPart) keys.add(`mail:${localPart}`);
+  return keys;
+}
+
+function mailKeysFor(user) {
+  return [...boxKeySet(user)];
+}
+
 function boxOf(user) {
   const key = `${user.namespace}:${user.username}`;
   if (!db.mail[key]) db.mail[key] = [];
   return db.mail[key];
+}
+
+function aggregateBox(user) {
+  const keys = mailKeysFor(user);
+  const seen = new Set();
+  const items = [];
+  for (const key of keys) {
+    for (const item of db.mail[key] || []) {
+      if (!item || !item.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      items.push(item);
+    }
+  }
+  return items.sort((a, b) => b.date - a.date);
+}
+
+function findMessage(user, id) {
+  const keys = mailKeysFor(user);
+  for (const key of keys) {
+    const list = db.mail[key];
+    if (!Array.isArray(list)) continue;
+    const item = list.find((entry) => entry && entry.id === id);
+    if (item) return { list, item, key };
+  }
+  return null;
 }
 
 function oauthState() {
@@ -713,6 +718,20 @@ function findUser(ns, username) {
 function currentUser(ns) {
   const name = db.sessions[ns];
   return name ? findUser(ns, name) : null;
+}
+
+const ARC_REGIONS = ['cn-hk', 'sg', 'jp', 'de', 'ca', 'sa', 'af'];
+const ARC_MAX_INSTANCES = 20;
+
+function arcInstancesOf(user) {
+  if (!user) return [];
+  if (!user.arc) user.arc = { instances: [] };
+  if (!Array.isArray(user.arc.instances)) user.arc.instances = [];
+  return user.arc.instances;
+}
+
+function arcKey() {
+  return `arcsk_${Array.from({ length: 6 }, () => Math.random().toString(36).slice(2, 8)).join('')}`;
 }
 
 function userFromKey(header) {
@@ -1406,7 +1425,7 @@ async function streamAnthropic(reply, onDone) {
 }
 
 function mailList(user) {
-  const items = boxOf(user);
+  const items = aggregateBox(user);
   const counts = {
     inbox: items.filter((m) => m.folder === 'inbox').length,
     unread: items.filter((m) => m.folder === 'inbox' && m.unread).length,
@@ -2145,10 +2164,16 @@ async function handle(method, pathname, search, body, headers = {}) {
   const mailDelete = /^\/api\/mail\/([A-Za-z0-9_-]+)\/delete$/.exec(route);
   if (mailDelete && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const box = boxOf(user);
-    const index = box.findIndex((m) => m.id === mailDelete[1]);
-    if (index < 0) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
-    box.splice(index, 1);
+    const found = findMessage(user, mailDelete[1]);
+    if (!found) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
+    const index = found.list.findIndex((m) => m.id === mailDelete[1]);
+    if (index >= 0) found.list.splice(index, 1);
+    for (const key of mailKeysFor(user)) {
+      const list = db.mail[key];
+      if (!Array.isArray(list) || list === found.list) continue;
+      const dup = list.findIndex((m) => m.id === mailDelete[1]);
+      if (dup >= 0) list.splice(dup, 1);
+    }
     save();
     return ok({ ok: true });
   }
@@ -2160,7 +2185,8 @@ async function handle(method, pathname, search, body, headers = {}) {
   const mailOne = /^\/api\/mail\/([A-Za-z0-9_-]+)$/.exec(route);
   if (mailOne && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const item = boxOf(user).find((m) => m.id === mailOne[1]);
+    const found = findMessage(user, mailOne[1]);
+    const item = found ? found.item : null;
     if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
     item.unread = false;
     save();
@@ -2169,7 +2195,8 @@ async function handle(method, pathname, search, body, headers = {}) {
   const mailEdit = /^\/api\/mail\/([A-Za-z0-9_-]+)\/edit$/.exec(route);
   if (mailEdit && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const item = boxOf(user).find((m) => m.id === mailEdit[1]);
+    const foundEdit = findMessage(user, mailEdit[1]);
+    const item = foundEdit ? foundEdit.item : null;
     if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
     if (item.folder !== 'drafts') return bad(409, 'NOT_DRAFT', '只有草稿可以修改');
     if (body.subject !== undefined) item.subject = String(body.subject).slice(0, 160) || '(无主题)';
@@ -2185,8 +2212,9 @@ async function handle(method, pathname, search, body, headers = {}) {
   const mailAct = /^\/api\/mail\/([A-Za-z0-9_-]+)\/(action|translate|suggest|safelink)$/.exec(route);
   if (mailAct && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const box = boxOf(user);
-    const item = box.find((m) => m.id === mailAct[1]);
+    const foundAct = findMessage(user, mailAct[1]);
+    const box = foundAct ? foundAct.list : [];
+    const item = foundAct ? foundAct.item : null;
     if (!item) return bad(404, 'MAIL_NOT_FOUND', '邮件不存在');
     if (mailAct[2] === 'action') {
       const action = body.action;
@@ -2248,7 +2276,7 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/mail/draft' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const mailQuota = quotaFor(user, 'mail');
-    const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
+    const storedCount = aggregateBox(user).filter((entry) => entry.folder !== 'trash').length;
     if (!user.unlimited && mailQuota.storage > 0 && storedCount >= mailQuota.storage) {
       return bad(422, 'storage_full', `邮箱容量已满（${mailQuota.storage} 封）`);
     }
@@ -2274,7 +2302,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(body.to || ''))) return bad(422, 'invalid_recipient', '收件人无效');
     if (!String(body.subject || '').trim()) return bad(422, 'missing_subject', '缺少主题');
     const quota = quotaFor(user, 'mail');
-    const storedCount = boxOf(user).filter((entry) => entry.folder !== 'trash').length;
+    const storedCount = aggregateBox(user).filter((entry) => entry.folder !== 'trash').length;
     if (!user.unlimited && quota.storage > 0 && storedCount >= quota.storage) {
       return bad(422, 'storage_full', `邮箱容量已满（${quota.storage} 封）`);
     }
@@ -2614,6 +2642,47 @@ async function handle(method, pathname, search, body, headers = {}) {
     const plan = user ? (user.plans[slot] || 'free') : 'free';
     return ok({ plan, models: modelsForPlan(plan), all: MODEL_CATALOG.map(publicModel) });
   }
+  if (route === '/api/arc/instances' && method === 'GET') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    return ok({ instances: arcInstancesOf(user) });
+  }
+
+  if (route === '/api/arc/instances' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const instances = arcInstancesOf(user);
+    if (instances.length >= ARC_MAX_INSTANCES) return bad(422, 'LIMIT_REACHED', '实例数量已达上限');
+    const name = String(body.name || '').trim().slice(0, 40);
+    if (!/^[a-z0-9][a-z0-9-]{1,39}$/i.test(name)) return bad(422, 'INVALID_NAME', '实例名只能包含字母、数字与连字符（2-40 位）');
+    if (instances.some((item) => item.name.toLowerCase() === name.toLowerCase())) return bad(409, 'NAME_TAKEN', '实例名已存在');
+    if (!ARC_REGIONS.includes(body.region)) return bad(422, 'INVALID_REGION', '不支持的区域');
+    const instance = { id: `arc_${hash(String(Date.now()) + name).slice(0, 16)}`, service: String(body.service || '').slice(0, 24), name, region: body.region, key: arcKey(), created_at: Date.now() };
+    instances.push(instance);
+    save();
+    return ok({ instance });
+  }
+
+  const arcInstance = /^\/api\/arc\/instances\/([A-Za-z0-9_]+)$/.exec(route);
+  if (arcInstance && method === 'DELETE') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const instances = arcInstancesOf(user);
+    const index = instances.findIndex((item) => item.id === arcInstance[1]);
+    if (index < 0) return bad(404, 'INSTANCE_NOT_FOUND', '实例不存在');
+    instances.splice(index, 1);
+    save();
+    return ok({ removed: true });
+  }
+
+  const arcRotate = /^\/api\/arc\/instances\/([A-Za-z0-9_]+)\/rotate$/.exec(route);
+  if (arcRotate && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const instance = arcInstancesOf(user).find((item) => item.id === arcRotate[1]);
+    if (!instance) return bad(404, 'INSTANCE_NOT_FOUND', '实例不存在');
+    instance.key = arcKey();
+    instance.rotated_at = Date.now();
+    save();
+    return ok({ instance });
+  }
+
   if (route === '/api/ai/keys' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     return ok({ keys: listKeys(user) });

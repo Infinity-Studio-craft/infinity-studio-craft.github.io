@@ -242,11 +242,93 @@ export async function arcConsole(root, context) {
           <a class="btn sm" href="/arc/subscribe/pay">${enabled ? '管理' : '开启'}</a></div>
         <div class="small muted">开启后按实际用量结算；未绑定银行卡时不能开启。</div>
       </div>
+      <div class="card stack" id="instances-card">
+        <div class="row"><h3 style="margin:0">实例</h3><span class="spacer"></span><span class="small faint" id="instance-count"></span></div>
+        <form class="grid cols-3" id="instance-form">
+          <label class="field"><span>服务</span><select name="service">${ARC_SERVICES.map((item) => `<option value="${item.id}">${esc(item.full)}</option>`).join('')}</select></label>
+          <label class="field"><span>名称</span><input name="name" placeholder="my-worker" required minlength="2" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9-]{1,39}"></label>
+          <label class="field"><span>区域</span><select name="region">${ARC_REGIONS.map((item) => `<option value="${item}">${esc(item)}</option>`).join('')}</select></label>
+          <div class="row" style="grid-column:1/-1"><button class="btn primary sm" type="submit">创建实例</button><span class="small faint" id="instance-state"></span></div>
+        </form>
+        <div id="instance-list"></div>
+      </div>
       ${sectionHead('服务', '')}
       ${servicesTable()}
     </div>
   </div>`;
   document.title = 'Arc Cloud 控制台 · Infinity.Inc';
+  paintInstances(root);
+}
+
+const ARC_REGIONS = ['cn-hk', 'sg', 'jp', 'de', 'ca', 'sa', 'af'];
+
+async function paintInstances(root) {
+  const list = root.querySelector('#instance-list');
+  const count = root.querySelector('#instance-count');
+  const state = root.querySelector('#instance-state');
+  const form = root.querySelector('#instance-form');
+  if (!list) return;
+  const render = (instances) => {
+    count.textContent = `${instances.length} 个`;
+    if (!instances.length) {
+      list.innerHTML = '<div class="empty">还没有实例</div>';
+      return;
+    }
+    list.innerHTML = `<table><thead><tr><th>名称</th><th>服务</th><th>区域</th><th>密钥</th><th></th></tr></thead><tbody>
+      ${instances.map((item) => `<tr data-id="${esc(item.id)}">
+        <td class="mono">${esc(item.name)}</td>
+        <td>${esc(item.service)}</td>
+        <td>${esc(item.region)}</td>
+        <td class="mono small">${esc(item.key.slice(0, 8))}…<button class="btn sm ghost" data-act="copy">复制</button></td>
+        <td class="row"><button class="btn sm" data-act="rotate">轮换</button><button class="btn sm ghost" data-act="delete">删除</button></td>
+      </tr>`).join('')}
+    </tbody></table>`;
+    list.querySelectorAll('tr[data-id]').forEach((row) => {
+      const id = row.dataset.id;
+      const entry = instances.find((item) => item.id === id);
+      row.querySelector('[data-act=copy]').addEventListener('click', async () => {
+        await navigator.clipboard.writeText(entry.key).then(() => toast('密钥已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      });
+      row.querySelector('[data-act=rotate]').addEventListener('click', async (event) => {
+        await busy(event.currentTarget, async () => {
+          const response = await api(`/api/arc/instances/${id}/rotate?product=arc`, { method: 'POST' });
+          if (!response.ok) { toast((response.data && response.data.message) || '轮换失败', 'bad'); return; }
+          toast('密钥已轮换', 'ok');
+          load();
+        });
+      });
+      row.querySelector('[data-act=delete]').addEventListener('click', async (event) => {
+        await busy(event.currentTarget, async () => {
+          const response = await api(`/api/arc/instances/${id}?product=arc`, { method: 'DELETE' });
+          if (!response.ok) { toast((response.data && response.data.message) || '删除失败', 'bad'); return; }
+          toast('实例已删除', 'ok');
+          load();
+        });
+      });
+    });
+  };
+  const load = async () => {
+    const response = await api('/api/arc/instances?product=arc');
+    render(response.ok && response.data && Array.isArray(response.data.instances) ? response.data.instances : []);
+  };
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    await busy(form.querySelector('button[type=submit]'), async () => {
+      const response = await api('/api/arc/instances', {
+        method: 'POST',
+        body: { product: 'arc', service: data.get('service'), name: String(data.get('name') || '').trim(), region: data.get('region') },
+      });
+      if (!response.ok) {
+        state.textContent = (response.data && response.data.message) || '创建失败';
+        return;
+      }
+      state.textContent = '';
+      form.reset();
+      load();
+    });
+  });
+  load();
 }
 
 export function arcConsoleDocs(root) {

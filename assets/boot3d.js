@@ -1,4 +1,4 @@
-// 首屏 WebGL 3D 载入动画：双环 ∞ 点云 + 加性发光，随真实启动进度淡出。
+// 首屏载入动画：一颗用真实光照渲染的 3D ∞ 环，随启动进度淡出。
 (function () {
   if (window.__infinityBoot3D) return;
   window.__infinityBoot3D = true;
@@ -11,84 +11,85 @@
 
   var style = document.createElement('style');
   style.textContent = [
-    '#boot3d{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;',
-    'background:radial-gradient(1200px 800px at 50% 40%,rgba(120,92,255,.18),transparent 62%),#0b0b12;',
-    'transition:opacity .55s cubic-bezier(.16,.84,.24,1),visibility .55s;color:#eceafb;font:500 13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}',
-    'html[data-theme="default"] #boot3d{background:radial-gradient(1200px 800px at 50% 40%,rgba(96,74,240,.16),transparent 62%),#f6f5ff;color:#221f38}',
+    '#boot3d{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;',
+    'background:radial-gradient(900px 620px at 50% 42%,rgba(124,92,255,.20),transparent 65%),radial-gradient(700px 520px at 62% 68%,rgba(56,217,255,.13),transparent 68%),#08080f;',
+    'transition:opacity .6s cubic-bezier(.16,.84,.24,1),visibility .6s;color:#eae8fb;font:500 12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}',
+    'html[data-theme="default"] #boot3d{background:radial-gradient(900px 620px at 50% 42%,rgba(96,74,240,.16),transparent 65%),#f7f6ff;color:#241f3a}',
     '#boot3d.done{opacity:0;visibility:hidden;pointer-events:none}',
-    '#boot3d canvas{width:min(70vmin,420px);height:min(70vmin,420px);display:block;filter:saturate(1.15)}',
-    '#boot3d .b3d-label{letter-spacing:.16em;text-transform:uppercase;font-size:11px;opacity:.72}',
-    '#boot3d .b3d-bar{width:min(46vmin,240px);height:2px;border-radius:2px;background:currentColor;opacity:.16;overflow:hidden}',
-    '#boot3d .b3d-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7c5cff,#38d9ff);transition:width .4s ease}',
-    '#boot3d .b3d-fallback{width:min(70vmin,420px);height:min(70vmin,420px);display:grid;place-items:center;font-size:44px;opacity:.5}',
+    '#boot3d canvas{width:min(58vmin,340px);height:min(58vmin,340px);display:block}',
+    '#boot3d .b3d-track{position:relative;width:min(30vmin,168px);height:2px;border-radius:2px;background:currentColor;opacity:.14;overflow:hidden}',
+    '#boot3d .b3d-track i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#7c5cff,#38d9ff);transition:width .45s ease}',
+    '#boot3d .b3d-word{letter-spacing:.34em;text-transform:uppercase;font-size:10.5px;opacity:.55;padding-left:.34em}',
   ].join('');
   document.head.appendChild(style);
 
   var overlay = document.createElement('div');
   overlay.id = 'boot3d';
-  overlay.innerHTML = '<canvas width="512" height="512"></canvas><div class="b3d-bar"><i></i></div><div class="b3d-label">Infinity.Inc</div>';
+  overlay.innerHTML = '<canvas width="512" height="512"></canvas><div class="b3d-track"><i></i></div><div class="b3d-word">Infinity</div>';
   (document.body || document.documentElement).appendChild(overlay);
 
-  var bar = overlay.querySelector('.b3d-bar i');
-  var label = overlay.querySelector('.b3d-label');
-  var progress = 8;
-  function setProgress(value, text) {
+  var track = overlay.querySelector('.b3d-track i');
+  var progress = 6;
+  function setProgress(value) {
     progress = Math.max(progress, Math.min(96, value));
-    bar.style.width = progress + '%';
-    if (text) label.textContent = text;
+    track.style.width = progress + '%';
   }
-  setProgress(18, 'Infinity.Inc');
-  setTimeout(function () { setProgress(46, '载入样式'); }, 220);
-  setTimeout(function () { setProgress(72, '载入模块'); }, 620);
+  setProgress(30);
+  setTimeout(function () { setProgress(62); }, 260);
+  setTimeout(function () { setProgress(84); }, 620);
 
   var canvas = overlay.querySelector('canvas');
   var gl = null;
   try {
-    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false })
-      || canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false });
+    gl = canvas.getContext('webgl2', { alpha: true, antialias: true })
+      || canvas.getContext('webgl', { alpha: true, antialias: true });
   } catch (e) { gl = null; }
 
-  var finish = function () {
-    setProgress(100, '就绪');
+  function finish() {
+    setProgress(100);
     overlay.classList.add('done');
-    setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 720);
-  };
+    setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 760);
+  }
   window.__infinityBootDone = finish;
   window.__infinityBootProgress = setProgress;
-  setTimeout(function () { if (!overlay.classList.contains('done')) finish(); }, 9000);
+  setTimeout(function () { if (!overlay.classList.contains('done')) finish(); }, 8000);
 
-  if (!gl) {
-    canvas.replaceWith(Object.assign(document.createElement('div'), { className: 'b3d-fallback', textContent: '∞' }));
-    return;
-  }
+  if (!gl) return;
 
   var vertexSource = [
     'attribute vec3 aPos;',
-    'attribute float aSeed;',
+    'attribute vec3 aNormal;',
+    'attribute vec3 aTone;',
     'uniform mat4 uMVP;',
-    'uniform float uTime;',
-    'uniform float uSize;',
-    'varying float vGlow;',
+    'uniform mat3 uRot;',
+    'varying vec3 vNormal;',
+    'varying vec3 vTone;',
+    'varying vec3 vPos;',
     'void main(){',
-    '  float pulse = 0.72 + 0.28 * sin(uTime * 2.2 + aSeed * 6.2831);',
+    '  vNormal = uRot * aNormal;',
+    '  vTone = aTone;',
+    '  vPos = aPos;',
     '  gl_Position = uMVP * vec4(aPos, 1.0);',
-    '  gl_PointSize = uSize * pulse;',
-    '  vGlow = pulse;',
     '}',
   ].join('\n');
 
   var fragmentSource = [
     'precision mediump float;',
-    'varying float vGlow;',
-    'uniform vec3 uColorA;',
-    'uniform vec3 uColorB;',
+    'varying vec3 vNormal;',
+    'varying vec3 vTone;',
+    'varying vec3 vPos;',
     'void main(){',
-    '  vec2 d = gl_PointCoord - vec2(0.5);',
-    '  float r = length(d) * 2.0;',
-    '  float alpha = smoothstep(1.0, 0.0, r);',
-    '  alpha = pow(alpha, 2.4);',
-    '  vec3 col = mix(uColorA, uColorB, clamp(gl_PointCoord.x + gl_PointCoord.y, 0.0, 1.0));',
-    '  gl_FragColor = vec4(col * vGlow, alpha);',
+    '  vec3 n = normalize(vNormal);',
+    '  vec3 viewDir = normalize(vec3(0.0, 0.0, 1.6) - vPos);',
+    '  vec3 key = normalize(vec3(-0.35, 0.55, 0.78));',
+    '  vec3 fill = normalize(vec3(0.65, -0.35, 0.5));',
+    '  float diffuse = max(dot(n, key), 0.0);',
+    '  float fillLight = max(dot(n, fill), 0.0) * 0.35;',
+    '  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);',
+    '  float spec = pow(max(dot(reflect(-key, n), viewDir), 0.0), 42.0);',
+    '  vec3 col = vTone * (0.34 + diffuse * 0.86 + fillLight) + vec3(0.85, 0.94, 1.0) * spec * 0.85;',
+    '  col += vTone * rim * 0.55;',
+    '  gl_FragColor = vec4(col, 1.0);',
     '}',
   ].join('\n');
 
@@ -109,67 +110,109 @@
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
   gl.useProgram(program);
 
-  // 双环 ∞ 点云：两条互相垂直的环形带 + 中心尘埃
-  var points = [];
-  var seeds = [];
-  var RING_A = 1800;
-  var RING_B = 1400;
-  var DUST = 420;
-  var i;
-  for (i = 0; i < RING_A; i += 1) {
-    var t = (i / RING_A) * Math.PI * 2;
-    var rr = 0.62 + (Math.random() - 0.5) * 0.045;
-    points.push(Math.cos(t) * rr, Math.sin(t) * rr * 0.16, Math.sin(t * 2) * 0.06 + (Math.random() - 0.5) * 0.03);
-    seeds.push(Math.random());
-  }
-  for (i = 0; i < RING_B; i += 1) {
-    var u = (i / RING_B) * Math.PI * 2;
-    var rr2 = 0.62 + (Math.random() - 0.5) * 0.045;
-    points.push(Math.cos(u) * rr2 * 0.16, Math.sin(u) * rr2, Math.cos(u * 2) * 0.06 + (Math.random() - 0.5) * 0.03);
-    seeds.push(Math.random());
-  }
-  for (i = 0; i < DUST; i += 1) {
-    var radius = 0.78 + Math.random() * 0.5;
-    var theta = Math.random() * Math.PI * 2;
-    var phi = Math.acos(2 * Math.random() - 1);
-    points.push(radius * Math.sin(phi) * Math.cos(theta), radius * Math.sin(phi) * Math.sin(theta) * 0.55, radius * Math.cos(phi) * 0.55);
-    seeds.push(Math.random());
+  // ∞ 曲线：伯努利双纽线加一点纵向扰动，沿曲线挤出圆管。
+  function curveAt(t) {
+    var s = Math.sin(t);
+    var denom = 1 + s * s;
+    return [
+      0.86 * Math.cos(t) / denom,
+      0.86 * s * Math.cos(t) / denom,
+      0.17 * Math.sin(2 * t),
+    ];
   }
 
-  var total = points.length / 3;
-  var positionBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
-  var posLoc = gl.getAttribLocation(program, 'aPos');
-  gl.enableVertexAttribArray(posLoc);
-  gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+  var SEGMENTS = 260;
+  var SIDES = 14;
+  var RADIUS = 0.075;
+  var positions = [];
+  var normals = [];
+  var tones = [];
+  var colors = [[0.52, 0.39, 1.0], [0.31, 0.62, 1.0], [0.22, 0.86, 0.98]];
 
-  var seedBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, seedBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(seeds), gl.STATIC_DRAW);
-  var seedLoc = gl.getAttribLocation(program, 'aSeed');
-  gl.enableVertexAttribArray(seedLoc);
-  gl.vertexAttribPointer(seedLoc, 1, gl.FLOAT, false, 0, 0);
+  function toneAt(t) {
+    var u = (t / (Math.PI * 2)) % 1;
+    var index = Math.min(colors.length - 1, Math.floor(u * colors.length));
+    var next = Math.min(colors.length - 1, index + 1);
+    var mix = u * colors.length - index;
+    var a = colors[index];
+    var b = colors[next];
+    return [a[0] + (b[0] - a[0]) * mix, a[1] + (b[1] - a[1]) * mix, a[2] + (b[2] - a[2]) * mix];
+  }
+
+  for (var i = 0; i <= SEGMENTS; i += 1) {
+    var t = (i / SEGMENTS) * Math.PI * 2;
+    var p = curveAt(t);
+    var pNext = curveAt(t + 0.01);
+    var tangent = [pNext[0] - p[0], pNext[1] - p[1], pNext[2] - p[2]];
+    var tLen = Math.hypot(tangent[0], tangent[1], tangent[2]) || 1;
+    tangent = [tangent[0] / tLen, tangent[1] / tLen, tangent[2] / tLen];
+    var up = Math.abs(tangent[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1];
+    var side = [
+      tangent[1] * up[2] - tangent[2] * up[1],
+      tangent[2] * up[0] - tangent[0] * up[2],
+      tangent[0] * up[1] - tangent[1] * up[0],
+    ];
+    var sLen = Math.hypot(side[0], side[1], side[2]) || 1;
+    side = [side[0] / sLen, side[1] / sLen, side[2] / sLen];
+    var binormal = [
+      tangent[1] * side[2] - tangent[2] * side[1],
+      tangent[2] * side[0] - tangent[0] * side[2],
+      tangent[0] * side[1] - tangent[1] * side[0],
+    ];
+    var tone = toneAt(t);
+    for (var j = 0; j <= SIDES; j += 1) {
+      var angle = (j / SIDES) * Math.PI * 2;
+      var cosA = Math.cos(angle);
+      var sinA = Math.sin(angle);
+      var nx = side[0] * cosA + binormal[0] * sinA;
+      var ny = side[1] * cosA + binormal[1] * sinA;
+      var nz = side[2] * cosA + binormal[2] * sinA;
+      positions.push(p[0] + nx * RADIUS, p[1] + ny * RADIUS, p[2] + nz * RADIUS);
+      normals.push(nx, ny, nz);
+      tones.push(tone[0], tone[1], tone[2]);
+    }
+  }
+
+  var indices = [];
+  var ringSize = SIDES + 1;
+  for (var seg = 0; seg < SEGMENTS; seg += 1) {
+    for (var side2 = 0; side2 < SIDES; side2 += 1) {
+      var a0 = seg * ringSize + side2;
+      var a1 = a0 + 1;
+      var b0 = (seg + 1) * ringSize + side2;
+      var b1 = b0 + 1;
+      indices.push(a0, b0, a1, a1, b0, b1);
+    }
+  }
+
+  function buffer(data, size, name) {
+    var id = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, id);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    return id;
+  }
+  buffer(positions, 3, 'aPos');
+  buffer(normals, 3, 'aNormal');
+  buffer(tones, 3, 'aTone');
+
+  var indexBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
 
   var uMVP = gl.getUniformLocation(program, 'uMVP');
-  var uTime = gl.getUniformLocation(program, 'uTime');
-  var uSize = gl.getUniformLocation(program, 'uSize');
-  var uColorA = gl.getUniformLocation(program, 'uColorA');
-  var uColorB = gl.getUniformLocation(program, 'uColorB');
-  gl.uniform3f(uColorA, 0.49, 0.36, 1.0);
-  gl.uniform3f(uColorB, 0.22, 0.85, 1.0);
-
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-  gl.disable(gl.DEPTH_TEST);
+  var uRot = gl.getUniformLocation(program, 'uRot');
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
   gl.viewport(0, 0, canvas.width, canvas.height);
-  var dpr = Math.min(2, window.devicePixelRatio || 1);
-  gl.uniform1f(uSize, 3.2 * dpr);
 
   function multiply(a, b) {
     var out = new Float32Array(16);
-    for (var row = 0; row < 4; row += 1) {
-      for (var col = 0; col < 4; col += 1) {
+    for (var col = 0; col < 4; col += 1) {
+      for (var row = 0; row < 4; row += 1) {
         var sum = 0;
         for (var k = 0; k < 4; k += 1) sum += a[k * 4 + row] * b[col * 4 + k];
         out[col * 4 + row] = sum;
@@ -177,43 +220,50 @@
     }
     return out;
   }
-
   function perspective(fov, aspect, near, far) {
     var f = 1 / Math.tan(fov / 2);
-    return new Float32Array([
-      f / aspect, 0, 0, 0,
-      0, f, 0, 0,
-      0, 0, (far + near) / (near - far), -1,
-      0, 0, (2 * far * near) / (near - far), 0,
-    ]);
+    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
   }
-
-  function rotateY(angle) {
-    var c = Math.cos(angle);
-    var s = Math.sin(angle);
-    return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
-  }
-
-  function rotateX(angle) {
-    var c = Math.cos(angle);
-    var s = Math.sin(angle);
-    return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]);
+  function rotation(ax, ay, az) {
+    var cx = Math.cos(ax), sx = Math.sin(ax);
+    var cy = Math.cos(ay), sy = Math.sin(ay);
+    var cz = Math.cos(az), sz = Math.sin(az);
+    var rx = [1, 0, 0, 0, cx, sx, 0, -sx, cx];
+    var ry = [cy, 0, -sy, 0, 1, 0, sy, 0, cy];
+    var rz = [cz, sz, 0, -sz, cz, 0, 0, 0, 1];
+    var m3 = function (a, b) {
+      var out = [];
+      for (var c = 0; c < 3; c += 1) {
+        for (var r = 0; r < 3; r += 1) {
+          out[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
+        }
+      }
+      return out;
+    };
+    return m3(rz, m3(ry, rx));
   }
 
   var startedAt = performance.now();
   var raf = 0;
+  var spin = 0;
 
   function frame(now) {
-    if (!overlay.isConnected) return;
+    if (!overlay.isConnected) { raf = 0; return; }
     var elapsed = (now - startedAt) / 1000;
-    var spin = motionOff ? 0.6 : elapsed;
-    var mvp = multiply(perspective(0.9, 1, 0.1, 10), new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -2.05, 1]));
-    mvp = multiply(mvp, multiply(rotateX(0.42 + Math.sin(spin * 0.6) * 0.14), rotateY(spin * 0.72)));
+    spin = motionOff ? 0.7 : elapsed * 0.5;
+    var rot3 = rotation(-0.34 + Math.sin(spin * 0.7) * 0.12, spin, 0.08);
+    var rot4 = new Float32Array([
+      rot3[0], rot3[1], rot3[2], 0,
+      rot3[3], rot3[4], rot3[5], 0,
+      rot3[6], rot3[7], rot3[8], 0,
+      0, 0, 0, 1,
+    ]);
+    var mvp = multiply(perspective(0.72, 1, 0.1, 12), multiply(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -2.55, 1]), rot4));
     gl.uniformMatrix4fv(uMVP, false, mvp);
-    gl.uniform1f(uTime, motionOff ? 0.6 : elapsed);
+    gl.uniformMatrix3fv(uRot, false, new Float32Array(rot3));
     gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArrays(gl.POINTS, 0, total);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
     raf = requestAnimationFrame(frame);
   }
   raf = requestAnimationFrame(frame);
