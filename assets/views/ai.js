@@ -172,31 +172,66 @@ function paintUpstream(host) {
   card.style.marginTop = '14px';
   card.innerHTML = `<div class="row"><h3 style="margin:0">托管模型</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
     <div class="small muted" id="hosted-text">模型由 Infinity 服务端托管，无需填写任何密钥。</div>
-    <div id="hosted-models" class="row wrap" style="gap:6px"></div>`;
+    <div id="hosted-models" class="row wrap" style="gap:6px"></div>
+    <div id="hosted-dev" class="stack" style="gap:6px;display:none">
+      <label class="field"><span>中转地址</span><input id="hosted-endpoint" placeholder="https://你的中转域名" autocomplete="off"></label>
+      <div class="row wrap"><button class="btn sm primary" id="hosted-save">保存</button><button class="btn sm" id="hosted-reset">恢复默认</button><span class="small faint" id="hosted-save-state"></span></div>
+    </div>`;
   host.appendChild(card);
 
   const stateBadge = card.querySelector('#hosted-state');
   const text = card.querySelector('#hosted-text');
   const list = card.querySelector('#hosted-models');
+  const devBox = card.querySelector('#hosted-dev');
+  const endpointInput = card.querySelector('#hosted-endpoint');
+  const saveState = card.querySelector('#hosted-save-state');
+  const isDeveloper = state.user && state.user.role === 'developer';
 
-  api('/api/ai/upstream').then((response) => {
-    const data = (response && response.ok && response.data) || { configured: false };
-    if (data.configured) {
+  const paint = async (force) => {
+    if (force) api('/api/ai/upstream', { method: 'GET' });
+    const response = await api('/api/ai/upstream').catch(() => null);
+    const data = (response && response.ok && response.data) || { configured: false, reach: 'fail' };
+    if (data.reach === 'ok' && data.configured) {
       stateBadge.className = 'badge ok';
-      stateBadge.textContent = '已启用';
-      text.textContent = `上游 ${data.provider || 'vibex'} · ${data.baseUrl || ''}${data.model ? ` · 默认 ${data.model}` : ''}`;
-    } else {
+      stateBadge.textContent = '已连接';
+      text.textContent = `上游 ${data.provider || 'vibex'}${data.model ? ` · ${data.model}` : ''}${data.baseUrl ? ` · ${data.baseUrl}` : ''}`;
+    } else if (data.reach === 'ok') {
       stateBadge.className = 'badge';
       stateBadge.textContent = '未启用';
-      text.textContent = '服务端还没有配置上游令牌，对话暂由本地引擎生成。';
+      text.textContent = '中转已连通，但服务端还没有配置上游令牌，对话由本地引擎生成。';
+    } else {
+      stateBadge.className = 'badge bad';
+      stateBadge.textContent = '中转不可达';
+      text.textContent = `无法连接 ${data.relay || '中转服务'}${data.note ? `（${data.note}）` : ''}，对话由本地引擎生成。`;
     }
     const models = data.models || [];
-    list.innerHTML = models.length
-      ? models.slice(0, 24).map((name) => `<span class="badge">${esc(name)}</span>`).join('')
-      : '';
-  }).catch(() => {
-    stateBadge.textContent = '离线';
-  });
+    list.innerHTML = models.length ? models.slice(0, 24).map((name) => `<span class="badge">${esc(name)}</span>`).join('') : '';
+    if (isDeveloper) {
+      devBox.style.display = 'grid';
+      endpointInput.value = data.relayOverride || '';
+      endpointInput.placeholder = data.relay || '';
+    }
+  };
+
+  if (isDeveloper) {
+    card.querySelector('#hosted-save').addEventListener('click', (event) => busy(event.currentTarget, async () => {
+      const saved = await api('/api/ai/relay-endpoint', { method: 'POST', body: { endpoint: endpointInput.value.trim() } }).catch((error) => error);
+      if (!saved || !saved.ok) {
+        saveState.textContent = (saved && saved.data && saved.data.message) || '保存失败';
+        return;
+      }
+      saveState.textContent = '已保存';
+      paint(true);
+    }));
+    card.querySelector('#hosted-reset').addEventListener('click', (event) => busy(event.currentTarget, async () => {
+      await api('/api/ai/relay-endpoint', { method: 'POST', body: { endpoint: '' } }).catch(() => null);
+      endpointInput.value = '';
+      saveState.textContent = '已恢复默认';
+      paint(true);
+    }));
+  }
+
+  paint(false);
 }
 
 function paintRedeemCodes(host) {

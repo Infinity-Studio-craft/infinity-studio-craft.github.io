@@ -291,21 +291,55 @@ async function cloudWriteRemote(doc) {
 }
 
 const HOSTED_TTL = 60 * 1000;
+const RELAY_ENDPOINT_KEY = 'infinity.ai.relay-endpoint';
 let hostedCache = { at: 0, value: null };
+
+export function relayEndpoint() {
+  try {
+    const stored = String(localStorage.getItem(RELAY_ENDPOINT_KEY) || '').trim().replace(/\/+$/, '');
+    return /^https:\/\//i.test(stored) ? stored : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setRelayEndpoint(endpoint) {
+  const clean = String(endpoint || '').trim().replace(/\/+$/, '');
+  try {
+    if (!clean) localStorage.removeItem(RELAY_ENDPOINT_KEY);
+    else localStorage.setItem(RELAY_ENDPOINT_KEY, clean);
+  } catch { /* 忽略 */ }
+  hostedCache = { at: 0, value: null };
+  return relayEndpoint();
+}
+
+export function relayBase() {
+  return relayEndpoint() || CLOUD_API;
+}
 
 export async function hostedStatus(force = false) {
   if (!force && hostedCache.value && Date.now() - hostedCache.at < HOSTED_TTL) return hostedCache.value;
-  let value = { configured: false, managed: 'server', provider: 'vibex', baseUrl: '', model: '', models: [] };
+  const base = relayBase();
+  let value = { configured: false, managed: 'server', provider: 'vibex', baseUrl: '', model: '', models: [], relay: base, reach: 'fail', note: 'unreachable' };
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const response = await fetch(`${CLOUD_API}/api/ai/status`, { signal: controller.signal });
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const response = await fetch(`${base}/api/ai/status`, { signal: controller.signal });
     clearTimeout(timer);
     if (response.ok) {
       const payload = await response.json();
-      if (payload && payload.ok && payload.data) value = { managed: 'server', ...payload.data, hasKey: Boolean(payload.data.configured) };
+      if (payload && payload.ok && payload.data) {
+        value = { managed: 'server', ...payload.data, hasKey: Boolean(payload.data.configured), relay: base, reach: 'ok', note: payload.data.note || '' };
+      }
+    } else {
+      value.reach = 'fail';
+      value.note = `status ${response.status}`;
     }
-  } catch { /* 离线时保持未配置 */ }
+  } catch (error) {
+    value.reach = 'fail';
+    value.note = String((error && error.message) || error).slice(0, 60);
+  }
+  value.relayOverride = relayEndpoint();
   hostedCache = { at: Date.now(), value };
   return value;
 }
@@ -1513,6 +1547,14 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (cloudConfig()) await cloudPull();
     return ok(cloudStatus());
   }
+  if (route === '/api/ai/relay-endpoint') {
+    if (method === 'GET') return ok({ endpoint: relayEndpoint(), base: relayBase() });
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (user.role !== 'developer') return bad(403, 'FORBIDDEN', '仅开发者可设置中转地址');
+    const saved = setRelayEndpoint(body && body.endpoint);
+    return ok({ endpoint: saved, base: relayBase() });
+  }
+
   if (route === '/api/ai/upstream') {
     if (method === 'GET') return ok(await hostedStatus());
     return bad(403, 'MANAGED_ONLY', '模型由服务端托管，不能自行接入外部接口');
@@ -1533,7 +1575,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const wantStream = Boolean(body.stream);
     let response;
     try {
-      response = await fetch(`${CLOUD_API}/api/ai/relay`, {
+      response = await fetch(`${relayBase()}/api/ai/relay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, messages: messages.map((item) => ({ role: item.role, content: item.content })), stream: wantStream }),
