@@ -27,6 +27,7 @@
   --bad-soft: #fde7e9;
   --radius: 10px;
   --radius-sm: 6px;
+  --rail-width: 208px;
   --shadow: 0 2px 8px rgba(35, 48, 92, 0.07);
   --shadow-lg: 0 12px 28px rgba(35, 48, 92, 0.16);
   --surface-bg: var(--layer);
@@ -705,7 +706,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 
 /* ------------------------------------------------------------------ 账户 */
 
-.account-grid { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); gap: 24px; align-items: start; }
+.account-grid { display: grid; grid-template-columns: var(--rail-width, 208px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .side-nav { display: grid; gap: 1px; position: sticky; top: 64px; }
 .side-nav a {
   padding: 7px 10px;
@@ -736,7 +737,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 
 .mail-shell {
   display: grid;
-  grid-template-columns: var(--rail-width) 320px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width, 208px) 320px minmax(0, 1fr);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
