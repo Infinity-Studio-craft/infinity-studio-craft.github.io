@@ -359,7 +359,11 @@ export function aiConsole(root, context) {
   });
   document.title = '控制台 · InfinityAI';
   const host = root.querySelector('#console-tab');
-  if (tab === 'overview') paintUpstream(host);
+  if (tab === 'overview') {
+    paintOverview(host, user.plans.ai || 'free');
+    paintUpstream(host);
+    return;
+  }
   if (tab === 'keys') return paintKeys(host);
   if (tab === 'usage') return paintUsage(host);
   if (tab === 'batch') return paintBatch(host);
