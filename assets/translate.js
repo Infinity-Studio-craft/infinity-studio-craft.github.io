@@ -1538,6 +1538,17 @@ export const PHRASES = {
   "离线": "Offline",
   "上游": "Upstream",
   "默认": "Default",
+  "中转不可达": "Relay unreachable",
+  "已连接": "Connected",
+  "网络不可达": "Network unreachable",
+  "连接超时": "Timed out",
+  "中转地址": "Relay endpoint",
+  "恢复默认": "Reset",
+  "已恢复默认": "Reset done",
+  "仅开发者可设置中转地址": "Only developers can set the relay endpoint",
+  "无法连接": "Cannot reach",
+  "对话由本地引擎生成。": "replies come from the local engine.",
+  "中转已连通，但服务端还没有配置上游令牌，对话由本地引擎生成。": "Relay reachable, but the server has no upstream token yet, so replies come from the local engine.",
 };
 
 export default PHRASES;

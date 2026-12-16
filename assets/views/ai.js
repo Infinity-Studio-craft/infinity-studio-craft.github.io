@@ -185,7 +185,8 @@ function paintUpstream(host) {
   const devBox = card.querySelector('#hosted-dev');
   const endpointInput = card.querySelector('#hosted-endpoint');
   const saveState = card.querySelector('#hosted-save-state');
-  const isDeveloper = state.user && state.user.role === 'developer';
+  const sessionUser = (state.session && state.session.user) || state.user || null;
+  const isDeveloper = Boolean(sessionUser && sessionUser.role === 'developer');
 
   const paint = async (force) => {
     if (force) api('/api/ai/upstream', { method: 'GET' });

@@ -337,7 +337,8 @@ export async function hostedStatus(force = false) {
     }
   } catch (error) {
     value.reach = 'fail';
-    value.note = String((error && error.message) || error).slice(0, 60);
+    const reason = String((error && error.name === 'AbortError') ? '连接超时' : (error && error.message) || error);
+    value.note = reason.includes('Failed to fetch') || reason.includes('Load failed') ? '网络不可达' : reason.slice(0, 60);
   }
   value.relayOverride = relayEndpoint();
   hostedCache = { at: Date.now(), value };
