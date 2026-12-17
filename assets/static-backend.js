@@ -213,7 +213,11 @@ let cloudTimer = null;
 let cloudState = { busy: false, last: 0, error: '' };
 
 // 同步交给 Worker：令牌由服务端保管，浏览器不接触任何令牌。
-const CLOUD_API = 'https://infinity-data.zssx2026.workers.dev';
+
+// 中转优先走 pages.dev（国内可达）；workers.dev 在同一地区被阻断时作为兜底。
+const RELAY_PRIMARY = 'https://infinity-relay.pages.dev';
+const RELAY_FALLBACK = 'https://infinity-data.zssx2026.workers.dev';
+const CLOUD_API = RELAY_PRIMARY;
 const CLOUD_CLIENT = 'infinity-portal-static';
 
 export function cloudConfig() {

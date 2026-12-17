@@ -204,23 +204,30 @@ export function chatView(root, context) {
     try {
       const upstream = await api('/api/ai/upstream').catch(() => null);
       const useUpstream = Boolean(upstream && upstream.ok && upstream.data && upstream.data.configured);
-      const response = await fetch(useUpstream ? '/api/ai/relay' : '/api/ai/chat', {
+      let response = useUpstream ? await fetch('/api/ai/relay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: state.controller.signal,
-        body: JSON.stringify(useUpstream
-          ? {
-            model: root.querySelector('#model').value,
-            messages: state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content })),
-            stream: true,
-          }
-          : {
+        body: JSON.stringify({
+          model: root.querySelector('#model').value,
+          messages: state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content })),
+          stream: true,
+        }),
+      }) : null;
+      if (useUpstream && (!response || !response.ok)) {
+        // 上游不可用时退回本地引擎，保证对话不断。
+        response = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: state.controller.signal,
+          body: JSON.stringify({
             product: 'ai',
             model: root.querySelector('#model').value,
             thinking: root.querySelector('#thinking').value,
             messages: state.messages.filter((message) => message.content),
           }),
-      });
+        });
+      }
       if (!response.ok || !response.body) {
         const detail = await response.json().catch(() => null);
         throw new Error((detail && detail.message) || `HTTP ${response.status}`);
