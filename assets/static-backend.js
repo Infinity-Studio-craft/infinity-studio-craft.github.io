@@ -327,7 +327,7 @@ export async function hostedStatus(force = false) {
   let value = { configured: false, managed: 'server', provider: 'vibex', baseUrl: '', model: '', models: [], relay: base, reach: 'fail', note: 'unreachable' };
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 15000);
     const response = await fetch(`${base}/api/ai/status`, { signal: controller.signal });
     clearTimeout(timer);
     if (response.ok) {
