@@ -2690,3 +2690,12 @@ html[data-dev="on"] #site-header{border-bottom-color:color-mix(in srgb,var(--acc
   .field input, .field select, .field textarea { min-width: 0; width: 100%; }
   .grid.cols-2, .grid.cols-3 { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* 控制台自适应：栅格按可用宽度自动换列，任何窗口都不会把字段挤出屏幕。 */
+.console-shell { min-width: 0; }
+.console-main, .console-tab { min-width: 0; }
+.console-tab > .stack, .console-tab .card { min-width: 0; }
+.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.card table { width: 100%; border-collapse: collapse; }

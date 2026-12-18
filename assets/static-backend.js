@@ -780,7 +780,6 @@ function currentUser(ns) {
 }
 
 const ARC_REGIONS = ['cn-hk', 'sg', 'jp', 'de', 'ca', 'sa', 'af'];
-const ARC_MAX_INSTANCES = 20;
 
 function arcInstancesOf(user) {
   if (!user) return [];
@@ -2042,7 +2041,8 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!db.redeem) db.redeem = {};
     const product = ['mail', 'studio', 'ai'].includes(body.product) ? body.product : null;
     const plan = PLAN_IDS.includes(body.plan) && body.plan !== 'free' ? body.plan : null;
-    const count = Math.min(20, Math.max(1, Number(body.count) || 1));
+    const requested = Math.floor(Number(body.count) || 1);
+    const count = Number.isFinite(requested) && requested > 0 ? requested : 1;
     if (!product || !plan) return bad(400, 'INVALID_PLAN', '参数无效');
     const created = [];
     for (let index = 0; index < count; index += 1) {
@@ -2891,7 +2891,6 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/arc/instances' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const instances = arcInstancesOf(user);
-    if (instances.length >= ARC_MAX_INSTANCES) return bad(422, 'LIMIT_REACHED', '实例数量已达上限');
     const name = String(body.name || '').trim().slice(0, 40);
     if (!/^[a-z0-9][a-z0-9-]{1,39}$/i.test(name)) return bad(422, 'INVALID_NAME', '实例名只能包含字母、数字与连字符（2-40 位）');
     if (instances.some((item) => item.name.toLowerCase() === name.toLowerCase())) return bad(409, 'NAME_TAKEN', '实例名已存在');

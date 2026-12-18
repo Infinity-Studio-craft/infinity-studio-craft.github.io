@@ -206,7 +206,7 @@ function paintUpstream(host) {
       text.textContent = `无法连接 ${data.relay || '中转服务'}${data.note ? `（${data.note}）` : ''}，对话由本地引擎生成。`;
     }
     const models = data.models || [];
-    list.innerHTML = models.length ? models.slice(0, 24).map((name) => `<span class="badge">${esc(name)}</span>`).join('') : '';
+    list.innerHTML = models.length ? models.map((name) => `<span class="badge">${esc(name)}</span>`).join('') : '';
     if (isDeveloper) {
       devBox.style.display = 'grid';
       endpointInput.value = data.relayOverride || '';
@@ -243,7 +243,7 @@ function paintRedeemCodes(host) {
         <div class="grid cols-3">
           <label class="field"><span>产品</span><select id="rc-product"><option value="mail">Mail</option><option value="studio">Studio</option><option value="ai">InfinityAI</option></select></label>
           <label class="field"><span>规格</span><select id="rc-plan">${['go', 'pro', 'proplus', 'ultra', 'max'].map((id) => `<option value="${id}">${id.toUpperCase()}</option>`).join('')}</select></label>
-          <label class="field"><span>数量</span><input id="rc-count" type="number" min="1" max="20" value="1"></label>
+          <label class="field"><span>数量</span><input id="rc-count" type="number" min="1" step="1" value="1" placeholder="不限"></label>
         </div>
         <div class="row"><button class="btn primary" id="rc-create">生成</button><span class="small faint" id="rc-state"></span></div>
         <div id="rc-result"></div>
