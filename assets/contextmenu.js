@@ -29,6 +29,36 @@ const PAGES = [
   ],
 ];
 
+
+/* 每个页面自己的第一页菜单 */
+const PAGE_MENUS = {
+  chat: [
+    { label: '新建对话', act: () => document.querySelector('#new-chat')?.click() },
+    { label: '复制最后一条回答', act: () => copy([...document.querySelectorAll('.msg.assistant .body')].pop()?.innerText || '') },
+    { label: '重新生成', act: () => document.querySelector('.msg-actions [data-act="regen"]')?.click() },
+    { label: '清空输入框', act: () => { const box = document.querySelector('#prompt'); if (box) box.value = ''; } },
+    { label: '换一个模型', act: () => document.querySelector('#model')?.focus() },
+  ],
+  mail: [
+    { label: '写新邮件', act: () => document.querySelector('#compose, [data-act="compose"]')?.click() },
+    { label: '复制正文', act: () => copy(document.querySelector('.mail-frame')?.contentDocument?.body?.innerText || document.querySelector('.body')?.innerText || '') },
+    { label: '回复', act: () => document.querySelector('#reply')?.click() },
+    { label: '转发', act: () => document.querySelector('#forward')?.click() },
+    { label: '标记已读', act: () => document.querySelector('#unread')?.click() },
+  ],
+  console: [
+    { label: '生成兑换码', act: () => navigate('/ai/platform/console/redeem') },
+    { label: '新建密钥', act: () => navigate('/ai/platform/console/keys') },
+    { label: '查看用量', act: () => navigate('/ai/platform/console/usage') },
+    { label: '批量请求', act: () => navigate('/ai/platform/console/batch') },
+  ],
+  account: [
+    { label: '外观设置', act: () => navigate('/account/appearance') },
+    { label: '账号设置', act: () => navigate('/account/settings') },
+    { label: '订阅规格', act: () => navigate('/account/billing') },
+  ],
+};
+
 let host = null;
 let pageIndex = 0;
 let anchor = { x: 0, y: 0 };
@@ -127,6 +157,8 @@ export function installContextMenu() {
 
   document.addEventListener('contextmenu', (event) => {
     if (event.shiftKey) return;
+    const page = document.body.dataset.page || '';
+    const pageMenu = PAGE_MENUS[page] || null;
     if (event.target && event.target.closest('input, textarea, [contenteditable="true"]') && !event.ctrlKey && !event.altKey) return;
     event.preventDefault();
     pageIndex = event.ctrlKey ? 2 : event.altKey ? 1 : 0;

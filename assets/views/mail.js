@@ -16,6 +16,32 @@ const MAIL_BASE = '';
 const SMTP_KEY = 'infinity.mail.smtp';
 const CHANNEL_LIMIT = 5 * 1024 * 1024;
 
+
+function mailBodyHtml(body) {
+  const raw = String(body || '');
+  const looksHtml = /<\s*(a|p|div|table|style|img|br|h[1-6]|ul|ol|span)\b/i.test(raw);
+  if (!looksHtml) return `<div class="body plain">${esc(raw).replace(/\n/g, '<br>')}</div>`;
+  const cleaned = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/?(?:iframe|object|embed|form|input|button|meta|link)[^>]*>/gi, '');
+  return `<iframe class="mail-frame" sandbox srcdoc="${esc(cleaned)}" title="邮件正文"></iframe>`;
+}
+
+function sizeMailFrames(host) {
+  host.querySelectorAll('iframe.mail-frame').forEach((frame) => {
+    const fit = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc) return;
+        const height = Math.min(4000, Math.max(120, doc.documentElement.scrollHeight + 16));
+        frame.style.height = `${height}px`;
+      } catch { /* 跨域时保持默认高度 */ }
+    };
+    frame.addEventListener('load', fit);
+    setTimeout(fit, 120);
+  });
+}
+
 const state = {
   items: [],
   counts: {},
@@ -149,7 +175,7 @@ export async function mailApp(root, context) {
         ${item.attachments.length ? `<div class="row wrap">${item.attachments.map((file) => (file.data
           ? `<a class="badge accent" download="${esc(file.name)}" href="${esc(file.data)}">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</a>`
           : `<span class="badge">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</span>`)).join('')}</div>` : ''}
-        <div class="body">${esc(item.body)}</div>
+        ${mailBodyHtml(item.body)}
         <hr>
         <div class="row wrap">
           <button class="btn sm" id="reply">回复</button>
@@ -171,6 +197,7 @@ export async function mailApp(root, context) {
         <div id="thread-extra"></div>
       </div>`;
 
+    sizeMailFrames(readHost);
     const extra = readHost.querySelector('#thread-extra');
 
     readHost.querySelector('#reply').addEventListener('click', () => {

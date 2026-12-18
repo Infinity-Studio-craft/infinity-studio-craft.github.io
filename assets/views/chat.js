@@ -6,6 +6,7 @@ import { renderMarkdown } from '../markdown.js';
 
 const state = {
   items: [],
+  cache: new Map(),
   currentId: null,
   messages: [],
   all: [],
@@ -102,10 +103,26 @@ export function chatView(root, context) {
       thread.innerHTML = '<div class="chat-empty">输入消息开始</div>';
       return;
     }
-    thread.innerHTML = state.messages.map((message) => `<div class="msg ${message.role}">
-      ${message.thinking && showThinking() ? `<details class="think"><summary>思考</summary><div>${escText(message.thinking)}</div></details>` : ''}
-      <div class="body">${message.role === 'user' ? escText(message.content) : renderMarkdown(message.content)}</div>
-    </div>`).join('');
+    thread.innerHTML = state.messages.map((message, index) => {
+      const think = message.thinking && showThinking()
+        ? `<details class="think"><summary>${message.thinkingMs ? `已思考（用时 ${Math.max(1, Math.round(message.thinkingMs / 1000))} 秒）` : '思考'}</summary><div>${escText(message.thinking)}</div></details>`
+        : '';
+      if (message.role === 'user') {
+        return `<div class="msg user" data-index="${index}"><div class="body">${escText(message.content)}</div></div>`;
+      }
+      return `<div class="msg assistant" data-index="${index}">${think}
+        <div class="body">${renderMarkdown(message.content)}</div>
+        <div class="msg-actions">
+          <button type="button" data-act="copy" title="复制">⧉</button>
+          <button type="button" data-act="regen" title="重新生成">↻</button>
+          <button type="button" data-act="good" title="有帮助">👍</button>
+          <button type="button" data-act="bad" title="没帮助">👎</button>
+          <button type="button" data-act="speak" title="朗读">🔊</button>
+          <button type="button" data-act="share" title="分享">↗</button>
+          <button type="button" data-act="more" title="更多">⋯</button>
+        </div>
+      </div>`;
+    }).join('');
     thread.scrollTop = thread.scrollHeight;
   };
 
@@ -134,9 +151,16 @@ export function chatView(root, context) {
   const openConversation = async (id) => {
     const item = state.items.find((entry) => entry.id === id);
     if (!item) return;
-    const loaded = await cloud.loadConversation(item.id, item.asset ? item.asset.id : 0).catch(() => ({ ok: false }));
+    if (state.currentId !== null) state.cache.set(String(state.currentId), state.messages);
+    const cached = state.cache.get(String(id));
+    let messages = cached;
+    if (!messages) {
+      const loaded = await cloud.loadConversation(item.id, item.asset ? item.asset.id : 0).catch(() => ({ ok: false }));
+      messages = loaded.ok && loaded.conversation ? loaded.conversation.messages || [] : [];
+      state.cache.set(String(id), messages);
+    }
     state.currentId = id;
-    state.messages = loaded.ok && loaded.conversation ? loaded.conversation.messages || [] : [];
+    state.messages = messages;
     state.usage = null;
     dockUsage.hidden = true;
     paintList();
@@ -175,21 +199,78 @@ export function chatView(root, context) {
     await refreshList();
   };
 
-  const run = async (text) => {
+  const collapseLong = () => {
+    thread.querySelectorAll('.msg .body').forEach((body) => {
+      if (body.dataset.collapsible) return;
+      if (body.offsetHeight > 320) {
+        body.dataset.collapsible = '1';
+        body.classList.add('collapsed');
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'btn sm ghost collapse-toggle';
+        toggle.textContent = '展开全部';
+        toggle.addEventListener('click', () => {
+          const collapsed = body.classList.toggle('collapsed');
+          toggle.textContent = collapsed ? '展开全部' : '收起';
+        });
+        body.after(toggle);
+      }
+    });
+  };
+
+  thread.addEventListener('click', (event) => {
+    const button = event.target.closest('.msg-actions [data-act]');
+    if (!button) return;
+    const node = button.closest('.msg');
+    const index = Number(node.dataset.index);
+    const message = state.messages[index];
+    if (!message) return;
+    const act = button.dataset.act;
+    if (act === 'copy') {
+      navigator.clipboard.writeText(message.content).then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+    } else if (act === 'regen') {
+      const lastUser = [...state.messages].reverse().find((item) => item.role === 'user');
+      if (lastUser) run(lastUser.content, true);
+    } else if (act === 'good' || act === 'bad') {
+      message.vote = act;
+      toast(act === 'good' ? '已记录：有帮助' : '已记录：没帮助', 'ok');
+    } else if (act === 'speak') {
+      try {
+        const utterance = new SpeechSynthesisUtterance(message.content.slice(0, 800));
+        utterance.lang = 'zh-CN';
+        window.speechSynthesis.speak(utterance);
+      } catch { toast('朗读不可用', 'bad'); }
+    } else if (act === 'share') {
+      const link = `${location.origin}/ai/chat?id=${state.currentId || ''}`;
+      navigator.clipboard.writeText(link).then(() => toast('分享链接已复制', 'ok')).catch(() => toast(link, 'ok'));
+    } else if (act === 'more') {
+      modal({
+        title: '更多操作',
+        body: '<p class="small muted" style="margin:0">可复制、重新生成，或用底部工具栏管理这一轮。</p>',
+        actions: [{ label: '关闭', kind: 'ghost' }],
+      });
+    }
+  });
+
+  const run = async (text, regenerate = false) => {
     if (!text.trim() || state.streaming) return;
-    state.messages.push({ role: 'user', content: text });
+    if (regenerate) {
+      while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant') state.messages.pop();
+    } else {
+      state.messages.push({ role: 'user', content: text });
+    }
     await stream();
   };
 
   const stream = async () => {
-    const bubble = { role: 'assistant', content: '', thinking: '' };
+    const bubble = { role: 'assistant', content: '', thinking: '', startedAt: Date.now() };
     state.messages.push(bubble);
     paintMessages();
 
     const node = thread.lastElementChild;
     const bodyBox = node.querySelector('.body');
-    let thinkWrap = null;
-    if (showThinking()) {
+    let thinkWrap = node.querySelector('.think');
+    if (!thinkWrap && showThinking()) {
       thinkWrap = document.createElement('details');
       thinkWrap.className = 'think';
       thinkWrap.innerHTML = '<summary>思考</summary><div></div>';
@@ -201,7 +282,39 @@ export function chatView(root, context) {
     root.querySelector('#stop').hidden = false;
     root.querySelector('#send').disabled = true;
 
-    const readStream = async (response) => {
+    const apply = (event) => {
+      if (!event) return;
+      if (event.type === 'thinking' && event.delta) {
+        bubble.thinking += event.delta;
+        if (thinkWrap) {
+          thinkWrap.hidden = false;
+          thinkWrap.querySelector('div').textContent = bubble.thinking;
+        }
+        return;
+      }
+      const choice = event.choices && event.choices[0];
+      const delta = (choice && choice.delta) || (event.type === 'delta' ? { content: event.delta } : null);
+      if (delta) {
+        if (delta.reasoning_content) {
+          bubble.thinking += delta.reasoning_content;
+          if (thinkWrap) {
+            thinkWrap.hidden = false;
+            thinkWrap.querySelector('div').textContent = bubble.thinking;
+          }
+        }
+        if (delta.content) {
+          bubble.content += delta.content;
+          bodyBox.innerHTML = renderMarkdown(bubble.content);
+          thread.scrollTop = thread.scrollHeight;
+        }
+      }
+      if (event.type === 'done' && event.usage) {
+        state.usage = event.usage;
+        paintUsage();
+      }
+    };
+
+    const consume = async (response) => {
       if (!response || !response.ok || !response.body) return false;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -215,28 +328,23 @@ export function chatView(root, context) {
         for (const block of blocks) {
           const line = block.trim();
           if (!line.startsWith('data:')) continue;
-          let event;
-          try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }
-          if (event.type === 'thinking') {
-            bubble.thinking += event.delta;
-            if (thinkWrap) { thinkWrap.hidden = false; thinkWrap.querySelector('div').textContent = bubble.thinking; }
-          } else if (event.type === 'delta') {
-            bubble.content += event.delta;
-            bodyBox.innerHTML = renderMarkdown(bubble.content);
-            thread.scrollTop = thread.scrollHeight;
-          } else if (event.type === 'done') {
-            state.usage = event.usage || null;
-            paintUsage();
-          }
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          let event = null;
+          try { event = JSON.parse(payload); } catch { continue; }
+          if (event.error && event.error.message) throw new Error(event.error.message);
+          apply(event);
         }
       }
       return Boolean(bubble.content);
     };
 
     const model = root.querySelector('#model').value;
-    const history = state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content }));
+    const history = state.messages
+      .filter((item) => item !== bubble && item.content)
+      .map((item) => ({ role: item.role, content: item.content }));
+
     try {
-      // 先走服务端模型（VibeX Qwen3.8-Max，失败自动切真实兜底模型），空答复再退回本地引擎。
       let answered = false;
       try {
         const relayed = await fetch('/api/ai/relay', {
@@ -245,7 +353,7 @@ export function chatView(root, context) {
           signal: state.controller.signal,
           body: JSON.stringify({ model, messages: history, stream: true }),
         });
-        answered = await readStream(relayed);
+        answered = await consume(relayed);
       } catch (error) {
         if (error.name === 'AbortError') throw error;
       }
@@ -256,10 +364,9 @@ export function chatView(root, context) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: state.controller.signal,
-          body: JSON.stringify({ product: 'ai', model, thinking: root.querySelector('#thinking').value, messages: state.messages.filter((message) => message.content) }),
+          body: JSON.stringify({ product: 'ai', model, thinking: root.querySelector('#thinking').value, messages: history }),
         });
-        const ok = await readStream(local);
-        if (!ok) {
+        if (!(await consume(local))) {
           const detail = await local.json().catch(() => null);
           throw new Error((detail && detail.message) || '暂时没有拿到回答，请重试');
         }
@@ -267,15 +374,21 @@ export function chatView(root, context) {
     } catch (error) {
       if (error.name !== 'AbortError') bodyBox.innerHTML = `<span class="bad">${esc(error.message)}</span>`;
     } finally {
+      bubble.thinkingMs = Date.now() - bubble.startedAt;
       state.streaming = false;
       state.controller = null;
       root.querySelector('#stop').hidden = true;
       root.querySelector('#send').disabled = false;
+      const ownerId = state.currentId;
+      const convKey = ownerId == null ? 'new' : String(ownerId);
+      if (!state.cache.has(convKey)) state.cache.set(convKey, state.messages);
+      if (state.currentId === ownerId) paintMessages();
       await persist();
     }
   };
 
   const newChat = () => {
+    if (state.currentId !== null) state.cache.set(String(state.currentId), state.messages);
     state.messages = [];
     state.currentId = null;
     state.usage = null;
