@@ -2654,3 +2654,39 @@ html[data-dev="on"] #site-header{border-bottom-color:color-mix(in srgb,var(--acc
   outline-offset: 2px;
   border-radius: 6px;
 }
+
+/* 响应式补丁：后置的基础规则会覆盖前面的媒体查询，这里放在文件末尾保证窄屏生效。 */
+@media (max-width: 980px) {
+  .account-grid { grid-template-columns: minmax(0, 1fr); }
+  .account-grid > * { min-width: 0; }
+  .side-nav {
+    position: static;
+    display: flex;
+    gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .side-nav .group { display: none; }
+  .side-nav a { border-left: none; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .side-nav a.active { border-left-color: transparent; border-bottom-color: var(--accent); }
+
+  .mail-shell { grid-template-columns: minmax(0, 1fr); }
+  .mail-folders {
+    display: flex;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: thin;
+  }
+  .mail-folders button { border-left: none; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .mail-folders button.active { border-left-color: transparent; border-bottom-color: var(--accent); }
+}
+
+@media (max-width: 520px) {
+  .account-grid > *, .section-head, .card, .stack, .grid, .row { min-width: 0; max-width: 100%; }
+  .card { overflow-x: auto; }
+  .field input, .field select, .field textarea { min-width: 0; width: 100%; }
+  .grid.cols-2, .grid.cols-3 { grid-template-columns: minmax(0, 1fr) !important; }
+}
