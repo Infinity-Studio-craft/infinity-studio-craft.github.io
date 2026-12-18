@@ -25,7 +25,6 @@ const PAGES = [
     { label: 'InfinityAI 控制台', act: () => navigate('/ai/platform/console') },
     { label: 'OAuth 应用', act: () => navigate('/ai/platform/console/oauth') },
     { label: '语言与快捷键', act: () => navigate('/account/settings') },
-    { label: '本页源码', act: openSource },
   ],
 ];
 
@@ -58,6 +57,104 @@ const PAGE_MENUS = {
     { label: '订阅规格', act: () => navigate('/account/billing') },
   ],
 };
+
+
+/* 右键落在哪，就给哪一份菜单。 */
+function regionMenu(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return null;
+  const selection = String(window.getSelection ? window.getSelection().toString() : '').trim();
+
+  const field = target.closest('input, textarea, [contenteditable="true"]');
+  if (field) {
+    return [
+      { label: '剪切', act: () => document.execCommand('cut') },
+      { label: '复制', act: () => document.execCommand('copy') },
+      { label: '粘贴', act: () => document.execCommand('paste') },
+      { label: '全选', act: () => { field.select ? field.select() : document.execCommand('selectAll'); } },
+      { label: '清空', act: () => { field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); } },
+    ];
+  }
+
+  if (selection) {
+    return [
+      { label: `复制「${selection.slice(0, 12)}${selection.length > 12 ? '…' : ''}」`, act: () => copy(selection) },
+      { label: '选中内容搜索', act: () => window.open(`https://www.bing.com/search?q=${encodeURIComponent(selection.slice(0, 200))}`, '_blank', 'noopener') },
+      { label: '朗读选中内容', act: () => { try { const u = new SpeechSynthesisUtterance(selection.slice(0, 600)); u.lang = 'zh-CN'; window.speechSynthesis.speak(u); } catch { toast('朗读不可用', 'bad'); } } },
+      { label: '翻译选中内容', act: () => window.open(`https://www.bing.com/translator?text=${encodeURIComponent(selection.slice(0, 400))}`, '_blank', 'noopener') },
+    ];
+  }
+
+  const link = target.closest('a[href]');
+  if (link) {
+    const href = link.href;
+    return [
+      { label: '在新标签打开', act: () => window.open(href, '_blank', 'noopener') },
+      { label: '复制链接地址', act: () => copy(href) },
+      { label: '复制链接文字', act: () => copy(link.innerText.trim()) },
+    ];
+  }
+
+  const image = target.closest('img');
+  if (image) {
+    return [
+      { label: '复制图片地址', act: () => copy(image.src) },
+      { label: '在新标签打开图片', act: () => window.open(image.src, '_blank', 'noopener') },
+      { label: '下载图片', act: () => { const a = document.createElement('a'); a.href = image.src; a.download = ''; a.click(); } },
+    ];
+  }
+
+  const message = target.closest('.msg');
+  if (message) {
+    const body = message.querySelector('.body');
+    const isAssistant = message.classList.contains('assistant');
+    return [
+      body ? { label: '复制这条内容', act: () => copy(body.innerText.trim()) } : null,
+      isAssistant ? { label: '重新生成这一条', act: () => message.querySelector('[data-act="regen"]')?.click() } : null,
+      isAssistant ? { label: '朗读这条回答', act: () => message.querySelector('[data-act="speak"]')?.click() } : null,
+      { label: '分享这条', act: () => copy(`${location.origin}${location.pathname}`) },
+      { label: '选中整条', act: () => { const range = document.createRange(); range.selectNodeContents(message); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); } },
+    ].filter(Boolean);
+  }
+
+  const chatItem = target.closest('.chat-item');
+  if (chatItem) {
+    return [
+      { label: '打开对话', act: () => chatItem.click() },
+      { label: '复制标题', act: () => copy(chatItem.querySelector('.title')?.innerText.trim() || '') },
+      { label: '删除对话', act: () => chatItem.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 })) },
+    ];
+  }
+
+  const mailItem = target.closest('.mail-item');
+  if (mailItem) {
+    return [
+      { label: '打开邮件', act: () => mailItem.click() },
+      { label: '复制主题', act: () => copy(mailItem.querySelector('.subject, .mail-subject')?.innerText.trim() || mailItem.innerText.trim().slice(0, 80)) },
+      { label: '标为未读', act: () => document.querySelector('#unread')?.click() },
+    ];
+  }
+
+  const row = target.closest('tbody tr');
+  if (row) {
+    const cells = [...row.children].map((cell) => cell.innerText.trim());
+    return [
+      { label: '复制整行', act: () => copy(cells.join('\t')) },
+      { label: '复制首列', act: () => copy(cells[0] || '') },
+    ];
+  }
+
+  const card = target.closest('.card, .stat-card');
+  if (card) {
+    return [
+      { label: '复制卡片文字', act: () => copy(card.innerText.replace(/\s+/g, ' ').trim()) },
+      { label: '刷新本页数据', act: () => location.reload() },
+      { label: '页面设置', act: () => navigate('/account/settings/page') },
+    ];
+  }
+
+  return null;
+}
 
 let host = null;
 let pageIndex = 0;
@@ -92,7 +189,7 @@ function bumpFont(delta) {
   saveAppearance({ fontSize: Math.min(24, Math.max(11, current + delta)) });
 }
 
-function openSource() {
+function unusedOpenSource() {
   const path = location.pathname.replace(/^\//, '').replace(/\/$/, '');
   const target = path ? `https://github.com/Infinity-Studio-craft/infinity-studio-craft.github.io/tree/main/${path}/index.html` : 'https://github.com/Infinity-Studio-craft/infinity-studio-craft.github.io';
   window.open(target, '_blank', 'noopener');
@@ -108,6 +205,8 @@ function ensureHost() {
   host.addEventListener('pointerdown', (event) => event.stopPropagation());
   return host;
 }
+
+let regionItems = null;
 
 function paint() {
   const node = ensureHost();
@@ -163,6 +262,7 @@ export function installContextMenu() {
     event.preventDefault();
     pageIndex = event.ctrlKey ? 2 : event.altKey ? 1 : 0;
     anchor = { x: event.clientX, y: event.clientY };
+    regionItems = event.ctrlKey || event.altKey ? null : regionMenu(event);
     paint();
     place(anchor.x, anchor.y);
   });
