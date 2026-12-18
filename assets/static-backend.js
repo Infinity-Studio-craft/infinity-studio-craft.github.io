@@ -1571,11 +1571,11 @@ async function handle(method, pathname, search, body, headers = {}) {
 
   if (route === '/api/ai/relay' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const hosted = await hostedStatus(true);
-    if (!hosted.configured) return bad(409, 'upstream_unconfigured', '服务端模型尚未启用');
+    const hosted = await hostedStatus();
+    // 状态探测可能超时，但中转本身可用：直接请求，由中转决定上游。
     const messages = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
     if (!messages.length) return bad(422, 'EMPTY_MESSAGES', '缺少 messages');
-    const model = String(body.model || hosted.model || (hosted.models && hosted.models[0]) || 'Genius1');
+    const model = String(body.model || (hosted && hosted.model) || 'Genius1');
     const wantStream = Boolean(body.stream);
     let response;
     try {

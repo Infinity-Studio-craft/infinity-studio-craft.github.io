@@ -201,37 +201,8 @@ export function chatView(root, context) {
     root.querySelector('#stop').hidden = false;
     root.querySelector('#send').disabled = true;
 
-    try {
-      const upstream = await api('/api/ai/upstream').catch(() => null);
-      const useUpstream = Boolean(upstream && upstream.ok && upstream.data && upstream.data.configured);
-      let response = useUpstream ? await fetch('/api/ai/relay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: state.controller.signal,
-        body: JSON.stringify({
-          model: root.querySelector('#model').value,
-          messages: state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content })),
-          stream: true,
-        }),
-      }) : null;
-      if (useUpstream && (!response || !response.ok)) {
-        // 上游不可用时退回本地引擎，保证对话不断。
-        response = await fetch('/api/ai/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: state.controller.signal,
-          body: JSON.stringify({
-            product: 'ai',
-            model: root.querySelector('#model').value,
-            thinking: root.querySelector('#thinking').value,
-            messages: state.messages.filter((message) => message.content),
-          }),
-        });
-      }
-      if (!response.ok || !response.body) {
-        const detail = await response.json().catch(() => null);
-        throw new Error((detail && detail.message) || `HTTP ${response.status}`);
-      }
+    const readStream = async (response) => {
+      if (!response || !response.ok || !response.body) return false;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -239,7 +210,7 @@ export function chatView(root, context) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const blocks = buffer.split('\n\n');
+        const blocks = buffer.split(String.fromCharCode(10, 10));
         buffer = blocks.pop() || '';
         for (const block of blocks) {
           const line = block.trim();
@@ -257,6 +228,40 @@ export function chatView(root, context) {
             state.usage = event.usage || null;
             paintUsage();
           }
+        }
+      }
+      return Boolean(bubble.content);
+    };
+
+    const model = root.querySelector('#model').value;
+    const history = state.messages.filter((item) => item.content).map((item) => ({ role: item.role, content: item.content }));
+    try {
+      // 先走服务端模型（VibeX Qwen3.8-Max，失败自动切真实兜底模型），空答复再退回本地引擎。
+      let answered = false;
+      try {
+        const relayed = await fetch('/api/ai/relay', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: state.controller.signal,
+          body: JSON.stringify({ model, messages: history, stream: true }),
+        });
+        answered = await readStream(relayed);
+      } catch (error) {
+        if (error.name === 'AbortError') throw error;
+      }
+      if (!answered) {
+        bubble.content = '';
+        bodyBox.innerHTML = '';
+        const local = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: state.controller.signal,
+          body: JSON.stringify({ product: 'ai', model, thinking: root.querySelector('#thinking').value, messages: state.messages.filter((message) => message.content) }),
+        });
+        const ok = await readStream(local);
+        if (!ok) {
+          const detail = await local.json().catch(() => null);
+          throw new Error((detail && detail.message) || '暂时没有拿到回答，请重试');
         }
       }
     } catch (error) {
