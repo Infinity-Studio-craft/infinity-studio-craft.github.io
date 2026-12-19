@@ -2873,3 +2873,11 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .docs-section table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 .docs-section th, .docs-section td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .docs-section th { color: var(--text-3); font-weight: 600; }
+
+/* 文档正文的列表与段落节奏 */
+.docs-list { margin: 10px 0 0; padding-left: 20px; color: var(--text-2); line-height: 1.85; font-size: 14.5px; }
+.docs-list li { margin: 4px 0; }
+.docs-section .docs-text + .docs-text { margin-top: 10px; }
+.docs-section p.docs-text { margin: 10px 0 0; }
+.docs-section pre + .docs-text { margin-top: 12px; }
+.docs-section table + .docs-text { margin-top: 12px; }
