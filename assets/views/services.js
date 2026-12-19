@@ -13,12 +13,13 @@ const MICROSOFT_SERVICES = [
 ];
 
 export function servicesView(root, context) {
-  const tab = ['microsoft', 'imessage', 'video'].includes(context.params.tab) ? context.params.tab : 'microsoft';
+  const tab = ['microsoft', 'cloudflare', 'imessage', 'video'].includes(context.params.tab) ? context.params.tab : 'microsoft';
   root.innerHTML = `
     <div class="console-shell">
       <aside class="console-nav">
         <div class="console-title">∞ 服务</div>
         <button data-tab="microsoft" class="${tab === 'microsoft' ? 'active' : ''}">Microsoft 家族</button>
+        <button data-tab="cloudflare" class="${tab === 'cloudflare' ? 'active' : ''}">Cloudflare</button>
         <button data-tab="imessage" class="${tab === 'imessage' ? 'active' : ''}">iMessage</button>
         <button data-tab="video" class="${tab === 'video' ? 'active' : ''}">InfinityVideo</button>
       </aside>
@@ -29,8 +30,63 @@ export function servicesView(root, context) {
   });
   const host = root.querySelector('#svc-tab');
   if (tab === 'microsoft') paintMicrosoft(host);
+  if (tab === 'cloudflare') paintCloudflare(host);
   if (tab === 'imessage') paintIMessage(host);
   if (tab === 'video') paintVideo(host);
+}
+
+async function paintCloudflare(host) {
+  const RELAY = 'https://infinity-relay.pages.dev';
+  host.innerHTML = `
+    <div class="console-head"><div><h2>Cloudflare</h2><p>推理走 Workers AI，中转部署在 Pages Functions，浏览器不接触任何令牌。</p></div>
+      <div class="row"><button class="btn sm" id="cf-probe">测一次真实回答</button></div></div>
+    <div class="chunk-grid wide" id="cf-grid">
+      <div class="stat-card"><div class="k">中转状态</div><div class="v" id="cf-state">检测中…</div><div class="small faint" id="cf-latency">—</div></div>
+      <div class="stat-card"><div class="k">域名</div><div class="v small mono">infinity-relay.pages.dev</div><div class="small faint">Pages Functions</div></div>
+      <div class="stat-card"><div class="k">推理后端</div><div class="v small">Workers AI</div><div class="small faint">gpt-oss-120b · qwen3.8-27b</div></div>
+      <div class="stat-card"><div class="k">上游上报模型</div><div class="v" id="cf-models">—</div><div class="small faint">/api/ai/status</div></div>
+    </div>
+    <div class="card stack" id="cf-result" hidden></div>`;
+
+  const stateNode = host.querySelector('#cf-state');
+  const latencyNode = host.querySelector('#cf-latency');
+  const modelsNode = host.querySelector('#cf-models');
+
+  fetch(RELAY + '/api/ai/status')
+    .then(async (response) => {
+      const data = response.ok ? await response.json().catch(() => ({})) : {};
+      const models = (data && (data.models || data.available)) || [];
+      if (stateNode) { stateNode.textContent = response.ok ? '在线' : '异常 ' + response.status; stateNode.className = 'v ' + (response.ok ? 'ok' : 'bad'); }
+      if (modelsNode) modelsNode.textContent = Array.isArray(models) ? String(models.length) : '—';
+    })
+    .catch(() => {
+      if (stateNode) { stateNode.textContent = '不可达'; stateNode.className = 'v bad'; }
+    });
+
+  const probe = host.querySelector('#cf-probe');
+  if (!probe) return;
+  probe.addEventListener('click', async () => {
+    const box = host.querySelector('#cf-result');
+    box.hidden = false;
+    box.innerHTML = '<div class="small faint">正在请求模型…</div>';
+    const started = performance.now();
+    try {
+      const response = await fetch(RELAY + '/api/ai/relay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'Think-1', messages: [{ role: 'user', content: '只回答两个字：在线' }], stream: false }),
+      });
+      const ms = Math.round(performance.now() - started);
+      if (latencyNode) latencyNode.textContent = ms + ' ms';
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || ('HTTP ' + response.status));
+      box.innerHTML = `<div class="row"><strong>往返 ${ms} ms</strong><span class="spacer"></span><span class="badge ok">${esc(String(data.model || 'workers-ai'))}</span></div>
+        <div class="small muted" style="white-space:pre-wrap">${esc(String(data.text || '').slice(0, 400))}</div>
+        ${data.thinking ? `<details class="think"><summary>思考</summary><div>${esc(String(data.thinking).slice(0, 1200))}</div></details>` : ''}`;
+    } catch (error) {
+      box.innerHTML = '<span class="bad">' + esc(String((error && error.message) || error)) + '</span>';
+    }
+  });
 }
 
 async function paintMicrosoft(host) {
