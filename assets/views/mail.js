@@ -135,7 +135,9 @@ export async function mailApp(root, context) {
   const paintList = () => {
     const items = visible();
     if (!items.length) {
-      listHost.innerHTML = `<div class="empty" style="border:none">${state.folder === 'drafts' ? '没有草稿' : '没有邮件'}</div>`;
+      listHost.innerHTML = `<div class="mail-empty"><div class="mail-empty-mark">∞</div><strong>${state.folder === 'drafts' ? '还没有草稿' : '收件箱是空的'}</strong><p class="small faint">${state.folder === 'drafts' ? '写邮件时点「存草稿」会出现在这里。' : '新邮件会出现在这里；也可以先给自己写一封试试。'}</p><button class="btn sm primary" id="mail-empty-write">写一封邮件</button></div>`;
+      const writeBtn = listHost.querySelector('#mail-empty-write');
+      if (writeBtn) writeBtn.addEventListener('click', () => root.querySelector('#compose')?.click());
       return;
     }
     listHost.innerHTML = items.map((item) => `<div class="mail-item ${state.selected === item.id ? 'active' : ''} ${item.unread ? 'unread' : ''}" data-id="${esc(item.id)}">
