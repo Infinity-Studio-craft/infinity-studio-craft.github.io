@@ -10,6 +10,7 @@ import { studioApp } from './views/studio.js';
 import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs } from './views/ai.js';
 import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
 import { chatView } from './views/chat.js';
+import { servicesView } from './views/services.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 import { installContextMenu } from './contextmenu.js';
 import { installCommandPalette } from './palette.js';
@@ -69,6 +70,8 @@ export function registerRoutes() {
 
   route('/ai', aiHome);
   route('/ai/models', aiModels);
+  route('/services', servicesView);
+  route('/services/:tab', servicesView);
   route('/ai/chat', chatView);
   route('/ai/platform', aiPlatform);
   route('/ai/platform/console', aiConsole);

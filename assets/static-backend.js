@@ -2895,6 +2895,98 @@ async function handle(method, pathname, search, body, headers = {}) {
     return json(403, { ok: false, error_code: 'DOWNLOAD_CLOSED', message: '下载暂未开放' });
   }
 
+
+  if (route === '/api/services/catalog') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const linked = (user.services && user.services.linked) || {};
+    const out = {};
+    Object.entries(linked).forEach(([key, value]) => {
+      out[key] = { key: `${String(value.key || '').slice(0, 8)}…`, at: value.at };
+    });
+    return ok({ linked: out });
+  }
+  if (route === '/api/services/link' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const service = String(body.service || '').slice(0, 32);
+    if (!service) return bad(422, 'INVALID_SERVICE', '缺少服务');
+    user.services = user.services || { linked: {} };
+    user.services.linked = user.services.linked || {};
+    const key = `inf-${service}-${hash(String(Date.now()) + Math.random()).slice(0, 20)}`;
+    user.services.linked[service] = { key, at: Date.now() };
+    save();
+    return ok({ service, key });
+  }
+  if (route === '/api/services/unlink' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const service = String(body.service || '');
+    if (user.services && user.services.linked) delete user.services.linked[service];
+    save();
+    return ok({ removed: true });
+  }
+
+  if (route === '/api/imessage/channels') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    db.imessage = db.imessage || { channels: [] };
+    if (method === 'GET') return ok({ channels: db.imessage.channels.map(({ id, name, created_at }) => ({ id, name, created_at })) });
+    if (method === 'POST') {
+      const name = String(body.name || '').trim().slice(0, 30);
+      if (!name) return bad(422, 'INVALID_NAME', '频道名不能为空');
+      const channel = { id: `ch_${hash(String(Date.now()) + name).slice(0, 10)}`, name, owner: user.username, created_at: Date.now(), messages: [] };
+      db.imessage.channels.push(channel);
+      save();
+      return ok({ channel });
+    }
+  }
+  const imChannel = /^\/api\/imessage\/channels\/([A-Za-z0-9_]+)$/.exec(route);
+  if (imChannel) {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === imChannel[1]);
+    if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    return ok({ channel });
+  }
+  const imMessages = /^\/api\/imessage\/channels\/([A-Za-z0-9_]+)\/messages$/.exec(route);
+  if (imMessages && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === imMessages[1]);
+    if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    const text = String(body.text || '').trim().slice(0, 2000);
+    if (!text) return bad(422, 'EMPTY_MESSAGE', '消息不能为空');
+    channel.messages.push({ id: `m_${hash(String(Date.now()) + Math.random()).slice(0, 9)}`, author: user.username, text, at: Date.now() });
+    save();
+    return ok({ message: channel.messages[channel.messages.length - 1] });
+  }
+
+  if (route === '/api/video/list') {
+    db.video = db.video || { items: [] };
+    return ok({ videos: db.video.items.slice().reverse() });
+  }
+  if (route === '/api/video/create' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const title = String(body.title || '').trim().slice(0, 80);
+    const url = String(body.url || '').trim();
+    if (!title || !/^https?:\/\//i.test(url)) return bad(422, 'INVALID_VIDEO', '标题和地址必填');
+    db.video = db.video || { items: [] };
+    const video = { id: `vd_${hash(String(Date.now()) + title).slice(0, 10)}`, title, url, author: user.username, at: Date.now(), views: 0 };
+    db.video.items.push(video);
+    save();
+    return ok({ video });
+  }
+  const videoView = /^\/api\/video\/([A-Za-z0-9_]+)\/view$/.exec(route);
+  if (videoView && method === 'POST') {
+    const video = (db.video && db.video.items || []).find((item) => item.id === videoView[1]);
+    if (!video) return bad(404, 'VIDEO_NOT_FOUND', '视频不存在');
+    video.views = (video.views || 0) + 1;
+    save();
+    return ok({ views: video.views });
+  }
+  const videoDel = /^\/api\/video\/([A-Za-z0-9_]+)$/.exec(route);
+  if (videoDel && method === 'DELETE') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (db.video) db.video.items = db.video.items.filter((item) => item.id !== videoDel[1]);
+    save();
+    return ok({ removed: true });
+  }
+
   if (route === '/api/ai/models') {
     const slot = queryProduct === 'studio' ? 'studio' : 'ai';
     const plan = user ? (user.plans[slot] || 'free') : 'free';
