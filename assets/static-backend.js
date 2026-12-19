@@ -808,7 +808,15 @@ function createKey(user, label) {
   if (!db.keys) db.keys = { ai: {} };
   if (!db.keys.ai) db.keys.ai = {};
   const key = `inf-sk-${hash(String(Date.now()) + Math.random())}${hash(Math.random().toString(36)).slice(0, 8)}`;
-  db.keys.ai[key] = { username: user.username, label: String(label || '默认密钥').slice(0, 32), created_at: Date.now(), last_used: 0 };
+  db.keys.ai[key] = {
+    username: user.username,
+    label: String(label || '默认密钥').slice(0, 32),
+    created_at: Date.now(),
+    last_used: 0,
+    quota: -1,
+    expires_at: 0,
+    scopes: 'all',
+  };
   save();
   return key;
 }
@@ -2942,7 +2950,16 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
   if (route === '/api/ai/keys' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    return ok({ key: createKey(user, body.label) });
+    const created = createKey(user, body.label);
+    const record = db.keys.ai[created];
+    if (record) {
+      record.quota = Number.isFinite(Number(body.quota)) ? Number(body.quota) : -1;
+      const days = Number(body.expiresDays);
+      record.expires_at = Number.isFinite(days) && days > 0 ? Date.now() + days * 86400000 : 0;
+      record.scopes = String(body.scopes || 'all').slice(0, 40);
+      save();
+    }
+    return ok({ key: created, record: record || null });
   }
   const keyRoute = /^\/api\/ai\/keys\/([A-Za-z0-9_-]+)$/.exec(route);
   if (keyRoute && method === 'DELETE') {

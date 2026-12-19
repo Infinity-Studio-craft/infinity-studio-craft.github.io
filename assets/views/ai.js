@@ -420,8 +420,16 @@ function paintOverview(host, plan) {
 function paintKeys(host) {
   host.innerHTML = `
     <div class="console-head"><div><h2>密钥</h2><p>放在 Authorization: Bearer 里调用 /v1 与 /anthropic。</p></div><button class="btn primary sm" id="new-key">创建密钥</button></div>
+    <div class="card stack" style="margin-bottom:14px">
+      <div class="row"><strong>接入信息</strong><span class="spacer"></span><button class="btn sm" id="copy-base">复制地址</button></div>
+      <div class="small">基础地址 <span class="mono">${esc(location.origin)}/v1</span> · Anthropic 兼容 <span class="mono">${esc(location.origin)}/anthropic</span></div>
+      <pre class="code small" style="white-space:pre-wrap;margin:0">curl ${esc(location.origin)}/v1/chat/completions -H "Authorization: Bearer 你的密钥" -H "Content-Type: application/json" -d '{"model":"Genius1-Flash","messages":[{"role":"user","content":"你好"}]}'</pre>
+    </div>
     <div class="chunk-grid" id="keys-chunks"></div>`;
 
+  host.querySelector('#copy-base').addEventListener('click', () => {
+    navigator.clipboard.writeText(`${location.origin}/v1`).then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+  });
   const chunks = host.querySelector('#keys-chunks');
   const refresh = () => mountChunks(chunks, [{
     lines: 4,
@@ -431,8 +439,8 @@ function paintKeys(host) {
       if (!response.ok) throw new Error('keys');
       const keys = response.data.keys || [];
       if (!keys.length) return '<div class="card"><div class="small faint">还没有密钥</div></div>';
-      return `<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>标签</th><th>密钥</th><th>创建</th><th>最近使用</th><th></th></tr></thead><tbody>
-        ${keys.map((item) => `<tr><td>${esc(item.label)}</td><td class="mono small">${esc(item.masked)}</td><td class="muted small">${esc(fmtDate(item.created_at))}</td><td class="muted small">${item.last_used ? esc(fmtDate(item.last_used)) : '—'}</td><td class="num"><button class="btn sm danger" data-revoke="${esc(item.key)}">撤销</button></td></tr>`).join('')}
+      return `<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>标签</th><th>密钥</th><th>额度</th><th>到期</th><th>创建</th><th>最近使用</th><th></th></tr></thead><tbody>
+        ${keys.map((item) => `<tr><td>${esc(item.label)}</td><td class="mono small">${esc(item.masked)}</td><td>${item.quota && item.quota > 0 ? `${item.quota} credits` : '不限'}</td><td class="small">${item.expires_at ? esc(fmtDate(item.expires_at)) : '长期'}</td><td class="muted small">${esc(fmtDate(item.created_at))}</td><td class="muted small">${item.last_used ? esc(fmtDate(item.last_used)) : '—'}</td><td class="num"><button class="btn sm danger" data-revoke="${esc(item.key)}">撤销</button></td></tr>`).join('')}
       </tbody></table></div>`;
     },
     after: (node) => {
@@ -447,32 +455,62 @@ function paintKeys(host) {
     },
   }]);
 
-  host.querySelector('#new-key').addEventListener('click', async (event) => {
-    await busy(event.currentTarget, async () => {
-      const response = await api('/api/ai/keys', { method: 'POST', body: { label: '控制台密钥' } });
-      if (!response.ok) { toast('创建失败', 'bad'); return; }
-      const key = response.data.key;
-      modal({
-        title: '新密钥',
-        body: `<div class="stack" style="gap:10px">
-          <div class="code" style="word-break:break-all;white-space:pre-wrap">${esc(key)}</div>
-          <div class="small faint">关闭后不再完整显示，请先复制。</div>
-        </div>`,
-        actions: [
-          {
-            label: '复制',
-            kind: 'primary',
-            onClick: async () => {
-              try { await navigator.clipboard.writeText(key); toast('已复制', 'ok'); } catch { toast('复制失败', 'bad'); }
-              return false;
-            },
+  host.querySelector('#new-key').addEventListener('click', (event) => {
+    const form = document.createElement('div');
+    form.className = 'stack';
+    form.style.gap = '10px';
+    form.innerHTML = `<label class="field"><span>名称</span><input name="label" value="控制台密钥" maxlength="32"></label>
+      <div class="grid cols-2">
+        <label class="field"><span>额度（credits，留空不限）</span><input name="quota" type="number" min="1" placeholder="不限"></label>
+        <label class="field"><span>有效期（天，留空长期）</span><input name="expiresDays" type="number" min="1" placeholder="长期"></label>
+      </div>`;
+    modal({
+      title: '创建密钥',
+      body: form.outerHTML.replace('class="stack"', 'class="stack modal-form"'),
+      actions: [
+        {
+          label: '创建',
+          kind: 'primary',
+          onClick: async (node) => {
+            const host2 = node.closest('.modal-mask') || document;
+            const fields = {
+              label: (host2.querySelector('[name=label]') || {}).value || '控制台密钥',
+              quota: Number((host2.querySelector('[name=quota]') || {}).value) || -1,
+              expiresDays: Number((host2.querySelector('[name=expiresDays]') || {}).value) || 0,
+            };
+            const response = await api('/api/ai/keys', { method: 'POST', body: fields });
+            if (!response.ok) { toast('创建失败', 'bad'); return false; }
+            showNewKey(response.data.key);
+            refresh();
+            return true;
           },
-          { label: '关闭', kind: 'ghost' },
-        ],
-      });
-      refresh();
+        },
+        { label: '取消', kind: 'ghost' },
+      ],
     });
   });
+
+  const showNewKey = (key) => {
+    modal({
+      title: '新密钥',
+      body: `<div class="stack" style="gap:10px">
+        <div class="code" style="word-break:break-all;white-space:pre-wrap">${esc(key)}</div>
+        <div class="small faint">关闭后不再完整显示，请先复制。</div>
+        <div class="small faint">接入地址：${esc(location.origin)}/v1 · 模型列表：/v1/models</div>
+      </div>`,
+      actions: [
+        {
+          label: '复制',
+          kind: 'primary',
+          onClick: async () => {
+            try { await navigator.clipboard.writeText(key); toast('已复制', 'ok'); } catch { toast('复制失败', 'bad'); }
+            return false;
+          },
+        },
+        { label: '关闭', kind: 'ghost' },
+      ],
+    });
+  };
 
   refresh();
 }
