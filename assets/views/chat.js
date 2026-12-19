@@ -3,6 +3,7 @@
 import { api, esc, fmtDate, toast, modal, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
 import { renderMarkdown } from '../markdown.js';
+import { shareUrl, shareMarkdown, readShareFromLocation } from '../share.js';
 
 const state = {
   items: [],
@@ -44,7 +45,56 @@ function escText(value) {
   return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function paintSharedView(root, shared) {
+  const messages = shared.messages || [];
+  const stamp = new Date(shared.at || Date.now());
+  root.innerHTML = `
+    <div class="shared-shell">
+      <header class="shared-head">
+        <div>
+          <h1>${esc(shared.title || '分享的对话')}</h1>
+          <p class="small faint">${esc(stamp.toLocaleString('zh-CN'))}${shared.model ? ` · ${esc(shared.model)}` : ''} · ${messages.length} 条消息 · 只读</p>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="shared-copy">复制全文</button>
+          <button class="btn sm" id="shared-md">下载 Markdown</button>
+          <a class="btn sm primary" href="/ai/chat">开始我自己的对话</a>
+        </div>
+      </header>
+      <div class="shared-thread">
+        ${messages.map((message) => `
+          <article class="msg ${message.role === 'assistant' ? 'assistant' : 'user'}">
+            ${message.thinking ? `<details class="think"><summary>思考</summary><div>${esc(message.thinking)}</div></details>` : ''}
+            <div class="body">${message.role === 'assistant' ? renderMarkdown(message.content) : esc(message.content)}</div>
+          </article>`).join('')}
+      </div>
+      <footer class="shared-foot">
+        <span class="small faint">这份内容由分享链接自带，不依赖任何服务器存档。</span>
+      </footer>
+    </div>`;
+  document.title = `${shared.title || '分享的对话'} · InfinityAI`;
+  const plain = messages.map((message) => `${message.role === 'assistant' ? 'InfinityAI' : '我'}：${message.content}`).join('\n\n');
+  const copy = root.querySelector('#shared-copy');
+  if (copy) copy.addEventListener('click', () => {
+    navigator.clipboard.writeText(plain).then(() => toast('已复制全文', 'ok')).catch(() => toast('复制失败', 'bad'));
+  });
+  const download = root.querySelector('#shared-md');
+  if (download) download.addEventListener('click', () => {
+    const blob = new Blob([shareMarkdown(messages, shared)], { type: 'text/markdown;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${(shared.title || 'infinity-chat').replace(/[\\/:*?"<>|]/g, '-')}.md`;
+    link.click();
+    toast('已下载 Markdown', 'ok');
+  });
+}
+
 export function chatView(root, context) {
+  const shared = readShareFromLocation();
+  if (shared) {
+    paintSharedView(root, shared);
+    return;
+  }
   root.innerHTML = `
   <div class="chat-shell">
     <aside class="chat-side">
@@ -241,8 +291,27 @@ export function chatView(root, context) {
         window.speechSynthesis.speak(utterance);
       } catch { toast('朗读不可用', 'bad'); }
     } else if (act === 'share') {
-      const link = `${location.origin}/ai/chat?id=${state.currentId || ''}`;
-      navigator.clipboard.writeText(link).then(() => toast('分享链接已复制', 'ok')).catch(() => toast(link, 'ok'));
+      if (!state.messages.some((item) => item.content)) {
+        toast('先聊几句再分享', 'bad');
+        return;
+      }
+      const title = (state.items.find((item) => item.id === state.currentId) || {}).title
+        || (state.messages.find((item) => item.role === 'user') || {}).content
+        || 'InfinityAI 对话';
+      const link = shareUrl(state.messages, {
+        title: String(title).slice(0, 60),
+        model: root.querySelector('#model') ? root.querySelector('#model').value : '',
+      });
+      navigator.clipboard.writeText(link)
+        .then(() => toast('分享链接已复制（含完整对话，任何设备可打开）', 'ok'))
+        .catch(() => {
+          const blob = new Blob([shareMarkdown(state.messages, { title })], { type: 'text/markdown;charset=utf-8' });
+          const anchor = document.createElement('a');
+          anchor.href = URL.createObjectURL(blob);
+          anchor.download = 'infinity-chat.md';
+          anchor.click();
+          toast('浏览器不允许写剪贴板，已导出 Markdown', 'ok');
+        });
     } else if (act === 'more') {
       modal({
         title: '更多操作',
@@ -434,8 +503,17 @@ export function chatView(root, context) {
       return;
     }
     if (action === 'share') {
-      const text = state.messages.map((message) => `${message.role === 'user' ? '我' : 'InfinityAI'}：${message.content}`).join('\n\n');
-      await navigator.clipboard.writeText(text).then(() => toast('对话已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      if (!state.messages.some((message) => message.content)) {
+        toast('先聊几句再分享', 'bad');
+        return;
+      }
+      const link = shareUrl(state.messages, {
+        title: String((state.items.find((item) => item.id === state.currentId) || {}).title || 'InfinityAI 对话').slice(0, 60),
+        model: root.querySelector('#model') ? root.querySelector('#model').value : '',
+      });
+      await navigator.clipboard.writeText(link)
+        .then(() => toast('分享链接已复制（含完整对话）', 'ok'))
+        .catch(() => toast('复制失败，可右键气泡导出 Markdown', 'bad'));
       return;
     }
     if (action === 'regen') {

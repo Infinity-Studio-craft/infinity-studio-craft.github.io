@@ -2796,3 +2796,80 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
   main .nowrap { white-space: normal; }
   main .btn, main button { max-width: 100%; }
 }
+
+/* 分享的对话：只读版式，独立于工作区外壳 */
+.shared-shell { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+.shared-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line, #262a33); padding-bottom: 16px; margin-bottom: 22px; }
+.shared-head h1 { margin: 0 0 6px; font-size: 22px; line-height: 1.3; }
+.shared-thread { display: flex; flex-direction: column; gap: 18px; }
+.shared-thread .msg { border: 1px solid var(--line, #262a33); border-radius: 12px; padding: 14px 16px; background: var(--surface, #16181d); }
+.shared-thread .msg.user { background: transparent; }
+.shared-thread .msg .body { font-size: 15px; line-height: 1.75; }
+.shared-foot { margin-top: 28px; text-align: center; }
+
+/* 文档页：左侧目录 + 阅读进度 + 锚点章节 */
+.docs-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 26px; max-width: 1180px; margin: 0 auto; padding: 26px 20px 70px; }
+.docs-rail { position: sticky; top: 76px; align-self: start; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.docs-rail-title { margin-top: 10px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #9aa0aa); }
+.docs-toc { display: flex; flex-direction: column; gap: 2px; }
+.docs-toc a { display: flex; gap: 8px; padding: 6px 8px; border-radius: 7px; color: var(--muted, #9aa0aa); text-decoration: none; line-height: 1.35; }
+.docs-toc a:hover { background: rgba(127,127,127,.12); color: var(--text, #eceff4); }
+.docs-toc a.active { background: rgba(99,102,241,.16); color: var(--text, #eceff4); font-weight: 600; }
+.docs-toc-index { font-variant-numeric: tabular-nums; opacity: .6; }
+.docs-rail-links { display: flex; flex-direction: column; gap: 4px; }
+.docs-rail-links a { color: var(--muted, #9aa0aa); text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+.docs-rail-links a:hover { background: rgba(127,127,127,.12); color: var(--text, #eceff4); }
+.docs-body { position: relative; min-width: 0; }
+.docs-progress { position: sticky; top: 0; height: 3px; background: transparent; }
+.docs-progress span { display: block; height: 3px; width: 0; background: var(--accent, #6366f1); transition: width .12s linear; }
+.docs-head h1 { margin: 6px 0 8px; }
+.docs-tools { margin: 14px 0 20px; }
+.docs-sections { display: flex; flex-direction: column; gap: 16px; }
+.docs-section { border: 1px solid var(--line, #262a33); border-radius: 12px; padding: 18px 20px; background: var(--surface, #16181d); scroll-margin-top: 76px; }
+.docs-section.wide { padding: 22px 28px; }
+.docs-section h2 { display: flex; gap: 10px; align-items: baseline; margin: 0 0 10px; font-size: 18px; }
+.docs-index { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--accent, #6366f1); }
+.docs-anchor { color: inherit; text-decoration: none; }
+.docs-anchor:hover { text-decoration: underline; }
+.docs-text { margin: 0; color: var(--muted, #b9bec8); line-height: 1.8; font-size: 14.5px; }
+.docs-actions { display: flex; gap: 8px; margin-top: 14px; }
+.docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+.pager-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line, #262a33); border-radius: 12px; text-decoration: none; color: inherit; }
+.pager-card.right { text-align: right; }
+.pager-card:hover { border-color: var(--accent, #6366f1); }
+@media (max-width: 900px) {
+  .docs-shell { grid-template-columns: 1fr; }
+  .docs-rail { position: static; }
+  .docs-toc { flex-direction: row; overflow-x: auto; gap: 6px; }
+  .docs-toc a { white-space: nowrap; }
+}
+
+/* 文档正文列必须是单列块级流，不受全局 article 网格影响 */
+.docs-body { display: block; }
+.docs-body > * { max-width: 100%; }
+.docs-section { background: var(--layer); border-color: var(--line); }
+.docs-section .docs-text { color: var(--text-2); }
+.docs-toc a { color: var(--text-3); }
+.docs-toc a:hover, .docs-toc a.active { color: var(--text); }
+.docs-toc a.active { background: var(--accent-soft); }
+.docs-rail-links a { color: var(--text-3); }
+.docs-section pre {
+  display: block;
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  background: var(--layer-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+.docs-code { position: relative; }
+.docs-code-copy { position: absolute; top: 8px; right: 8px; }
+.docs-section table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.docs-section th, .docs-section td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.docs-section th { color: var(--text-3); font-weight: 600; }

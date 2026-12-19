@@ -4,6 +4,7 @@ import { MODELS } from '../catalog-data.js';
 import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
 import { paintOAuthApps } from './oauthapp.js';
 import { paintPricing } from './pricing.js';
+import { renderDocs } from './docs-ui.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -680,56 +681,130 @@ function paintPlayground(host) {
 /* -------------------------------------------------------------------- 文档 */
 
 export function aiDocs(root) {
-  root.innerHTML = `
-  <div class="mid stack">
-    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a></div>
-    <div class="eyebrow">文档</div>
-    <h1>接口文档</h1>
-    <p class="lede">两个入口：<span class="mono">/v1</span> 与 <span class="mono">/anthropic</span>。鉴权用当前浏览器会话，或正式版的 Bearer 密钥。</p>
+  renderDocs(root, {
+    eyebrow: '接口文档',
+    title: 'InfinityAI 接口文档',
+    lead: '两个入口：<span class="mono">/v1</span> 与 <span class="mono">/anthropic</span>。鉴权用当前浏览器会话，或控制台里签发的 Bearer 密钥。',
+    back: { href: '/ai/platform', label: 'API 平台' },
+    railTitle: '其他文档',
+    rail: [
+      { href: '/ai/v1', label: 'OpenAI 格式' },
+      { href: '/ai/anthropic', label: 'Anthropic 格式' },
+      { href: '/ai/platform/console/pricing', label: '模型与定价' },
+      { href: '/ai/models', label: '模型目录' },
+    ],
+    footer: '模型名区分大小写，例如 <span class="mono">Arc-1.5 Max</span> 中间有空格。缺少的模型会回落到同规格最接近的模型。',
+    sections: [
+      {
+        title: '接入前准备',
+        html: `<p class="docs-text">在控制台的「密钥」页创建一把密钥，名称只用于你自己辨认。密钥只在创建时完整显示一次；之后列表里只保留前后几位。密钥按账号的规格计费，删除后立即失效。</p>
+          <table><thead><tr><th>项目</th><th>取值</th></tr></thead><tbody>
+            <tr><td>Base URL</td><td class="mono">https://infinity-studio-craft.github.io</td></tr>
+            <tr><td>鉴权头</td><td class="mono">Authorization: Bearer &lt;KEY&gt;</td></tr>
+            <tr><td>内容类型</td><td class="mono">application/json</td></tr>
+          </tbody></table>`,
+      },
+      {
+        title: 'GET /v1/models',
+        html: `<p class="docs-text">返回当前账号可用的模型。未登录时返回 Free 规格的清单。每个条目带 id、上下文长度与是否支持思考档位。</p>
+          <pre>{
+  "object": "list",
+  "data": [
+    { "id": "Think-1", "object": "model", "owned_by": "infinity", "context": "262K" },
+    { "id": "Genius1.2", "object": "model", "owned_by": "infinity", "context": "1M" }
+  ]
+}</pre>`,
+      },
+      {
+        title: 'POST /v1/chat/completions',
+        html: `<p class="docs-text">请求字段：model、messages、stream、thinking。思考过程放在 <span class="mono">reasoning_content</span> 里，与正文分开返回。</p>
+          <pre>{
+  "model": "Genius1.2",
+  "messages": [{ "role": "user", "content": "解释缓存" }],
+  "stream": false,
+  "thinking": "high"
+}</pre>
+          <p class="docs-text">响应附带 infinity 字段，说明实际使用的规格与估算 credits。</p>
+          <pre>{
+  "choices": [{ "message": { "role": "assistant", "content": "…", "reasoning_content": "…" } }],
+  "usage": { "prompt_tokens": 42, "completion_tokens": 180, "total_tokens": 222 },
+  "infinity": { "plan": "pro", "downgraded": false, "credits": 0.7 }
+}</pre>`,
+      },
+      {
+        title: '流式响应',
+        html: `<p class="docs-text">把 <span class="mono">stream</span> 设为 true，服务端按 <span class="mono">text/event-stream</span> 逐块返回，正文与思考分别占一个 delta 字段。</p>
+          <pre>data: {"choices":[{"delta":{"content":"缓"}}]}
+data: {"choices":[{"delta":{"reasoning_content":"先算命中率…"}}]}
+data: {"choices":[{"delta":{"content":"存命中率是"}}]}
+data: [DONE]</pre>
+          <p class="docs-text">客户端按空行切分事件，忽略 <span class="mono">[DONE]</span> 之后的内容；连接中断时保留已收到的正文，再重试一次请求。</p>`,
+      },
+      {
+        title: 'POST /anthropic/v1/messages',
+        html: `<p class="docs-text">兼容 Anthropic 的消息格式。请求字段：model、messages、max_tokens、stream。响应 content 里同时给出 thinking 与 text 两个块。</p>
+          <pre>{
+  "id": "msg_…",
+  "type": "message",
+  "role": "assistant",
+  "model": "Arc-1.5",
+  "content": [
+    { "type": "thinking", "thinking": "…" },
+    { "type": "text", "text": "…" }
+  ],
+  "stop_reason": "end_turn",
+  "usage": { "input_tokens": 16, "output_tokens": 240 }
+}</pre>`,
+      },
+      {
+        title: '示例：curl',
+        html: `<p class="docs-text">最小可跑通的请求，把密钥换成你自己的。</p>
+          <pre>curl https://infinity-studio-craft.github.io/v1/chat/completions \\
+  -H "Authorization: Bearer $INFINITY_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"Think-1","messages":[{"role":"user","content":"你好"}]}'</pre>`,
+      },
+      {
+        title: '示例：JavaScript',
+        html: `<p class="docs-text">浏览器或 Node 都能用，流式读取用 ReadableStream。</p>
+          <pre>const response = await fetch('https://infinity-studio-craft.github.io/v1/chat/completions', {
+  method: 'POST',
+  headers: { Authorization: \`Bearer \${process.env.INFINITY_KEY}\`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ model: 'Genius1.2', messages: [{ role: 'user', content: '解释缓存' }] })
+});
+const data = await response.json();
+console.log(data.choices[0].message.content);</pre>`,
+      },
+      {
+        title: '示例：Python',
+        html: `<p class="docs-text">用标准库即可，不依赖第三方 SDK。</p>
+          <pre>import json, os, urllib.request
 
-    <div class="card">
-      <h3>GET /v1/models</h3>
-      <p class="muted small">返回当前账号可用的模型。未登录时返回 Free 规格的清单。</p>
-      <div class="code">{"object":"list","data":[{"id":"Think-1","object":"model","owned_by":"infinity"}]}</div>
-    </div>
-
-    <div class="card">
-      <h3>POST /v1/chat/completions</h3>
-      <p class="muted small">请求字段：model、messages、stream、thinking。思考过程放在 reasoning_content。</p>
-      <div class="code">{"model":"Genius1.2",
- "messages":[{"role":"user","content":"解释缓存"}],
- "stream":false,
- "thinking":"high"}</div>
-      <p class="muted small" style="margin-top:10px">响应附带 infinity 字段，说明实际使用的规格与估算 credits。</p>
-      <div class="code">{"choices":[{"message":{"role":"assistant","content":"…","reasoning_content":"…"}}],
- "usage":{"prompt_tokens":42,"completion_tokens":180,"total_tokens":222},
- "infinity":{"plan":"pro","downgraded":false,"credits":0.7}}</div>
-    </div>
-
-    <div class="card">
-      <h3>POST /anthropic/v1/messages</h3>
-      <p class="muted small">请求字段：model、messages、max_tokens、stream。响应 content 里同时给出 thinking 与 text 块。</p>
-      <div class="code">{"id":"msg_…","type":"message","role":"assistant","model":"Arc-1.5",
- "content":[{"type":"thinking","thinking":"…"},{"type":"text","text":"…"}],
- "stop_reason":"end_turn",
- "usage":{"input_tokens":16,"output_tokens":240}}</div>
-    </div>
-
-    <div class="card">
-      <h3>错误码</h3>
-      <table><thead><tr><th>状态</th><th>代码</th><th>含义</th></tr></thead><tbody>
-        <tr><td class="mono">401</td><td class="mono">NOT_AUTHENTICATED</td><td>需要登录</td></tr>
-        <tr><td class="mono">422</td><td class="mono">EMPTY_MESSAGES</td><td>缺少 messages</td></tr>
-        <tr><td class="mono">429</td><td class="mono">QUOTA_EXCEEDED</td><td>当日额度用完</td></tr>
-        <tr><td class="mono">403</td><td class="mono">DOWNLOAD_CLOSED</td><td>测试阶段下载通道关闭</td></tr>
-        <tr><td class="mono">513</td><td class="mono">account_data_wrong</td><td>账号数据校验失败</td></tr>
-        <tr><td class="mono">239</td><td class="mono">Microsoft Auth</td><td>需要 Microsoft 验证窗口</td></tr>
-      </tbody></table>
-    </div>
-
-    <div class="notice">缺少的模型会回落到同规格最接近的模型。</div>
-  </div>`;
-  document.title = '接口文档 · Infinity.Inc';
+request = urllib.request.Request(
+    "https://infinity-studio-craft.github.io/v1/chat/completions",
+    data=json.dumps({"model": "Think-1", "messages": [{"role": "user", "content": "你好"}]}).encode(),
+    headers={"Authorization": f"Bearer {os.environ['INFINITY_KEY']}", "Content-Type": "application/json"},
+)
+print(json.load(urllib.request.urlopen(request))["choices"][0]["message"]["content"])</pre>`,
+      },
+      {
+        title: '错误码',
+        html: `<table><thead><tr><th>状态</th><th>代码</th><th>含义</th></tr></thead><tbody>
+          <tr><td class="mono">401</td><td class="mono">NOT_AUTHENTICATED</td><td>需要登录或密钥无效</td></tr>
+          <tr><td class="mono">422</td><td class="mono">EMPTY_MESSAGES</td><td>缺少 messages</td></tr>
+          <tr><td class="mono">429</td><td class="mono">QUOTA_EXCEEDED</td><td>当日额度用完</td></tr>
+          <tr><td class="mono">503</td><td class="mono">UPSTREAM_UNAVAILABLE</td><td>上游暂时不可用，稍后重试</td></tr>
+          <tr><td class="mono">513</td><td class="mono">account_data_wrong</td><td>账号数据校验失败</td></tr>
+        </tbody></table>
+        <p class="docs-text">错误响应统一是 <span class="mono">{ "error": { "code": …, "message": … } }</span>，message 可直接展示给使用者。</p>`,
+      },
+      {
+        title: '配额与计费',
+        html: `<p class="docs-text">请求成功才计入用量，失败与中断不计。用量按输入、输出 token 分别计算后再乘以模型倍率，缓存命中部分按缓存读价格结算。逐模型的完整价格在「模型与定价」页，可导出 CSV。</p>
+          <p class="docs-text">控制台的「用量」页给出今日、7 天、30 天的真实请求记录，包含模型、来源、token 与状态码，可直接用来核对账单。</p>`,
+      },
+    ],
+  });
 }
 
 export function v1Docs(root) {

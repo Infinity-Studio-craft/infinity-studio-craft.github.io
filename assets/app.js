@@ -77,6 +77,7 @@ export function registerRoutes() {
   route('/ai/platform/console', aiConsole);
   route('/ai/platform/console/:tab', aiConsole);
   route('/ai/platform/docs', aiDocs);
+  route('/ai/docs', aiDocs);
   route('/v1', v1Docs);
   route('/anthropic', anthropicDocs);
   route('/ai/v1', v1Docs);

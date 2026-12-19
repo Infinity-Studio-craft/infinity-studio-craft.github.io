@@ -193,25 +193,157 @@ async function loadReleases(product) {
 
 /* -------------------------------------------------------------------- 文档 */
 
+function slugify(title, index) {
+  const base = String(title)
+    .toLowerCase()
+    .replace(/[^\w\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${index + 1}-${base || 'section'}`;
+}
+
 export function docsPage(productId) {
   return (root) => {
     const meta = PRODUCT_META[productId];
     if (!meta) return;
+    const sections = meta.docs.map(([title, text], index) => ({
+      id: slugify(title, index),
+      title,
+      text,
+      index,
+    }));
+    const order = Object.keys(PRODUCT_META);
+    const position = order.indexOf(productId);
+    const previous = position > 0 ? order[position - 1] : null;
+    const next = position >= 0 && position < order.length - 1 ? order[position + 1] : null;
+
     root.innerHTML = `
-    <div class="mid stack">
-      <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a></div>
-      <div class="eyebrow">文档</div>
-      <h1>${esc(meta.name)} 文档</h1>
-      
-      <div class="stack" style="margin-top:10px">
-        ${meta.docs.map(([title, text], index) => `<div class="card">
-          <div class="row" style="align-items:flex-start"><span class="badge accent">${String(index + 1).padStart(2, '0')}</span><h3 style="margin:0">${esc(title)}</h3></div>
-          <p class="muted small" style="margin-top:10px">${esc(text)}</p>
-        </div>`).join('')}
-      </div>
-      <div class="notice">接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。</div>
+    <div class="docs-shell">
+      <aside class="docs-rail">
+        <a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a>
+        <div class="docs-rail-title">本页目录</div>
+        <nav class="docs-toc">
+          ${sections.map((section) => `<a href="#${section.id}" data-toc="${section.id}"><span class="docs-toc-index">${String(section.index + 1).padStart(2, '0')}</span>${esc(section.title)}</a>`).join('')}
+        </nav>
+        <div class="docs-rail-title">其他产品</div>
+        <div class="docs-rail-links">
+          ${order.filter((key) => key !== productId).map((key) => `<a href="/${key}/docs">${esc(PRODUCT_META[key].name)}</a>`).join('')}
+        </div>
+      </aside>
+      <article class="docs-body">
+        <div class="docs-progress"><span id="docs-progress-bar"></span></div>
+        <header class="docs-head">
+          <div class="eyebrow">文档</div>
+          <h1>${esc(meta.name)} 文档</h1>
+          <p class="muted">${sections.length} 个章节，可直接跳到任意一节，链接带锚点可分享。</p>
+          <div class="row wrap docs-tools">
+            <input id="docs-search" placeholder="在本文中查找" style="max-width:280px">
+            <span class="small faint" id="docs-search-hit"></span>
+            <span class="spacer"></span>
+            <button class="btn sm" id="docs-expand">全部展开</button>
+            <button class="btn sm" id="docs-link">复制本页链接</button>
+          </div>
+        </header>
+        <div class="docs-sections">
+          ${sections.map((section) => `
+            <section class="docs-section" id="${section.id}" data-section="${section.id}">
+              <h2>
+                <span class="docs-index">${String(section.index + 1).padStart(2, '0')}</span>
+                <a class="docs-anchor" href="#${section.id}" title="复制这一节的链接">${esc(section.title)}</a>
+              </h2>
+              <p class="docs-text">${esc(section.text)}</p>
+              <div class="docs-actions">
+                <button class="btn sm ghost" data-copy-section="${section.id}">复制本节</button>
+                <a class="btn sm ghost" href="#top">回到顶部</a>
+              </div>
+            </section>`).join('')}
+        </div>
+        <div class="notice">接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。</div>
+        <nav class="docs-pager">
+          ${previous ? `<a class="pager-card" href="/${previous}/docs"><span class="small faint">上一个产品</span><strong>${esc(PRODUCT_META[previous].name)} 文档</strong></a>` : '<span></span>'}
+          ${next ? `<a class="pager-card right" href="/${next}/docs"><span class="small faint">下一个产品</span><strong>${esc(PRODUCT_META[next].name)} 文档</strong></a>` : '<span></span>'}
+        </nav>
+      </article>
     </div>`;
+
     document.title = `${meta.name} 文档 · Infinity.Inc`;
+
+    const tocLinks = [...root.querySelectorAll('[data-toc]')];
+    const sections_ = [...root.querySelectorAll('.docs-section')];
+    const progress = root.querySelector('#docs-progress-bar');
+
+    const spy = () => {
+      const top = root.querySelector('.docs-body').getBoundingClientRect().top;
+      let active = sections_[0];
+      sections_.forEach((section) => {
+        if (section.getBoundingClientRect().top - top <= 80) active = section;
+      });
+      tocLinks.forEach((link) => link.classList.toggle('active', link.dataset.toc === active.id));
+      const body = root.querySelector('.docs-body');
+      const total = body.scrollHeight - body.clientHeight;
+      const done = total > 0 ? (root.scrollTop || document.documentElement.scrollTop) / total : 0;
+      if (progress) progress.style.width = `${Math.min(100, Math.max(0, done * 100))}%`;
+    };
+
+    window.addEventListener('scroll', spy, { passive: true });
+    spy();
+
+    const search = root.querySelector('#docs-search');
+    const hit = root.querySelector('#docs-search-hit');
+    if (search) {
+      search.addEventListener('input', () => {
+        const query = search.value.trim().toLowerCase();
+        let count = 0;
+        sections_.forEach((section) => {
+          const match = !query || section.innerText.toLowerCase().includes(query);
+          section.hidden = !match;
+          if (match) count += 1;
+        });
+        if (hit) hit.textContent = query ? `${count} / ${sections_.length} 节命中` : '';
+      });
+    }
+
+    let expanded = false;
+    const expand = root.querySelector('#docs-expand');
+    if (expand) {
+      expand.addEventListener('click', () => {
+        expanded = !expanded;
+        root.querySelectorAll('.docs-section').forEach((section) => section.classList.toggle('wide', expanded));
+        expand.textContent = expanded ? '恢复悦读宽度' : '全部展开';
+      });
+    }
+
+    const copyLink = root.querySelector('#docs-link');
+    if (copyLink) {
+      copyLink.addEventListener('click', () => {
+        navigator.clipboard.writeText(location.href)
+          .then(() => toast('本页链接已复制', 'ok'))
+          .catch(() => toast(location.href, 'ok'));
+      });
+    }
+
+    root.querySelectorAll('[data-copy-section]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const section = root.querySelector(`#${button.dataset.copySection}`);
+        if (!section) return;
+        const text = `${section.querySelector('h2').innerText.trim()}\n\n${section.querySelector('.docs-text').innerText.trim()}`;
+        navigator.clipboard.writeText(text).then(() => toast('本节已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      });
+    });
+
+    root.querySelectorAll('.docs-anchor').forEach((anchor) => {
+      anchor.addEventListener('click', (event) => {
+        event.preventDefault();
+        const target = root.querySelector(anchor.getAttribute('href'));
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        history.replaceState(null, '', anchor.getAttribute('href'));
+        toast('链接已更新到地址栏', 'ok');
+      });
+    });
+
+    if (location.hash) {
+      const target = root.querySelector(location.hash);
+      if (target) setTimeout(() => target.scrollIntoView({ block: 'start' }), 60);
+    }
   };
 }
 
