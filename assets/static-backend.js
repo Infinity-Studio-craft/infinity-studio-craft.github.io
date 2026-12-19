@@ -3069,7 +3069,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const plan = user ? (user.plans[slot] || 'free') : 'free';
     // 开发者账号不按规格裁剪：全部模型可用。
     const models = user && user.unlimited ? MODEL_CATALOG.map(publicModel) : modelsForPlan(plan);
-    const hosted = await hostedStatus();
+    const hosted = hostedCache.value || { configured: false, models: [] };
     const hostedModels = (hosted && hosted.configured ? hosted.models || [] : []).map((id) => ({ id, label: id, hosted: true }));
     return ok({ plan, unlimited: Boolean(user && user.unlimited), models, all: MODEL_CATALOG.map(publicModel), hosted: [], hostedCount: hostedModels.length });
   }
