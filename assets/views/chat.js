@@ -728,7 +728,10 @@ export function chatView(root, context) {
     }
     const syncThinking = () => {
       const model = state.all.find((item) => item.id === root.querySelector('#model').value);
-      const levels = (model && model.thinking) || ['off'];
+      const order = ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'];
+      const supported = (model && model.thinking) || ['off', 'default'];
+      const levels = order.filter((level) => level === 'default' || supported.includes(level));
+      if (!levels.length) levels.push('default');
       root.querySelector('#thinking').innerHTML = levels.map((level) => `<option value="${level}">${level}</option>`).join('');
       const wanted = preferredThinking();
       root.querySelector('#thinking').value = levels.includes(wanted) ? wanted : (levels.includes('high') ? 'high' : levels[0]);
