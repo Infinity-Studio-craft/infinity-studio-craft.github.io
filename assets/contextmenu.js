@@ -59,103 +59,116 @@ const PAGE_MENUS = {
 };
 
 
-/* 右键落在哪，就给哪一份菜单。 */
+/* 右键落在哪，就给哪一份菜单：标题写清对象，动作只留真能用的。 */
 function regionMenu(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return null;
-  const selection = String(window.getSelection ? window.getSelection().toString() : '').trim();
 
   const field = target.closest('input, textarea, [contenteditable="true"]');
   if (field) {
-    return [
-      { label: '剪切', act: () => document.execCommand('cut') },
-      { label: '复制', act: () => document.execCommand('copy') },
-      { label: '粘贴', act: () => document.execCommand('paste') },
-      { label: '全选', act: () => { field.select ? field.select() : document.execCommand('selectAll'); } },
-      { label: '清空', act: () => { field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); } },
-    ];
-  }
-
-  if (selection) {
-    return [
-      { label: `复制「${selection.slice(0, 12)}${selection.length > 12 ? '…' : ''}」`, act: () => copy(selection) },
-      { label: '选中内容搜索', act: () => window.open(`https://www.bing.com/search?q=${encodeURIComponent(selection.slice(0, 200))}`, '_blank', 'noopener') },
-      { label: '朗读选中内容', act: () => { try { const u = new SpeechSynthesisUtterance(selection.slice(0, 600)); u.lang = 'zh-CN'; window.speechSynthesis.speak(u); } catch { toast('朗读不可用', 'bad'); } } },
-      { label: '翻译选中内容', act: () => window.open(`https://www.bing.com/translator?text=${encodeURIComponent(selection.slice(0, 400))}`, '_blank', 'noopener') },
-    ];
-  }
-
-  const link = target.closest('a[href]');
-  if (link) {
-    const href = link.href;
-    return [
-      { label: '在新标签打开', act: () => window.open(href, '_blank', 'noopener') },
-      { label: '复制链接地址', act: () => copy(href) },
-      { label: '复制链接文字', act: () => copy(link.innerText.trim()) },
-    ];
-  }
-
-  const image = target.closest('img');
-  if (image) {
-    return [
-      { label: '复制图片地址', act: () => copy(image.src) },
-      { label: '在新标签打开图片', act: () => window.open(image.src, '_blank', 'noopener') },
-      { label: '下载图片', act: () => { const a = document.createElement('a'); a.href = image.src; a.download = ''; a.click(); } },
-    ];
+    const isComposer = field.id === 'prompt';
+    return {
+      title: isComposer ? '输入框' : '编辑框',
+      items: [
+        isComposer && field.value.trim() ? { label: '发送这条消息', act: () => document.querySelector('#send')?.click() } : null,
+        field.value ? { label: '清空内容', act: () => { field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); } } : null,
+        { label: '粘贴剪贴板', act: async () => { try { const text = await navigator.clipboard.readText(); field.value += text; field.dispatchEvent(new Event('input', { bubbles: true })); } catch { toast('浏览器不允许读取剪贴板', 'bad'); } } },
+        { label: '全选', act: () => field.select && field.select() },
+      ].filter(Boolean),
+    };
   }
 
   const message = target.closest('.msg');
   if (message) {
     const body = message.querySelector('.body');
+    const text = body ? body.innerText.trim() : '';
     const isAssistant = message.classList.contains('assistant');
-    return [
-      body ? { label: '复制这条内容', act: () => copy(body.innerText.trim()) } : null,
-      isAssistant ? { label: '重新生成这一条', act: () => message.querySelector('[data-act="regen"]')?.click() } : null,
-      isAssistant ? { label: '朗读这条回答', act: () => message.querySelector('[data-act="speak"]')?.click() } : null,
-      { label: '分享这条', act: () => copy(`${location.origin}${location.pathname}`) },
-      { label: '选中整条', act: () => { const range = document.createRange(); range.selectNodeContents(message); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); } },
-    ].filter(Boolean);
+    return {
+      title: isAssistant ? '回答' : '我的消息',
+      items: [
+        { label: '复制这段内容', act: () => copy(text) },
+        { label: '引用到输入框', act: () => { const box = document.querySelector('#prompt'); if (box) { box.value = `${box.value}${box.value ? '\n' : ''}> ${text.slice(0, 200)}\n`; box.focus(); } } },
+        isAssistant ? { label: '重新生成这条', act: () => message.querySelector('[data-act="regen"]')?.click() } : null,
+        isAssistant ? { label: '朗读这条', act: () => message.querySelector('[data-act="speak"]')?.click() } : null,
+        { label: '导出这段为 Markdown', act: () => { const blob = new Blob([text], { type: 'text/markdown' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'infinity-回答.md'; a.click(); } },
+      ].filter(Boolean),
+    };
   }
 
   const chatItem = target.closest('.chat-item');
   if (chatItem) {
-    return [
-      { label: '打开对话', act: () => chatItem.click() },
-      { label: '复制标题', act: () => copy(chatItem.querySelector('.title')?.innerText.trim() || '') },
-      { label: '删除对话', act: () => chatItem.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 })) },
-    ];
+    const id = Number(chatItem.dataset.id);
+    const title = chatItem.querySelector('.title')?.innerText.trim() || '对话';
+    const pinned = chatItem.dataset.pinned === '1';
+    return {
+      title: `对话 · ${title.slice(0, 16)}`,
+      items: [
+        { label: '打开这个对话', act: () => chatItem.click() },
+        { label: '重命名', act: async () => { const next = window.prompt('新的对话名称', title); if (!next) return; chatItem.querySelector('.title').textContent = next.slice(0, 60); const store = JSON.parse(localStorage.getItem('infinity.chat.titles') || '{}'); store[id] = next.slice(0, 60); localStorage.setItem('infinity.chat.titles', JSON.stringify(store)); toast('已重命名', 'ok'); } },
+        { label: pinned ? '取消置顶' : '置顶', act: () => { const list = JSON.parse(localStorage.getItem('infinity.chat.pins') || '[]'); const next = pinned ? list.filter((item) => item !== id) : [...list, id]; localStorage.setItem('infinity.chat.pins', JSON.stringify(next)); chatItem.dataset.pinned = pinned ? '0' : '1'; chatItem.style.order = pinned ? '' : '-1'; toast(pinned ? '已取消置顶' : '已置顶', 'ok'); } },
+        { label: '复制分享链接', act: () => copy(`${location.origin}/ai/chat?id=${id}`) },
+        { label: '导出对话为 Markdown', act: async () => { const result = await fetch(`/api/chat/export?id=${id}`).then((r) => r.text()).catch(() => ''); const blob = new Blob([result || '导出失败'], { type: 'text/markdown' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${title.slice(0, 20)}.md`; a.click(); } },
+        { label: '删除这个对话', act: () => chatItem.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 })) },
+      ],
+    };
   }
 
   const mailItem = target.closest('.mail-item');
   if (mailItem) {
-    return [
-      { label: '打开邮件', act: () => mailItem.click() },
-      { label: '复制主题', act: () => copy(mailItem.querySelector('.subject, .mail-subject')?.innerText.trim() || mailItem.innerText.trim().slice(0, 80)) },
-      { label: '标为未读', act: () => document.querySelector('#unread')?.click() },
-    ];
+    const subject = mailItem.querySelector('.subject, .mail-subject')?.innerText.trim() || mailItem.innerText.trim().slice(0, 40);
+    return {
+      title: `邮件 · ${subject.slice(0, 16)}`,
+      items: [
+        { label: '打开这封邮件', act: () => mailItem.click() },
+        { label: '复制主题', act: () => copy(subject) },
+        { label: '加星标', act: () => { mailItem.click(); setTimeout(() => document.querySelector('#star')?.click(), 600); } },
+        { label: '标为未读', act: () => { mailItem.click(); setTimeout(() => document.querySelector('#unread')?.click(), 600); } },
+        { label: '归档', act: () => { mailItem.click(); setTimeout(() => document.querySelector('#archive')?.click(), 600); } },
+        { label: '删除', act: () => { mailItem.click(); setTimeout(() => document.querySelector('#trash')?.click(), 600); } },
+      ],
+    };
   }
 
   const row = target.closest('tbody tr');
   if (row) {
     const cells = [...row.children].map((cell) => cell.innerText.trim());
-    return [
-      { label: '复制整行', act: () => copy(cells.join('\t')) },
-      { label: '复制首列', act: () => copy(cells[0] || '') },
-    ];
+    const code = cells[0] || '';
+    const isRedeem = /^INF-/.test(code);
+    return {
+      title: isRedeem ? '兑换码' : '表格行',
+      items: [
+        isRedeem ? { label: '复制兑换码', act: () => copy(code) } : { label: '复制整行', act: () => copy(cells.join('\t')) },
+        isRedeem ? { label: '停用这个码', act: () => row.querySelector('[data-toggle]')?.click() } : null,
+        isRedeem ? { label: '删除这个码', act: () => row.querySelector('[data-delete]')?.click() } : null,
+        !isRedeem ? { label: '复制首列', act: () => copy(code) } : null,
+      ].filter(Boolean),
+    };
+  }
+
+  const link = target.closest('a[href]');
+  if (link) {
+    return {
+      title: '链接',
+      items: [
+        { label: '在新标签打开', act: () => window.open(link.href, '_blank', 'noopener') },
+        { label: '复制链接地址', act: () => copy(link.href) },
+      ],
+    };
   }
 
   const card = target.closest('.card, .stat-card');
   if (card) {
-    return [
-      { label: '复制卡片文字', act: () => copy(card.innerText.replace(/\s+/g, ' ').trim()) },
-      { label: '刷新本页数据', act: () => location.reload() },
-      { label: '页面设置', act: () => navigate('/account/settings/page') },
-    ];
+    return {
+      title: '内容块',
+      items: [
+        { label: '复制这块文字', act: () => copy(card.innerText.replace(/\s+/g, ' ').trim()) },
+        { label: '刷新这块数据', act: () => location.reload() },
+      ],
+    };
   }
 
   return null;
 }
-
 let host = null;
 let pageIndex = 0;
 let anchor = { x: 0, y: 0 };
@@ -207,6 +220,7 @@ function ensureHost() {
 }
 
 let regionItems = null;
+const escTitle = (value) => String(value).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 function paint() {
   const node = ensureHost();
@@ -215,9 +229,9 @@ function paint() {
     <div class="site-menu-head"><span>Infinity</span><span class="site-menu-page">${pageIndex + 1}/${PAGES.length}</span></div>
     ${items.map((item, index) => `<button type="button" role="menuitem" data-index="${index}">${item.label}</button>`).join('')}
     <div class="site-menu-foot">
-      <button type="button" data-page="${(pageIndex + PAGES.length - 1) % PAGES.length}">上一页</button>
+      <button type="button" data-page="prev" ${pageIndex === 0 ? 'disabled' : ''}>上一页</button>
       <div class="site-menu-dots">${PAGES.map((_, index) => `<i class="${index === pageIndex ? 'on' : ''}"></i>`).join('')}</div>
-      <button type="button" data-page="${(pageIndex + 1) % PAGES.length}">下一页</button>
+      <button type="button" data-page="next" ${pageIndex === PAGES.length - 1 ? 'disabled' : ''}>下一页</button>
     </div>`;
 
   node.querySelectorAll('[data-index]').forEach((button) => {
@@ -229,7 +243,10 @@ function paint() {
   });
   node.querySelectorAll('[data-page]').forEach((button) => {
     button.addEventListener('click', () => {
-      pageIndex = Number(button.dataset.page);
+      const dir = button.dataset.page;
+      if (dir === 'prev') pageIndex = Math.max(0, pageIndex - 1);
+      else if (dir === 'next') pageIndex = Math.min(PAGES.length - 1, pageIndex + 1);
+      else pageIndex = Number(dir);
       paint();
       place(anchor.x, anchor.y);
     });

@@ -2764,3 +2764,6 @@ h1, h2, h3, .subject { letter-spacing: 0; font-weight: 600; }
 .chat-item { border-radius: 4px; }
 .chat-item.active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 input, select, textarea { border-radius: 4px; }
+
+/* 操作栏用文字，不用符号 */
+.msg-actions button { width: auto; min-width: 0; padding: 0 8px; font-size: 12px; height: 24px; }

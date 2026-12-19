@@ -1,5 +1,6 @@
 // InfinityAI：产品主页、模型目录、平台、控制台与接口文档。
 
+import { MODELS } from '../catalog-data.js';
 import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
 import { paintOAuthApps } from './oauthapp.js';
 
@@ -164,6 +165,32 @@ const CONSOLE_TABS = [
 function sessionModels() {
   const session = state.session;
   return (session && session.access && session.access.ai) || [];
+}
+
+
+function paintModelTable(host) {
+  const rows = MODELS.map((model) => `<tr>
+    <td class="mono small">${esc(model.id)}</td>
+    <td>${model.input}</td>
+    <td>${model.output}</td>
+    <td>${model.cacheRead}</td>
+    <td>${model.cacheWrite}</td>
+    <td>${model.cacheStore}</td>
+    <td>${model.batchIn} / ${model.batchOut}</td>
+    <td>${model.context}</td>
+    <td class="small">${model.thinking.join(' / ')}</td>
+    <td class="small">${model.open ? '是' : '否'}</td>
+    <td>${model.multiplier}x</td>
+  </tr>`).join('');
+  const card = document.createElement('div');
+  card.className = 'card stack';
+  card.style.marginTop = '14px';
+  card.innerHTML = `<div class="row"><h3 style="margin:0">模型与价格</h3><span class="spacer"></span><span class="small faint">单位：元 / Mtok</span></div>
+    <div style="overflow:auto">
+      <table><thead><tr><th>模型</th><th>输入</th><th>输出</th><th>缓存读</th><th>缓存写</th><th>缓存存/h</th><th>批量 入/出</th><th>上下文</th><th>思考档位</th><th>开源</th><th>倍率</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>`;
+  host.appendChild(card);
 }
 
 function paintUpstream(host) {
@@ -331,6 +358,7 @@ export function aiConsole(root, context) {
   if (tab === 'overview') {
     paintOverview(host, user.plans.ai || 'free');
     paintUpstream(host);
+    paintModelTable(host);
     return;
   }
   if (tab === 'keys') return paintKeys(host);

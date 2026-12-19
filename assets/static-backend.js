@@ -2788,11 +2788,25 @@ async function handle(method, pathname, search, body, headers = {}) {
     const fallback = models.find((model) => model.id === 'Think-1') || models[0];
     const allowed = models.find((model) => model.id === body.model);
     const model = modelById(allowed ? allowed.id : fallback.id);
-    const results = prompts.map((prompt) => {
-      const reply = buildReply({ model, thinking: body.thinking || 'high', messages: [{ role: 'user', content: prompt }], user });
-      recordAi(user, { model: reply.model, tokens: reply.usage.prompt_tokens + reply.usage.completion_tokens, credits: reply.usage.credits, source: 'batch', status: 200 });
-      return { prompt, content: reply.answer, model: reply.model, usage: reply.usage };
-    });
+    const results = [];
+    for (const prompt of prompts) {
+      let content = '';
+      try {
+        const relayed = await fetch(`${relayBase()}/api/ai/relay`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: model.id, messages: [{ role: 'user', content: prompt }], stream: false }),
+        });
+        const payload = await relayed.json().catch(() => null);
+        if (payload && payload.ok && payload.text) content = payload.text;
+      } catch { /* 中转不可用时回退本地引擎 */ }
+      if (!content) {
+        const reply = buildReply({ model, thinking: body.thinking || 'high', messages: [{ role: 'user', content: prompt }], user });
+        content = reply.answer;
+      }
+      recordAi(user, { model: model.id, tokens: Math.max(1, Math.ceil((prompt.length + content.length) / 4)), credits: 0, source: 'batch', status: 200 });
+      results.push({ prompt, content, model: model.id });
+    }
     return ok({ model: model.id, results });
   }
 

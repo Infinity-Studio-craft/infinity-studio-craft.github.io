@@ -841,8 +841,17 @@ export function withBase(path) {
   return path.startsWith(BASE_PATH) ? path : `${BASE_PATH}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+const clearGhosts = () => {
+  document.querySelectorAll('.site-menu, .modal-mask, .msg-panel, .menu-pop, .toast-host:empty').forEach((node) => {
+    if (node.classList.contains('site-menu') && node.hidden === false) node.hidden = true;
+    if (node.classList.contains('modal-mask') || node.classList.contains('msg-panel')) node.remove();
+  });
+  document.body.style.overflow = '';
+};
+
 export function navigate(path, { replace = false } = {}) {
   const target = withBase(path);
+  clearGhosts();
   if (replace) history.replaceState({}, '', target);
   else history.pushState({}, '', target);
   render();

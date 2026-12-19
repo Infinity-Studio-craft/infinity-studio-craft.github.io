@@ -113,13 +113,13 @@ export function chatView(root, context) {
       return `<div class="msg assistant" data-index="${index}">${think}
         <div class="body">${renderMarkdown(message.content)}</div>
         <div class="msg-actions">
-          <button type="button" data-act="copy" title="复制">⧉</button>
-          <button type="button" data-act="regen" title="重新生成">↻</button>
-          <button type="button" data-act="good" title="有帮助">👍</button>
-          <button type="button" data-act="bad" title="没帮助">👎</button>
-          <button type="button" data-act="speak" title="朗读">🔊</button>
-          <button type="button" data-act="share" title="分享">↗</button>
-          <button type="button" data-act="more" title="更多">⋯</button>
+          <button type="button" data-act="copy">复制</button>
+          <button type="button" data-act="regen">重新生成</button>
+          <button type="button" data-act="good">有帮助</button>
+          <button type="button" data-act="bad">没帮助</button>
+          <button type="button" data-act="speak">朗读</button>
+          <button type="button" data-act="share">分享</button>
+          <button type="button" data-act="more">更多</button>
         </div>
       </div>`;
     }).join('');
