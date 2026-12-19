@@ -3,6 +3,7 @@
 import { api, esc, fmtDate, toast, modal, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
 import { renderMarkdown } from '../markdown.js';
+import { MODELS } from '../catalog-data.js';
 import { shareUrl, shareMarkdown, readShareFromLocation } from '../share.js';
 
 const state = {
@@ -709,9 +710,11 @@ export function chatView(root, context) {
   (async () => {
     paintUpstreamHint(root);
     const models = await api('/api/ai/models').catch(() => null);
-    if (models && models.ok) {
-      state.all = models.data.all || [];
-      state.models = models.data.models || [];
+    {
+      const payload = (models && models.ok && models.data) || {};
+      const localAll = MODELS.map((model) => ({ id: model.id, thinking: model.thinking, context: model.context }));
+      state.all = Array.isArray(payload.all) && payload.all.length ? payload.all : localAll;
+      state.models = Array.isArray(payload.models) && payload.models.length ? payload.models : localAll;
       const available = new Set(state.models.map((model) => model.id));
       const groups = new Map();
       state.all.forEach((model) => {
