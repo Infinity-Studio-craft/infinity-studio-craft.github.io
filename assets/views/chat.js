@@ -347,28 +347,30 @@ export function chatView(root, context) {
     try {
       let answered = false;
       try {
-        const relayed = await fetch('/api/ai/relay', {
+        const relayed = await fetch('https://infinity-relay.pages.dev/api/ai/relay', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: state.controller.signal,
           body: JSON.stringify({ model, messages: history, stream: true }),
         });
         answered = await consume(relayed);
+        if (!answered) bodyBox.dataset.debug = `relay ${relayed.status}`;
       } catch (error) {
         if (error.name === 'AbortError') throw error;
       }
       if (!answered) {
         bubble.content = '';
         bodyBox.innerHTML = '';
-        const local = await fetch('/api/ai/chat', {
+        const local = await fetch('/api/ai/chat?product=ai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: state.controller.signal,
           body: JSON.stringify({ product: 'ai', model, thinking: root.querySelector('#thinking').value, messages: history }),
         });
-        if (!(await consume(local))) {
+        const consumed = await consume(local);
+        if (!consumed) {
           const detail = await local.json().catch(() => null);
-          throw new Error((detail && detail.message) || '暂时没有拿到回答，请重试');
+          throw new Error(`${(detail && detail.message) || '暂时没有拿到回答，请重试'} [relay ${relayed ? relayed.status : 'n/a'} · local ${local.status}]`);
         }
       }
     } catch (error) {

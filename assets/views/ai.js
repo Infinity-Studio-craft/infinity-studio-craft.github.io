@@ -358,7 +358,6 @@ export function aiConsole(root, context) {
   if (tab === 'overview') {
     paintOverview(host, user.plans.ai || 'free');
     paintUpstream(host);
-    paintModelTable(host);
     return;
   }
   if (tab === 'keys') return paintKeys(host);
