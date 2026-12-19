@@ -3,6 +3,7 @@
 import { MODELS } from '../catalog-data.js';
 import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
 import { paintOAuthApps } from './oauthapp.js';
+import { paintPricing } from './pricing.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -156,6 +157,7 @@ const CONSOLE_TABS = [
   ['overview', '概览'],
   ['keys', '密钥'],
   ['usage', '用量'],
+  ['pricing', '模型与定价'],
   ['batch', '批量'],
   ['playground', '试运行'],
   ['oauth', 'OAuth 应用'],
@@ -362,6 +364,7 @@ export function aiConsole(root, context) {
   }
   if (tab === 'keys') return paintKeys(host);
   if (tab === 'usage') return paintUsage(host);
+  if (tab === 'pricing') return paintPricing(host);
   if (tab === 'batch') return paintBatch(host);
   if (tab === 'playground') return paintPlayground(host);
   if (tab === 'oauth') return paintOAuthApps(host);

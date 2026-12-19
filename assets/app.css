@@ -2771,3 +2771,28 @@ input, select, textarea { border-radius: 4px; }
 /* 就地面板：不再使用弹窗遮罩 */
 .inline-panel { margin-bottom: 14px; border: 1px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .modal-mask { display: none !important; }
+
+/* 模型与定价表：独占一屏，横向滚动，表头吸顶 */
+.price-toolbar { margin: 0 0 12px; }
+.price-table { padding: 0; overflow: auto; max-height: 62vh; }
+.price-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.price-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface, #16181d); padding: 8px 10px; font-size: 12px; font-weight: 600; color: var(--muted, #9aa0aa); text-align: right; white-space: nowrap; cursor: pointer; border-bottom: 1px solid var(--line, #262a33); }
+.price-table thead th.sorted { color: var(--text, #eceff4); }
+.price-table thead th:first-child { text-align: left; }
+.price-table tbody td { padding: 7px 10px; border-bottom: 1px solid var(--line, #23262e); white-space: nowrap; }
+.price-table tbody tr:hover { background: rgba(127, 127, 127, 0.08); }
+.price-table td.cheapest { color: var(--ok, #2ecc71); font-weight: 600; }
+
+/* 窄屏：表单不再按固定宽度撑破容器 */
+main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+main select,
+main textarea { max-width: 100%; }
+main .field, main .form-row, main .setting-row { min-width: 0; }
+@media (max-width: 640px) {
+  main .row { flex-wrap: wrap; }
+  main .row > .spacer { display: none; }
+  main .tabs, main .subtabs, main .nav-tabs, main .pill-row { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  main .tabs::-webkit-scrollbar, main .subtabs::-webkit-scrollbar, main .nav-tabs::-webkit-scrollbar { display: none; }
+  main .nowrap { white-space: normal; }
+  main .btn, main button { max-width: 100%; }
+}
