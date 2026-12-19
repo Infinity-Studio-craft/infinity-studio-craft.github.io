@@ -2842,6 +2842,24 @@ async function handle(method, pathname, search, body, headers = {}) {
     });
   }
 
+  if (route === '/api/ai/record' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const entry = {
+      model: String(body.model || 'unknown').slice(0, 40),
+      tokens: Number(body.tokens) || 0,
+      credits: Number(body.credits) || 0,
+      source: String(body.source || 'chat').slice(0, 20),
+      status: Number(body.status) || 200,
+      count: 1,
+    };
+    if (entry.tokens <= 0) {
+      entry.tokens = Math.max(1, Math.round(String(body.chars || '').length / 3) || 1);
+    }
+    if (entry.credits <= 0) entry.credits = Number((entry.tokens / 1000).toFixed(4));
+    recordAi(user, entry);
+    return ok({ usage: user.usage.ai, entry });
+  }
+
   if (route === '/api/ai/batch' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const prompts = (Array.isArray(body.prompts) ? body.prompts : [])

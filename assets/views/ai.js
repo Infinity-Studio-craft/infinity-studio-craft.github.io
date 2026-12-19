@@ -682,6 +682,7 @@ function paintPlayground(host) {
       } else if (thinkBox) {
         thinkBox.hidden = true;
       }
+      api('/api/ai/record', { method: 'POST', body: { model, tokens: (data.usage && data.usage.total_tokens) || 0, source: 'playground', status: response.status, chars: String(message.content || '') } }).catch(() => null);
       host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, thinking, usage: data.usage, error: data.error }, null, 2)}\n\n${message.content || ''}\n\n${elapsed} ms`;
     });
   });

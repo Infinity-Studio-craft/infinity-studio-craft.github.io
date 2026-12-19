@@ -637,6 +637,16 @@ export function chatView(root, context) {
       const convKey = ownerId == null ? 'new' : String(ownerId);
       if (!state.cache.has(convKey)) state.cache.set(convKey, state.messages);
       if (state.currentId === ownerId) paintMessages();
+      api('/api/ai/record', {
+        method: 'POST',
+        body: {
+          model: (root.querySelector('#model') || {}).value || 'Think-1',
+          tokens: bubble.usageTokens || Math.max(1, Math.round(String(bubble.content || '').length / 2.5)),
+          source: 'chat',
+          status: 200,
+          chars: String(bubble.content || ''),
+        },
+      }).catch(() => null);
       await persist();
     }
   };
