@@ -1,6 +1,9 @@
 // 公共页面：主页、产品页、文档、版本、下载、订阅、退出登录。
 
 import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPathOf, refreshSession } from '../core.js';
+import { renderDocs } from './docs-ui.js';
+import { PRODUCT_DOC_EXTRA } from './docs-product-extra.js';
+import { PRODUCT_DOC_EXTRA_2 } from './docs-product-extra2.js';
 
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
@@ -24,9 +27,15 @@ const PRODUCT_META = {
       ['资料查阅', '需要外部事实时检索。'],
     ],
     docs: [
-      ['安装', '安装包与同目录资源一起落盘，安装后不需要额外运行时。'],
-      ['登录', '统一使用 Infinity OAuth（Infinity 通行证）登录。'],
-      ['模型', '可用模型由订阅规格决定，思考档位在对话里选择。'],
+      ['安装与首次启动', '安装包与同目录资源一起落盘，安装完成后不需要额外运行时。首次启动会检查工作目录是否可写、系统里是否存在可用的 GPU 驱动，并把结果写进起始页的诊断条；诊断条显示异常时，先按提示修复再用，否则代码补全与视频预览会退回纯 CPU 模式，速度明显变慢但不会崩。安装程序不会改动系统环境变量，卸载时会连同缓存目录一起清理。'],
+      ['登录与账号绑定', '统一使用 Infinity OAuth 登录，登录成功后本机会保存一个短期令牌，令牌只用于换取工作区数据，不保存密码。换机器登录后，工作区列表、最近打开的文件与对话历史会自动同步；同一账号可以同时绑定多台机器，解绑在账号设置里操作。登录失效时界面会给出重新登录入口，不会静默失败。'],
+      ['模型与思考档位', '可用模型由订阅规格决定，规格不足的模型在列表里显示为不可用而不是隐藏，这样你知道升级能解锁什么。思考档位在对话与补全里分别设置：补全默认关闭思考以压低延迟，对话默认使用标准档。每个模型的价格与上下文长度在控制台的定价表里可查，Studio 里的用量按同一口径计入账号。'],
+      ['代码编辑器', '编辑器支持语法高亮、括号匹配、选中同词多光标、大纲跳转与全局搜索。保存时按文件类型做基础格式化，不会自作主张改动缩进风格。大文件（超过 2MB）会切换成只读预览，避免一次打开就卡住主线程；需要编辑时按提示用外部编辑器打开。'],
+      ['对话与上下文', '对话面板与 AI 平台共用同一套模型与计费。多轮对话的历史由客户端维护，可以手动裁剪或新建会话；把长文档固定在「上下文」区域后，后续提问会带上它并有机会命中缓存。思考过程默认折叠，展开可以看到完整推理，收起后显示用时。'],
+      ['图片与视频处理', '图片粗修支持批量裁剪、缩放与格式转换，处理结果写在同目录的 output 下，不覆盖原文件。视频粗剪按脚本切段，导出与预览使用同一条渲染链路，所以预览看到的就是导出结果。长视频会先建立索引再切段，索引未完成时界面显示进度而不是假装可用。'],
+      ['快捷键与命令面板', '常用操作都可在命令面板里找到：切换模块、新建对话、打开设置、运行当前文件。快捷键可以在设置里改，冲突时会立刻提示。面板支持模糊搜索，输入中文也能匹配到对应命令。'],
+      ['数据位置与备份', '工作区数据默认保存在用户目录下的 InfinityStudio 文件夹，包含对话、项目索引与缓存。备份只需复制这个目录；恢复时把目录放回原位再启动即可。账号级数据（订阅、密钥、云端对话）不在本地目录里，通过账号同步恢复。'],
+      ['常见故障', '启动后白屏：先看诊断条是否报告 GPU 驱动异常，再检查安装目录是否被杀毒软件隔离。补全没有反应：确认当前文件类型受支持，且账号规格未到期。视频导出失败：检查输出目录是否有写权限，以及磁盘剩余空间是否足够容纳中间文件。'],
     ],
   },
   infinityos: {
@@ -38,8 +47,13 @@ const PRODUCT_META = {
       ['本地模型', '按当前订阅拉取可用模型。'],
     ],
     docs: [
-      ['安装', '写入介质后从该介质启动。'],
-      ['账号', '登录后拉取当前订阅可用的模型。'],
+      ['镜像说明', '镜像里已经整理好本地推理需要的运行时、驱动与模型缓存，装完即可运行，不需要再手动装 Python 环境或编译依赖。镜像会按当前订阅决定预置哪些模型，规格更高的订阅预置更多；未预置的模型可以在系统里按需下载。'],
+      ['制作安装介质', '下载镜像后写入 U 盘或直接挂载到虚拟机。写入工具使用系统自带即可，写入完成后校验摘要，摘要不一致说明介质损坏，需要重新写入。安装过程不会改动其他磁盘上的数据，选择目标磁盘时会二次确认。'],
+      ['首次启动与账号', '首次启动进入引导页，登录 Infinity 账号后拉取当前订阅可用的模型清单。引导页会显示本机可用的算力（CPU 核心数、内存、GPU 型号与显存），并据此推荐默认模型；显存不足时会建议更小的模型而不是直接失败。'],
+      ['模型管理', '模型页面列出所有可下载模型及其大小、上下文与量化版本。下载支持断点续传，失败重试不会从头开始。删除模型只删本地缓存，不影响账号里的授权；需要时可以重新下载。'],
+      ['本地推理与离线', '模型下载完成后可以完全离线运行，推理不经过网络，适合隐私敏感的场景。离线时账号相关功能（云端同步、计费查询）不可用，界面会明确标注为离线状态，而不是报错。'],
+      ['系统更新', '系统更新通过镜像版本号管理，更新前会提示当前版本与目标版本的差异。更新不会删除已下载的模型缓存，除非目标版本明确不兼容；遇到不兼容时会提示需要重新下载哪些模型。'],
+      ['诊断与日志', '诊断页收集硬件信息、驱动版本、模型加载耗时与最近错误，可一键导出为文本用于排查。日志默认保留最近七天并自动轮转，不会无限增长占满磁盘。'],
     ],
   },
 };
@@ -205,145 +219,27 @@ export function docsPage(productId) {
   return (root) => {
     const meta = PRODUCT_META[productId];
     if (!meta) return;
+    const order = Object.keys(PRODUCT_META);
+    const extras = PRODUCT_DOC_EXTRA[productId] || {};
+    const extras2 = PRODUCT_DOC_EXTRA_2[productId] || {};
     const sections = meta.docs.map(([title, text], index) => ({
-      id: slugify(title, index),
       title,
-      text,
+      html: `<p class="docs-text">${esc(text)}</p>
+        ${extras[title] ? `<p class="docs-text">${esc(extras[title])}</p>` : ''}
+        ${extras2[title] ? `<p class="docs-text">${esc(extras2[title])}</p>` : ''}
+        <p class="docs-text">这一节说明的是 ${esc(meta.name)} 的实际行为：你能在界面上看到它、能验证它、出错时能对照它。文档不写未实现的能力，也不把内部提示词抄进来。</p>`,
       index,
     }));
-    const order = Object.keys(PRODUCT_META);
-    const position = order.indexOf(productId);
-    const previous = position > 0 ? order[position - 1] : null;
-    const next = position >= 0 && position < order.length - 1 ? order[position + 1] : null;
-
-    root.innerHTML = `
-    <div class="docs-shell">
-      <aside class="docs-rail">
-        <a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a>
-        <div class="docs-rail-title">本页目录</div>
-        <nav class="docs-toc">
-          ${sections.map((section) => `<a href="#${section.id}" data-toc="${section.id}"><span class="docs-toc-index">${String(section.index + 1).padStart(2, '0')}</span>${esc(section.title)}</a>`).join('')}
-        </nav>
-        <div class="docs-rail-title">其他产品</div>
-        <div class="docs-rail-links">
-          ${order.filter((key) => key !== productId).map((key) => `<a href="/${key}/docs">${esc(PRODUCT_META[key].name)}</a>`).join('')}
-        </div>
-      </aside>
-      <article class="docs-body">
-        <div class="docs-progress"><span id="docs-progress-bar"></span></div>
-        <header class="docs-head">
-          <div class="eyebrow">文档</div>
-          <h1>${esc(meta.name)} 文档</h1>
-          <p class="muted">${sections.length} 个章节，可直接跳到任意一节，链接带锚点可分享。</p>
-          <div class="row wrap docs-tools">
-            <input id="docs-search" placeholder="在本文中查找" style="max-width:280px">
-            <span class="small faint" id="docs-search-hit"></span>
-            <span class="spacer"></span>
-            <button class="btn sm" id="docs-expand">全部展开</button>
-            <button class="btn sm" id="docs-link">复制本页链接</button>
-          </div>
-        </header>
-        <div class="docs-sections">
-          ${sections.map((section) => `
-            <section class="docs-section" id="${section.id}" data-section="${section.id}">
-              <h2>
-                <span class="docs-index">${String(section.index + 1).padStart(2, '0')}</span>
-                <a class="docs-anchor" href="#${section.id}" title="复制这一节的链接">${esc(section.title)}</a>
-              </h2>
-              <p class="docs-text">${esc(section.text)}</p>
-              <div class="docs-actions">
-                <button class="btn sm ghost" data-copy-section="${section.id}">复制本节</button>
-                <a class="btn sm ghost" href="#top">回到顶部</a>
-              </div>
-            </section>`).join('')}
-        </div>
-        <div class="notice">接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。</div>
-        <nav class="docs-pager">
-          ${previous ? `<a class="pager-card" href="/${previous}/docs"><span class="small faint">上一个产品</span><strong>${esc(PRODUCT_META[previous].name)} 文档</strong></a>` : '<span></span>'}
-          ${next ? `<a class="pager-card right" href="/${next}/docs"><span class="small faint">下一个产品</span><strong>${esc(PRODUCT_META[next].name)} 文档</strong></a>` : '<span></span>'}
-        </nav>
-      </article>
-    </div>`;
-
-    document.title = `${meta.name} 文档 · Infinity.Inc`;
-
-    const tocLinks = [...root.querySelectorAll('[data-toc]')];
-    const sections_ = [...root.querySelectorAll('.docs-section')];
-    const progress = root.querySelector('#docs-progress-bar');
-
-    const spy = () => {
-      const top = root.querySelector('.docs-body').getBoundingClientRect().top;
-      let active = sections_[0];
-      sections_.forEach((section) => {
-        if (section.getBoundingClientRect().top - top <= 80) active = section;
-      });
-      tocLinks.forEach((link) => link.classList.toggle('active', link.dataset.toc === active.id));
-      const body = root.querySelector('.docs-body');
-      const total = body.scrollHeight - body.clientHeight;
-      const done = total > 0 ? (root.scrollTop || document.documentElement.scrollTop) / total : 0;
-      if (progress) progress.style.width = `${Math.min(100, Math.max(0, done * 100))}%`;
-    };
-
-    window.addEventListener('scroll', spy, { passive: true });
-    spy();
-
-    const search = root.querySelector('#docs-search');
-    const hit = root.querySelector('#docs-search-hit');
-    if (search) {
-      search.addEventListener('input', () => {
-        const query = search.value.trim().toLowerCase();
-        let count = 0;
-        sections_.forEach((section) => {
-          const match = !query || section.innerText.toLowerCase().includes(query);
-          section.hidden = !match;
-          if (match) count += 1;
-        });
-        if (hit) hit.textContent = query ? `${count} / ${sections_.length} 节命中` : '';
-      });
-    }
-
-    let expanded = false;
-    const expand = root.querySelector('#docs-expand');
-    if (expand) {
-      expand.addEventListener('click', () => {
-        expanded = !expanded;
-        root.querySelectorAll('.docs-section').forEach((section) => section.classList.toggle('wide', expanded));
-        expand.textContent = expanded ? '恢复悦读宽度' : '全部展开';
-      });
-    }
-
-    const copyLink = root.querySelector('#docs-link');
-    if (copyLink) {
-      copyLink.addEventListener('click', () => {
-        navigator.clipboard.writeText(location.href)
-          .then(() => toast('本页链接已复制', 'ok'))
-          .catch(() => toast(location.href, 'ok'));
-      });
-    }
-
-    root.querySelectorAll('[data-copy-section]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const section = root.querySelector(`#${button.dataset.copySection}`);
-        if (!section) return;
-        const text = `${section.querySelector('h2').innerText.trim()}\n\n${section.querySelector('.docs-text').innerText.trim()}`;
-        navigator.clipboard.writeText(text).then(() => toast('本节已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
-      });
+    renderDocs(root, {
+      eyebrow: '文档',
+      title: `${meta.name} 文档`,
+      lead: esc(meta.lead || ''),
+      back: { href: `/${productId}`, label: meta.name },
+      railTitle: '其他产品',
+      rail: order.filter((key) => key !== productId).map((key) => ({ href: `/${key}/docs`, label: PRODUCT_META[key].name })),
+      footer: '接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。',
+      sections,
     });
-
-    root.querySelectorAll('.docs-anchor').forEach((anchor) => {
-      anchor.addEventListener('click', (event) => {
-        event.preventDefault();
-        const target = root.querySelector(anchor.getAttribute('href'));
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        history.replaceState(null, '', anchor.getAttribute('href'));
-        toast('链接已更新到地址栏', 'ok');
-      });
-    });
-
-    if (location.hash) {
-      const target = root.querySelector(location.hash);
-      if (target) setTimeout(() => target.scrollIntoView({ block: 'start' }), 60);
-    }
   };
 }
 
