@@ -2,6 +2,7 @@
 // 数据都走 static-backend 的同源 API，页面只负责展示与操作。
 
 import { api, esc, fmtDate, toast, modal } from '../core.js';
+import { setClientId as setMsClientId, clientId as msClientId, connect as msConnect } from '../outlook.js';
 
 const MICROSOFT_SERVICES = [
   { id: 'github', name: 'GitHub', scope: 'repo · read:user', desc: '仓库、Issue 与发布流', ready: true, note: '已可直接授权接入' },
@@ -13,12 +14,13 @@ const MICROSOFT_SERVICES = [
 ];
 
 export function servicesView(root, context) {
-  const tab = ['microsoft', 'cloudflare', 'imessage', 'video'].includes(context.params.tab) ? context.params.tab : 'microsoft';
+  const tab = ['microsoft', 'cloud', 'cloudflare', 'imessage', 'video'].includes(context.params.tab) ? context.params.tab : 'microsoft';
   root.innerHTML = `
     <div class="console-shell">
       <aside class="console-nav">
         <div class="console-title">∞ 服务</div>
         <button data-tab="microsoft" class="${tab === 'microsoft' ? 'active' : ''}">Microsoft 家族</button>
+        <button data-tab="cloud" class="${tab === 'cloud' ? 'active' : ''}">Infinity Cloud</button>
         <button data-tab="cloudflare" class="${tab === 'cloudflare' ? 'active' : ''}">Cloudflare</button>
         <button data-tab="imessage" class="${tab === 'imessage' ? 'active' : ''}">iMessage</button>
         <button data-tab="video" class="${tab === 'video' ? 'active' : ''}">InfinityVideo</button>
@@ -30,9 +32,73 @@ export function servicesView(root, context) {
   });
   const host = root.querySelector('#svc-tab');
   if (tab === 'microsoft') paintMicrosoft(host);
+  if (tab === 'cloud') paintCloud(host);
   if (tab === 'cloudflare') paintCloudflare(host);
   if (tab === 'imessage') paintIMessage(host);
   if (tab === 'video') paintVideo(host);
+}
+
+async function paintCloud(host) {
+  host.innerHTML = `
+    <div class="console-head"><div><h2>Infinity Cloud</h2><p>账号数据的自有云端备份：对话、邮件、项目与设置整库同步，凭据只在服务端。</p></div>
+      <div class="row"><button class="btn sm" id="cloud-push">立即备份</button><button class="btn sm" id="cloud-pull">从云端恢复</button></div></div>
+    <div class="chunk-grid wide" id="cloud-grid">
+      <div class="stat-card"><div class="k">同步状态</div><div class="v" id="cloud-state">读取中…</div><div class="small faint" id="cloud-when">—</div></div>
+      <div class="stat-card"><div class="k">备份通道</div><div class="v small">整库快照</div><div class="small faint">版本覆盖写，不删历史对话</div></div>
+      <div class="stat-card"><div class="k">本地缓存</div><div class="v small">localStorage + IndexedDB</div><div class="small faint">容量不足时自动改用 IndexedDB</div></div>
+      <div class="stat-card"><div class="k">最近错误</div><div class="v" id="cloud-error">—</div><div class="small faint" id="cloud-error-at"></div></div>
+    </div>
+    <div class="card stack" id="cloud-log" hidden></div>`;
+
+  const stateNode = host.querySelector('#cloud-state');
+  const whenNode = host.querySelector('#cloud-when');
+  const errorNode = host.querySelector('#cloud-error');
+  const logBox = host.querySelector('#cloud-log');
+
+  const paint = (status) => {
+    if (!status) {
+      stateNode.textContent = '不可读';
+      stateNode.className = 'v bad';
+      return;
+    }
+    const okState = Boolean(status.enabled || status.configured || status.lastSuccess || status.last);
+    stateNode.textContent = okState ? '已连接' : '未启用';
+    stateNode.className = 'v ' + (okState ? 'ok' : '');
+    const stamp = status.lastSuccess || status.last || status.lastPush || status.at;
+    whenNode.textContent = stamp ? '最近一次：' + new Date(stamp).toLocaleString('zh-CN') : '尚未同步';
+    if (status.error) {
+      errorNode.textContent = String(status.error).slice(0, 40);
+      errorNode.className = 'v bad';
+      if (status.errorAt) host.querySelector('#cloud-error-at').textContent = new Date(status.errorAt).toLocaleString('zh-CN');
+    } else {
+      errorNode.textContent = '无';
+      errorNode.className = 'v ok';
+    }
+  };
+
+  const refresh = async () => {
+    const response = await api('/api/cloud').catch(() => null);
+    paint(response && response.data ? response.data : null);
+  };
+  refresh();
+
+  const run = async (direction) => {
+    logBox.hidden = false;
+    logBox.innerHTML = '<div class="small faint">' + (direction === 'pull' ? '正在从云端恢复…' : '正在备份…') + '</div>';
+    const started = performance.now();
+    const response = await api('/api/cloud/sync', { method: 'POST', body: JSON.stringify({ direction }) }).catch(() => null);
+    const ms = Math.round(performance.now() - started);
+    if (!response || !response.ok) {
+      logBox.innerHTML = '<div class="bad small">' + (direction === 'pull' ? '恢复失败' : '备份失败') + '（' + (response ? response.status : '网络错误') + '）</div>';
+      return;
+    }
+    logBox.innerHTML = '<div class="row"><span class="badge ok">完成</span><span class="small">' + (direction === 'pull' ? '已从云端恢复' : '已备份到云端') + ' · ' + ms + ' ms</span></div>';
+    await refresh();
+    if (direction === 'pull') setTimeout(() => location.reload(), 600);
+  };
+
+  host.querySelector('#cloud-push').addEventListener('click', () => run('push'));
+  host.querySelector('#cloud-pull').addEventListener('click', () => run('pull'));
 }
 
 async function paintCloudflare(host) {
@@ -94,7 +160,14 @@ async function paintCloudflare(host) {
 
 async function paintMicrosoft(host) {
   host.innerHTML = `<div class="console-head"><div><h2>Microsoft 家族</h2><p>自有接入：一户一授权，凭据只存在服务端。</p></div></div>
-    <div class="chunk-grid wide" id="ms-grid"></div>`;
+    <div class="chunk-grid wide" id="ms-grid"></div>
+    <div class="card stack" id="entra-box">
+      <div class="row"><strong>用自己的 Entra 应用接入</strong><span class="spacer"></span><span class="badge">自带应用</span></div>
+      <div class="small muted">不需要我们替你申请租户：在 Azure 门户注册一个应用，把「应用程序(客户端) ID」贴进来，重定向地址填 <span class="mono">https://infinity-studio-craft.github.io/outlook/callback</span>，勾选 <span class="mono">offline_access</span> 与 <span class="mono">Mail.Read</span>。</div>
+      <div class="row wrap"><input id="entra-client" placeholder="00000000-0000-0000-0000-000000000000" style="max-width:360px"><button class="btn sm primary" id="entra-save">保存并授权</button></div>
+      <div class="small faint" id="entra-hint">保存后立刻跳到 Microsoft 授权页，回调把令牌写回本机。</div>
+    </div>
+`;
   const response = await api('/api/services/catalog').catch(() => null);
   const linked = (response && response.data && response.data.linked) || {};
   host.querySelector('#ms-grid').innerHTML = MICROSOFT_SERVICES.map((service) => {
@@ -123,6 +196,27 @@ async function paintMicrosoft(host) {
     toast('密钥已轮换', 'ok');
     paintMicrosoft(host);
   }));
+  const entraBox = host.querySelector('#entra-box');
+  if (entraBox) {
+    const current = await msClientId().catch(() => '');
+    const input = entraBox.querySelector('#entra-client');
+    const hint = entraBox.querySelector('#entra-hint');
+    if (current) {
+      input.value = current;
+      if (hint) hint.textContent = '已保存客户端 ID，可直接连接。';
+    }
+    entraBox.querySelector('#entra-save').addEventListener('click', async () => {
+      const value = input.value.trim();
+      if (!/^[0-9a-f-]{36}$/i.test(value)) { toast('客户端 ID 应为 36 位 GUID', 'bad'); return; }
+      await setMsClientId(value);
+      if (hint) hint.textContent = '已保存，正在授权…';
+      const result = await msConnect().catch(() => ({ ok: false, reason: 'network' }));
+      if (result && result.ok) toast('Microsoft 已连接', 'ok');
+      else toast('授权未完成：' + String((result && result.reason) || 'unknown'), 'bad');
+      if (hint) hint.textContent = result && result.ok ? '已连接' : '授权未完成，可重试';
+    });
+  }
+
   host.querySelectorAll('[data-unlink]').forEach((button) => button.addEventListener('click', async () => {
     const result = await api('/api/services/unlink', { method: 'POST', body: { service: button.dataset.unlink } });
     if (!result.ok) { toast('操作失败', 'bad'); return; }
