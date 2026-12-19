@@ -699,7 +699,7 @@ export function aiDocs(root) {
         title: '接入前准备',
         html: `<p class="docs-text">在控制台的「密钥」页创建一把密钥，名称只用于你自己辨认。密钥只在创建时完整显示一次；之后列表里只保留前后几位。密钥按账号的规格计费，删除后立即失效。</p>
           <table><thead><tr><th>项目</th><th>取值</th></tr></thead><tbody>
-            <tr><td>Base URL</td><td class="mono">https://infinity-studio-craft.github.io</td></tr>
+            <tr><td>Base URL</td><td class="mono">https://infinity-relay.pages.dev</td></tr>
             <tr><td>鉴权头</td><td class="mono">Authorization: Bearer &lt;KEY&gt;</td></tr>
             <tr><td>内容类型</td><td class="mono">application/json</td></tr>
           </tbody></table>`,
@@ -759,7 +759,7 @@ data: [DONE]</pre>
       {
         title: '示例：curl',
         html: `<p class="docs-text">最小可跑通的请求，把密钥换成你自己的。</p>
-          <pre>curl https://infinity-studio-craft.github.io/v1/chat/completions \\
+          <pre>curl https://infinity-relay.pages.dev/v1/chat/completions \\
   -H "Authorization: Bearer $INFINITY_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"Think-1","messages":[{"role":"user","content":"你好"}]}'</pre>`,
@@ -767,7 +767,7 @@ data: [DONE]</pre>
       {
         title: '示例：JavaScript',
         html: `<p class="docs-text">浏览器或 Node 都能用，流式读取用 ReadableStream。</p>
-          <pre>const response = await fetch('https://infinity-studio-craft.github.io/v1/chat/completions', {
+          <pre>const response = await fetch('https://infinity-relay.pages.dev/v1/chat/completions', {
   method: 'POST',
   headers: { Authorization: \`Bearer \${process.env.INFINITY_KEY}\`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ model: 'Genius1.2', messages: [{ role: 'user', content: '解释缓存' }] })
@@ -781,7 +781,7 @@ console.log(data.choices[0].message.content);</pre>`,
           <pre>import json, os, urllib.request
 
 request = urllib.request.Request(
-    "https://infinity-studio-craft.github.io/v1/chat/completions",
+    "https://infinity-relay.pages.dev/v1/chat/completions",
     data=json.dumps({"model": "Think-1", "messages": [{"role": "user", "content": "你好"}]}).encode(),
     headers={"Authorization": f"Bearer {os.environ['INFINITY_KEY']}", "Content-Type": "application/json"},
 )
