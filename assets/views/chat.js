@@ -89,6 +89,127 @@ function paintSharedView(root, shared) {
   });
 }
 
+
+
+function scrollPrefs() {
+  try {
+    const raw = localStorage.getItem('infinity.chat.scroll');
+    if (raw === 'manual') return 'manual';
+  } catch { /* 忽略 */ }
+  return 'follow';
+}
+
+function setScrollPrefs(value) {
+  try { localStorage.setItem('infinity.chat.scroll', value); } catch { /* 忽略 */ }
+}
+
+function languageOf(code) {
+  const match = String(code.className || '').match(/language-([\w-]+)/);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function runnableKind(language) {
+  if (language === 'html' || language === 'htm') return 'html';
+  if (language === 'js' || language === 'javascript' || language === 'mjs') return 'js';
+  if (language === 'css') return 'css';
+  return '';
+}
+
+function runnerDocument(source, kind) {
+  const nl = String.fromCharCode(10);
+  if (kind === 'html') return source;
+  if (kind === 'css') {
+    return ['<!doctype html><meta charset="utf-8"><style>', source, '</style>',
+      '<body style="font:15px system-ui;padding:16px"><h1>样式预览</h1><p>这段 CSS 应用在示例结构上的效果。</p><button>按钮</button><input placeholder="输入框">'].join(nl);
+  }
+  return [
+    '<!doctype html><meta charset="utf-8">',
+    '<body style="font:13px ui-monospace;margin:0;padding:12px">',
+    '<pre id="out" style="white-space:pre-wrap;margin:0"></pre>',
+    '<script>',
+    'const out = document.getElementById("out");',
+    'const write = (value) => { out.textContent += value + String.fromCharCode(10); };',
+    'const log = (...args) => write(args.map((item) => { try { return typeof item === "object" ? JSON.stringify(item) : String(item); } catch { return String(item); } }).join(" "));',
+    'const native = console.log.bind(console); console.log = log; console.error = log; console.warn = log;',
+    'try { const result = eval(' + JSON.stringify(source) + '); if (result !== undefined) log(result); } catch (error) { write("错误: " + (error && error.message ? error.message : error)); }',
+    '</scr' + 'ipt>',
+  ].join(nl);
+}
+
+function runInSandbox(source, language) {
+  const kind = runnableKind(language);
+  if (!kind) return false;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.style.cssText = 'position:fixed;inset:10% 6% auto 6%;height:66vh;width:88%;z-index:9999;border:1px solid var(--line,#dbe3f5);border-radius:12px;background:#fff;box-shadow:0 20px 60px rgba(0,0,0,.35)';
+  const close = document.createElement('button');
+  close.textContent = '关闭运行窗口';
+  close.className = 'btn sm';
+  close.style.cssText = 'position:fixed;right:7%;top:calc(10% - 40px);z-index:10000';
+  const dispose = () => { frame.remove(); close.remove(); };
+  close.addEventListener('click', dispose);
+  frame.srcdoc = runnerDocument(source, kind);
+  document.body.appendChild(frame);
+  document.body.appendChild(close);
+  return true;
+}
+
+function decorateCodeBlocks(scope) {
+  scope.querySelectorAll('pre').forEach((pre) => {
+    if (pre.dataset.toolbar === '1') return;
+    pre.dataset.toolbar = '1';
+    const code = pre.querySelector('code') || pre;
+    const language = languageOf(code);
+    const source = code.innerText;
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    bar.innerHTML = '<span class="code-lang">' + esc(language || 'code') + '</span><span class="spacer"></span>';
+
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'code-btn';
+    copy.textContent = '复制';
+    copy.addEventListener('click', () => {
+      navigator.clipboard.writeText(source)
+        .then(() => { copy.textContent = '已复制'; setTimeout(() => { copy.textContent = '复制'; }, 1200); })
+        .catch(() => toast('复制失败', 'bad'));
+    });
+    bar.appendChild(copy);
+
+    const extMap = { python: 'py', javascript: 'js', js: 'js', typescript: 'ts', html: 'html', css: 'css', json: 'json', bash: 'sh', sh: 'sh', shell: 'sh' };
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'code-btn';
+    download.textContent = '下载';
+    download.addEventListener('click', () => {
+      const blob = new Blob([source], { type: 'text/plain;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'infinity-snippet.' + (extMap[language] || 'txt');
+      link.click();
+      toast('已下载', 'ok');
+    });
+    bar.appendChild(download);
+
+    if (runnableKind(language)) {
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'code-btn primary';
+      run.textContent = '运行';
+      run.addEventListener('click', () => {
+        if (!runInSandbox(source, language)) toast('这段代码不能直接运行', 'bad');
+      });
+      bar.appendChild(run);
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block';
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(bar);
+    wrap.appendChild(pre);
+  });
+}
+
 export function chatView(root, context) {
   const shared = readShareFromLocation();
   if (shared) {
@@ -105,6 +226,7 @@ export function chatView(root, context) {
       <div class="chat-toolbar">
         <select id="model"></select>
         <select id="thinking"></select>
+        <button class="btn sm" id="follow-toggle" title="自动跟随输出">跟随</button>
         <span class="spacer"></span>
         <span class="small faint" id="upstream-hint"></span>
       </div>
@@ -146,6 +268,58 @@ export function chatView(root, context) {
     });
   };
 
+
+  const stage = root.querySelector('#thread');
+  let follow = scrollPrefs() === 'follow';
+  const jump = document.createElement('button');
+  jump.type = 'button';
+  jump.className = 'chat-jump';
+  jump.title = '回到底部';
+  jump.textContent = '↓';
+  jump.hidden = true;
+  root.querySelector('.chat-main').appendChild(jump);
+
+  const nearBottom = () => stage.scrollHeight - stage.scrollTop - stage.clientHeight < 80;
+
+  const applyScroll = () => {
+    if (!follow) {
+      jump.hidden = nearBottom();
+      return;
+    }
+    stage.scrollTop = stage.scrollHeight;
+    jump.hidden = true;
+  };
+
+  stage.addEventListener('scroll', () => {
+    jump.hidden = nearBottom();
+    if (!nearBottom() && follow) {
+      follow = false;
+      setScrollPrefs('manual');
+      const toggle = root.querySelector('#follow-toggle');
+      if (toggle) toggle.classList.remove('on');
+    }
+  }, { passive: true });
+
+  const followToggle = root.querySelector('#follow-toggle');
+  if (followToggle) {
+    if (follow) followToggle.classList.add('on');
+    followToggle.addEventListener('click', () => {
+      follow = !follow;
+      setScrollPrefs(follow ? 'follow' : 'manual');
+      followToggle.classList.toggle('on', follow);
+      if (follow) applyScroll();
+    });
+  }
+
+  jump.addEventListener('click', () => {
+    follow = true;
+    setScrollPrefs('follow');
+    const toggle = root.querySelector('#follow-toggle');
+    if (toggle) toggle.classList.add('on');
+    stage.scrollTop = stage.scrollHeight;
+    jump.hidden = true;
+  });
+
   const paintMessages = () => {
     const dock = root.querySelector('#dock');
     if (dock) dock.hidden = state.messages.length === 0;
@@ -173,7 +347,8 @@ export function chatView(root, context) {
         </div>
       </div>`;
     }).join('');
-    thread.scrollTop = thread.scrollHeight;
+    decorateCodeBlocks(thread);
+    applyScroll();
   };
 
   const paintUsage = () => {

@@ -2887,3 +2887,15 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .mail-empty-mark { font-size: 34px; opacity: .25; }
 .mail-empty p { max-width: 260px; margin: 0; }
 .mail-empty .btn { margin-top: 8px; }
+
+/* 对话：代码块工具条、回到底部、跟随开关 */
+.code-block { position: relative; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--layer-2); }
+.code-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--layer); }
+.code-lang { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.code-btn { border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.code-btn:hover { background: var(--layer-3); color: var(--text); }
+.code-btn.primary { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+.code-block pre { margin: 0; border: none; border-radius: 0; background: transparent; }
+.chat-jump { position: sticky; bottom: 18px; margin-left: auto; margin-right: 12px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--layer); color: var(--text); box-shadow: var(--shadow); cursor: pointer; display: grid; place-items: center; font-size: 16px; z-index: 5; }
+.chat-jump:hover { border-color: var(--accent); color: var(--accent); }
+#follow-toggle.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }

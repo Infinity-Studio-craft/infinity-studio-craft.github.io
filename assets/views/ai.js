@@ -201,37 +201,30 @@ function paintUpstream(host) {
   const card = document.createElement('div');
   card.className = 'card stack';
   card.style.marginTop = '14px';
-  card.innerHTML = `<div class="row"><h3 style="margin:0">托管模型</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
-    <div class="small muted" id="hosted-text">模型由 Infinity 服务端托管，无需填写任何密钥。</div>
-    <div id="hosted-models" class="row wrap" style="gap:6px"></div>
+  card.innerHTML = `<div class="row"><h3 style="margin:0">模型服务</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
+    <div class="small muted" id="hosted-text">模型全部由 Infinity 服务端提供，客户端不需要任何密钥。</div>
+    <div class="row wrap" id="hosted-models" style="gap:6px"></div>
   </div>`;
   host.appendChild(card);
 
   const stateBadge = card.querySelector('#hosted-state');
   const text = card.querySelector('#hosted-text');
   const list = card.querySelector('#hosted-models');
-  const paint = async (force) => {
-    if (force) api('/api/ai/upstream', { method: 'GET' });
+  const paint = async () => {
     const response = await api('/api/ai/upstream').catch(() => null);
-    const data = (response && response.ok && response.data) || { configured: false, reach: 'fail' };
-    if (data.reach === 'ok' && data.configured) {
-      stateBadge.className = 'badge ok';
-      stateBadge.textContent = '已连接';
-      text.textContent = `上游 ${data.provider || 'vibex'}${data.model ? ` · ${data.model}` : ''}${data.baseUrl ? ` · ${data.baseUrl}` : ''}`;
-    } else if (data.reach === 'ok') {
-      stateBadge.className = 'badge';
-      stateBadge.textContent = '未启用';
-      text.textContent = '中转已连通，但服务端还没有配置上游令牌，对话由本地引擎生成。';
-    } else {
-      stateBadge.className = 'badge bad';
-      stateBadge.textContent = '中转不可达';
-      text.textContent = `无法连接 ${data.relay || '中转服务'}${data.note ? `（${data.note}）` : ''}，对话由本地引擎生成。`;
-    }
-    const models = data.models || [];
-    list.innerHTML = models.length ? models.map((name) => `<span class="badge">${esc(name)}</span>`).join('') : '';
+    const data = (response && response.ok && response.data) || { reach: 'fail' };
+    const ready = data.reach === 'ok';
+    stateBadge.className = 'badge ' + (ready ? 'ok' : 'bad');
+    stateBadge.textContent = ready ? '已连接' : '连接中';
+    text.textContent = ready
+      ? '模型全部由 Infinity 服务端提供，调用计入你的账号用量。'
+      : '暂时连不上服务端，稍后会自动重试；这期间对话不可用，本地数据不受影响。';
+    const catalog = sessionModels();
+    list.innerHTML = catalog.slice(0, 8).map((model) => `<span class="badge mono">${esc(model.id)}</span>`).join('')
+      + (catalog.length > 8 ? `<span class="badge">+${catalog.length - 8}</span>` : '');
   };
 
-  paint(false);
+  paint();
 }
 
 function paintRedeemCodes(host) {

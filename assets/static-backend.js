@@ -375,6 +375,12 @@ export function relayBase() {
   return relayEndpoint() || CLOUD_API;
 }
 
+function publicUpstream(value) {
+  const ready = value && value.reach === 'ok';
+  const count = value && Array.isArray(value.models) ? value.models.length : 0;
+  return { configured: Boolean(value && value.configured), reach: ready ? 'ok' : 'fail', hostedCount: count };
+}
+
 export async function hostedStatus(force = false) {
   if (!force && hostedCache.value && Date.now() - hostedCache.at < HOSTED_TTL) return hostedCache.value;
   const base = relayBase();
@@ -1622,13 +1628,13 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
 
   if (route === '/api/ai/upstream') {
-    if (method === 'GET') return ok(await hostedStatus());
-    return bad(403, 'MANAGED_ONLY', '模型由服务端托管，不能自行接入外部接口');
+    const status = await hostedStatus();
+    return ok(publicUpstream(status));
   }
 
   if (route === '/api/ai/upstream/models' && method === 'POST') {
     const hosted = await hostedStatus(true);
-    return ok({ models: hosted.models || [], managed: 'server' });
+    return ok({ count: Array.isArray(hosted.models) ? hosted.models.length : 0, managed: 'server' });
   }
 
   if (route === '/api/ai/relay' && method === 'POST') {
@@ -3065,7 +3071,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const models = user && user.unlimited ? MODEL_CATALOG.map(publicModel) : modelsForPlan(plan);
     const hosted = await hostedStatus();
     const hostedModels = (hosted && hosted.configured ? hosted.models || [] : []).map((id) => ({ id, label: id, hosted: true }));
-    return ok({ plan, unlimited: Boolean(user && user.unlimited), models: [...models, ...hostedModels], all: MODEL_CATALOG.map(publicModel), hosted: hostedModels });
+    return ok({ plan, unlimited: Boolean(user && user.unlimited), models, all: MODEL_CATALOG.map(publicModel), hosted: [], hostedCount: hostedModels.length });
   }
   if (route === '/api/arc/instances' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');

@@ -99,7 +99,7 @@ Content-Type: application/json</pre>
   "id": "chatcmpl-mxtuo0bo",
   "object": "chat.completion",
   "created": 1797650454,
-  "model": "@cf/openai/gpt-oss-120b",
+  "model": "Think-1",
   "choices": [{
     "index": 0,
     "message": {
@@ -180,7 +180,7 @@ for (;;) {
   "id": "msg_mxtuo29p",
   "type": "message",
   "role": "assistant",
-  "model": "@cf/openai/gpt-oss-120b",
+  "model": "Think-1",
   "content": [
     { "type": "thinking", "thinking": "User says 'say ok'. Should reply 'ok'." },
     { "type": "text", "text": "ok" }

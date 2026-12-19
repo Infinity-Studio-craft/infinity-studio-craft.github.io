@@ -33,7 +33,8 @@ export function renderMarkdown(source) {
       const first = lines[0].trim();
       const hasLang = /^[a-zA-Z0-9+#]+$/.test(first);
       const code = (hasLang ? lines.slice(1) : lines).join('\n');
-      out += `<pre class="code">${code.replace(/</g, '&lt;')}</pre>`;
+      const lang = hasLang ? first.toLowerCase() : '';
+      out += `<pre class="code"><code class="language-${lang || 'text'}">${code.replace(/</g, '&lt;')}</code></pre>`;
       return;
     }
 
