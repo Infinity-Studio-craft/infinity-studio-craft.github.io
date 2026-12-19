@@ -1,4 +1,4 @@
-// 文档骨架：目录、锚点、进度、页内查找、代码块复制。所有产品文档共用同一套阅读体验。
+// 文档骨架：一次只显示一章，侧栏列出全部章节，带上一章/下一章、锚点与页内查找。
 
 import { esc, toast } from '../core.js';
 
@@ -10,8 +10,8 @@ function slugify(title, index) {
   return `${index + 1}-${base || 'section'}`;
 }
 
-function decorateCodeBlocks(host) {
-  host.querySelectorAll('.docs-section pre').forEach((pre) => {
+function decorateCodeBlocks(scope) {
+  scope.querySelectorAll('pre').forEach((pre) => {
     if (pre.dataset.ready === '1') return;
     pre.dataset.ready = '1';
     const wrap = document.createElement('div');
@@ -44,9 +44,10 @@ export function renderDocs(root, config) {
     <div class="docs-shell">
       <aside class="docs-rail">
         ${config.back ? `<a class="btn sm ghost" href="${esc(config.back.href)}">← ${esc(config.back.label)}</a>` : ''}
-        <div class="docs-rail-title">本页目录</div>
+        <input id="docs-search" placeholder="搜索章节" class="docs-search">
+        <div class="docs-rail-title">${sections.length} 章</div>
         <nav class="docs-toc">
-          ${sections.map((section) => `<a href="#${section.id}" data-toc="${section.id}"><span class="docs-toc-index">${String(section.index + 1).padStart(2, '0')}</span>${esc(section.title)}</a>`).join('')}
+          ${sections.map((section) => `<a href="#${section.id}" data-toc="${section.id}"><span class="docs-toc-index">${String(section.index + 1).padStart(2, '0')}</span><span class="docs-toc-text">${esc(section.title)}</span></a>`).join('')}
         </nav>
         ${rail.length ? `<div class="docs-rail-title">${esc(config.railTitle || '其他页面')}</div><div class="docs-rail-links">${rail.map((item) => `<a href="${esc(item.href)}">${esc(item.label)}</a>`).join('')}</div>` : ''}
       </aside>
@@ -57,92 +58,107 @@ export function renderDocs(root, config) {
           <h1>${esc(config.title)}</h1>
           ${config.lead ? `<p class="muted">${config.lead}</p>` : ''}
           <div class="row wrap docs-tools">
-            <input id="docs-search" placeholder="在本文中查找" style="max-width:280px">
-            <span class="small faint" id="docs-search-hit"></span>
+            <span class="small faint" id="docs-position"></span>
             <span class="spacer"></span>
-            <button class="btn sm" id="docs-link">复制本页链接</button>
+            <button class="btn sm" id="docs-link">复制本章链接</button>
           </div>
         </header>
-        <div class="docs-sections">
-          ${sections.map((section) => `
-            <section class="docs-section" id="${section.id}" data-section="${section.id}">
-              <h2><span class="docs-index">${String(section.index + 1).padStart(2, '0')}</span><a class="docs-anchor" href="#${section.id}">${esc(section.title)}</a></h2>
-              ${section.html}
-              <div class="docs-actions"><button class="btn sm ghost" data-copy-section="${section.id}">复制本节</button><a class="btn sm ghost" href="#top">回到顶部</a></div>
-            </section>`).join('')}
-        </div>
+        <div class="docs-stage" id="docs-stage"></div>
+        <nav class="docs-pager">
+          <button class="btn sm" id="docs-prev">← 上一章</button>
+          <span class="small faint" id="docs-pager-label"></span>
+          <button class="btn sm primary" id="docs-next">下一章 →</button>
+        </nav>
         ${config.footer ? `<div class="notice">${config.footer}</div>` : ''}
       </article>
     </div>`;
 
   document.title = `${config.title} · Infinity.Inc`;
 
+  const stage = root.querySelector('#docs-stage');
   const tocLinks = [...root.querySelectorAll('[data-toc]')];
-  const parts = [...root.querySelectorAll('.docs-section')];
-  const progress = root.querySelector('#docs-progress-bar');
+  const position = root.querySelector('#docs-position');
+  const pagerLabel = root.querySelector('#docs-pager-label');
+  const prevBtn = root.querySelector('#docs-prev');
+  const nextBtn = root.querySelector('#docs-next');
+  let current = 0;
 
-  const spy = () => {
-    let active = parts[0];
-    parts.forEach((section) => {
-      if (section.getBoundingClientRect().top <= 120) active = section;
+  const paintChapter = (index) => {
+    const section = sections[index];
+    if (!section) return;
+    current = index;
+    stage.innerHTML = `
+      <section class="docs-section" id="${section.id}">
+        <div class="docs-chapter-head">
+          <span class="docs-chapter-index">第 ${index + 1} 章 / 共 ${sections.length} 章</span>
+          <h2>${esc(section.title)}</h2>
+        </div>
+        <div class="docs-chapter-body">${section.html}</div>
+        <div class="docs-actions">
+          <button class="btn sm ghost" id="copy-chapter">复制本章</button>
+          <span class="spacer"></span>
+          <span class="small faint">${section.html.replace(/<[^>]+>/g, '').trim().length} 字</span>
+        </div>
+      </section>`;
+    tocLinks.forEach((link, i) => {
+      link.classList.toggle('active', i === index);
+      link.classList.toggle('visited', i < index);
     });
-    tocLinks.forEach((link) => link.classList.toggle('active', active && link.dataset.toc === active.id));
-    if (progress) {
-      const body = root.querySelector('.docs-body');
-      const total = body ? body.scrollHeight - window.innerHeight : 0;
-      const done = total > 0 ? Math.min(1, Math.max(0, document.documentElement.scrollTop / total)) : 0;
-      progress.style.width = `${Math.round(done * 100)}%`;
+    if (position) position.textContent = `${index + 1} / ${sections.length}`;
+    if (pagerLabel) pagerLabel.textContent = section.title;
+    if (prevBtn) prevBtn.disabled = index === 0;
+    if (nextBtn) nextBtn.disabled = index === sections.length - 1;
+    history.replaceState(null, '', '#' + section.id);
+    root.querySelector('.docs-body').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const copy = stage.querySelector('#copy-chapter');
+    if (copy) {
+      copy.addEventListener('click', () => {
+        const text = `${section.title}\n\n${stage.innerText.trim()}`;
+        navigator.clipboard.writeText(text).then(() => toast('本章已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      });
     }
+    decorateCodeBlocks(stage);
   };
-  window.addEventListener('scroll', spy, { passive: true });
-  spy();
+
+  tocLinks.forEach((link, index) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      paintChapter(index);
+    });
+  });
+
+  if (prevBtn) prevBtn.addEventListener('click', () => paintChapter(Math.max(0, current - 1)));
+  if (nextBtn) nextBtn.addEventListener('click', () => paintChapter(Math.min(sections.length - 1, current + 1)));
+
+  document.addEventListener('keydown', (event) => {
+    if (event.target && /input|textarea/i.test(event.target.tagName)) return;
+    if (event.key === 'ArrowRight' && current < sections.length - 1) paintChapter(current + 1);
+    if (event.key === 'ArrowLeft' && current > 0) paintChapter(current - 1);
+  });
 
   const search = root.querySelector('#docs-search');
-  const hit = root.querySelector('#docs-search-hit');
-  if (search && hit) {
+  if (search) {
     search.addEventListener('input', () => {
       const query = search.value.trim().toLowerCase();
-      let count = 0;
-      parts.forEach((section) => {
-        const match = !query || section.innerText.toLowerCase().includes(query);
-        section.hidden = !match;
-        if (match) count += 1;
+      let hits = 0;
+      tocLinks.forEach((link, index) => {
+        const section = sections[index];
+        const match = !query || (section.title + section.html).toLowerCase().includes(query);
+        link.hidden = !match;
+        if (match) hits += 1;
       });
-      hit.textContent = query ? `${count} / ${parts.length} 节命中` : '';
+      if (query && hits === 0) toast('没有匹配的章节', 'bad');
     });
   }
 
   const copyLink = root.querySelector('#docs-link');
   if (copyLink) {
     copyLink.addEventListener('click', () => {
-      navigator.clipboard.writeText(location.href)
-        .then(() => toast('本页链接已复制', 'ok'))
-        .catch(() => toast(location.href, 'ok'));
+      const url = location.origin + location.pathname + '#' + sections[current].id;
+      navigator.clipboard.writeText(url).then(() => toast('本章链接已复制', 'ok')).catch(() => toast(url, 'ok'));
     });
   }
 
-  root.querySelectorAll('[data-copy-section]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const section = root.querySelector(`#${button.dataset.copySection}`);
-      if (!section) return;
-      const text = `${section.querySelector('h2').innerText.trim()}\n\n${section.innerText.trim()}`;
-      navigator.clipboard.writeText(text).then(() => toast('本节已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
-    });
-  });
-
-  root.querySelectorAll('.docs-anchor').forEach((anchor) => {
-    anchor.addEventListener('click', (event) => {
-      event.preventDefault();
-      const target = root.querySelector(`#${anchor.getAttribute('href').slice(1)}`);
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      history.replaceState(null, '', anchor.getAttribute('href'));
-    });
-  });
-
-  decorateCodeBlocks(root);
-
-  if (location.hash) {
-    const target = root.querySelector(location.hash);
-    if (target) setTimeout(() => target.scrollIntoView({ block: 'start' }), 60);
-  }
+  const startIndex = Math.max(0, sections.findIndex((section) => '#' + section.id === location.hash));
+  paintChapter(startIndex);
 }

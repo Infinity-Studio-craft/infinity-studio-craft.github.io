@@ -2996,6 +2996,23 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === imChannel[1]);
     if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    if (method === 'DELETE') {
+      db.imessage.channels = db.imessage.channels.filter((item) => item.id !== imChannel[1]);
+      save();
+      return ok({ removed: true });
+    }
+    return ok({ channel });
+  }
+  const isRenameRoute = route.startsWith("/api/imessage/channels/") && route.endsWith("/rename");
+  if (isRenameRoute && method === "POST") {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const renameId = route.slice("/api/imessage/channels/".length, -"/rename".length);
+    const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === renameId);
+    if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    const name = String(body.name || '').trim().slice(0, 30);
+    if (!name) return bad(422, 'EMPTY_NAME', '频道名不能为空');
+    channel.name = name;
+    save();
     return ok({ channel });
   }
   const imMessages = /^\/api\/imessage\/channels\/([A-Za-z0-9_]+)\/messages$/.exec(route);

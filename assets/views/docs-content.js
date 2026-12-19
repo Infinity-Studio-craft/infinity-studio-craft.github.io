@@ -1,6 +1,11 @@
 // InfinityAI 接口文档正文。全部内容对应已实现的端点与行为，示例可直接复制执行。
 
 import { MODELS } from '../catalog-data.js';
+import { DOC_EXTRA } from './docs-extra.js';
+import { DOC_EXTRA_2 } from './docs-extra2.js';
+import { DOC_EXTRA_3 } from './docs-extra3.js';
+import { DOC_EXTRA_4 } from './docs-extra4.js';
+import { DOC_EXTRA_5 } from './docs-extra5.js';
 
 const modelRows = () => MODELS.map((model) => `<tr>
   <td class="mono">${model.id}</td>
@@ -402,3 +407,16 @@ curl https://infinity-relay.pages.dev/api/ai/status
       <p class="docs-text">接口形状向后兼容：新增字段不会破坏旧客户端，删除字段会先在一个大版本里标注废弃。</p>`,
   },
 ];
+
+for (const section of AI_DOC_SECTIONS) {
+  const extra = DOC_EXTRA[section.title];
+  if (extra) section.html += extra;
+  const extra2 = DOC_EXTRA_2[section.title];
+  if (extra2) section.html += extra2;
+  const extra3 = DOC_EXTRA_3[section.title];
+  if (extra3) section.html += extra3;
+  const extra4 = DOC_EXTRA_4[section.title];
+  if (extra4) section.html += extra4;
+  const extra5 = DOC_EXTRA_5[section.title];
+  if (extra5) section.html += extra5;
+}

@@ -225,24 +225,44 @@ async function paintMicrosoft(host) {
 }
 
 async function paintIMessage(host) {
-  host.innerHTML = `<div class="console-head"><div><h2>iMessage</h2><p>站内公开聊天：频道、消息与成员。</p></div><button class="btn primary sm" id="im-new">新建频道</button></div>
-    <div class="grid" style="grid-template-columns:220px minmax(0,1fr);gap:14px">
-      <div class="card stack" id="im-channels" style="align-self:start"></div>
-      <div class="card stack"><div class="row"><strong id="im-title">选择一个频道</strong><span class="spacer"></span><span class="small faint" id="im-count"></span></div>
-        <div id="im-thread" style="max-height:420px;overflow:auto;display:grid;gap:8px"></div>
-        <div class="row"><input id="im-input" placeholder="发一条消息" style="flex:1"><button class="btn primary sm" id="im-send">发送</button></div>
+  host.innerHTML = `<div class="console-head"><div><h2>iMessage</h2><p>站内公开聊天：频道、消息与成员，消息存在你自己的账号库里。</p></div>
+    <div class="row"><input id="im-search" placeholder="搜索频道" style="max-width:180px"><button class="btn primary sm" id="im-new">新建频道</button></div></div>
+    <div class="grid im-shell">
+      <div class="card stack im-channels" id="im-channels" style="align-self:start"></div>
+      <div class="card stack im-room">
+        <div class="row"><strong id="im-title">选择一个频道</strong><span class="spacer"></span><span class="small faint" id="im-count"></span>
+          <button class="btn sm ghost" id="im-rename" hidden>重命名</button>
+          <button class="btn sm danger" id="im-delete" hidden>删除频道</button>
+        </div>
+        <div id="im-thread" class="im-thread"></div>
+        <div class="row"><input id="im-input" placeholder="发一条消息，Enter 发送" style="flex:1" disabled><button class="btn primary sm" id="im-send" disabled>发送</button></div>
       </div>
     </div>`;
   let current = null;
+  let channels = [];
+  let query = '';
   const listHost = host.querySelector('#im-channels');
   const thread = host.querySelector('#im-thread');
+  const input = host.querySelector('#im-input');
+  const sendBtn = host.querySelector('#im-send');
+  const renameBtn = host.querySelector('#im-rename');
+  const deleteBtn = host.querySelector('#im-delete');
+
+  const stamp = (at) => {
+    const diff = Date.now() - Number(at || 0);
+    if (diff < 60000) return '刚刚';
+    if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+    return fmtDate(at);
+  };
 
   const paintChannels = async () => {
     const response = await api('/api/imessage/channels').catch(() => null);
-    const channels = (response && response.data && response.data.channels) || [];
-    listHost.innerHTML = channels.length
-      ? channels.map((item) => `<button class="btn sm ${current === item.id ? 'primary' : ''}" data-ch="${item.id}">${esc(item.name)}</button>`).join('')
-      : '<div class="small faint">还没有频道</div>';
+    channels = (response && response.data && response.data.channels) || [];
+    const visible = query ? channels.filter((item) => item.name.toLowerCase().includes(query.toLowerCase())) : channels;
+    listHost.innerHTML = visible.length
+      ? visible.map((item) => `<button class="btn sm im-channel ${current === item.id ? 'primary' : ''}" data-ch="${item.id}"># ${esc(item.name)}</button>`).join('')
+      : `<div class="im-empty small faint">${channels.length ? '没有匹配的频道' : '还没有频道，先建一个'}</div>`;
     listHost.querySelectorAll('[data-ch]').forEach((button) => button.addEventListener('click', () => openChannel(button.dataset.ch)));
     return channels;
   };
@@ -252,14 +272,31 @@ async function paintIMessage(host) {
     await paintChannels();
     const response = await api(`/api/imessage/channels/${id}`).catch(() => null);
     const channel = response && response.data && response.data.channel;
-    host.querySelector('#im-title').textContent = channel ? channel.name : '频道';
-    const messages = (channel && channel.messages) || [];
-    host.querySelector('#im-count').textContent = `${messages.length} 条消息`;
+    if (!channel) {
+      host.querySelector('#im-title').textContent = '频道不存在';
+      return;
+    }
+    host.querySelector('#im-title').textContent = '# ' + channel.name;
+    renameBtn.hidden = false;
+    deleteBtn.hidden = false;
+    input.disabled = false;
+    sendBtn.disabled = false;
+    const messages = channel.messages || [];
+    host.querySelector('#im-count').textContent = messages.length + ' 条消息';
     thread.innerHTML = messages.length
-      ? messages.map((message) => `<div class="small"><strong>${esc(message.author)}</strong> <span class="faint">${esc(fmtDate(message.at))}</span><div>${esc(message.text)}</div></div>`).join('')
-      : '<div class="small faint">还没有消息</div>';
+      ? messages.map((message) => `<div class="im-msg"><div class="im-meta"><strong>${esc(message.author)}</strong><span class="faint">${esc(stamp(message.at))}</span></div><div class="im-text">${esc(message.text)}</div></div>`).join('')
+      : '<div class="im-empty small faint">这个频道还没有消息，说点什么吧。</div>';
     thread.scrollTop = thread.scrollHeight;
+    input.focus();
   };
+
+  await paintChannels();
+  if (channels.length) openChannel(channels[0].id);
+
+  host.querySelector('#im-search').addEventListener('input', (event) => {
+    query = event.target.value.trim();
+    paintChannels();
+  });
 
   host.querySelector('#im-new').addEventListener('click', () => {
     modal({
@@ -279,45 +316,118 @@ async function paintIMessage(host) {
     });
   });
 
-  host.querySelector('#im-send').addEventListener('click', async () => {
-    const input = host.querySelector('#im-input');
-    if (!current || !input.value.trim()) return;
-    const result = await api(`/api/imessage/channels/${current}/messages`, { method: 'POST', body: { text: input.value.trim() } });
-    if (!result.ok) { toast('发送失败', 'bad'); return; }
-    input.value = '';
-    openChannel(current);
+  renameBtn.addEventListener('click', () => {
+    if (!current) return;
+    const channel = channels.find((item) => item.id === current);
+    modal({
+      title: '重命名频道',
+      body: `<label class="field"><span>频道名</span><input name="name" maxlength="30" value="${esc(channel ? channel.name : '')}"></label>`,
+      actions: [
+        { label: '保存', kind: 'primary', onClick: async () => {
+          const name = (document.querySelector('[name=name]') || {}).value || '';
+          const result = await api(`/api/imessage/channels/${current}/rename`, { method: 'POST', body: { name } });
+          if (!result.ok) { toast('重命名失败', 'bad'); return false; }
+          await paintChannels();
+          openChannel(current);
+          return true;
+        } },
+        { label: '取消', kind: 'ghost' },
+      ],
+    });
   });
 
-  const channels = await paintChannels();
-  if (channels.length) openChannel(channels[0].id);
+  deleteBtn.addEventListener('click', async () => {
+    if (!current) return;
+    const result = await api(`/api/imessage/channels/${current}`, { method: 'DELETE' });
+    if (!result.ok) { toast('删除失败', 'bad'); return; }
+    toast('频道已删除', 'ok');
+    current = null;
+    renameBtn.hidden = true;
+    deleteBtn.hidden = true;
+    input.disabled = true;
+    sendBtn.disabled = true;
+    thread.innerHTML = '';
+    host.querySelector('#im-title').textContent = '选择一个频道';
+    host.querySelector('#im-count').textContent = '';
+    await paintChannels();
+  });
+
+  const send = async () => {
+    if (!current || !input.value.trim()) return;
+    const text = input.value.trim();
+    input.value = '';
+    const result = await api(`/api/imessage/channels/${current}/messages`, { method: 'POST', body: { text } });
+    if (!result.ok) {
+      toast('发送失败', 'bad');
+      input.value = text;
+      return;
+    }
+    openChannel(current);
+  };
+
+  sendBtn.addEventListener('click', send);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      send();
+    }
+  });
 }
 
 async function paintVideo(host) {
-  host.innerHTML = `<div class="console-head"><div><h2>InfinityVideo</h2><p>视频发布与观看：标题、地址、观看数。</p></div><button class="btn primary sm" id="vd-new">发布视频</button></div>
+  host.innerHTML = `<div class="console-head"><div><h2>InfinityVideo</h2><p>发布、播放与统计。视频地址可以是任意可直链的 https 地址。</p></div>
+    <div class="row"><input id="vd-search" placeholder="搜索标题" style="max-width:180px"><button class="btn primary sm" id="vd-new">发布视频</button></div></div>
     <div class="chunk-grid wide" id="vd-grid"></div>`;
   const grid = host.querySelector('#vd-grid');
+  let query = '';
+
   const paint = async () => {
     const response = await api('/api/video/list').catch(() => null);
-    const videos = (response && response.data && response.data.videos) || [];
-    grid.innerHTML = videos.length
-      ? videos.map((video) => `<div class="card stack">
-          <strong>${esc(video.title)}</strong>
-          <div class="small muted">${esc(video.author)} · ${esc(fmtDate(video.at))} · ${video.views || 0} 次观看</div>
-          <div class="small mono">${esc(video.url)}</div>
-          <div class="row"><button class="btn sm" data-play="${esc(video.id)}">播放</button><span class="spacer"></span><button class="btn sm danger" data-del="${esc(video.id)}">删除</button></div>
-        </div>`).join('')
-      : '<div class="card"><div class="small faint">还没有视频</div></div>';
-    grid.querySelectorAll('[data-play]').forEach((button) => button.addEventListener('click', async () => {
-      await api(`/api/video/${button.dataset.play}/view`, { method: 'POST' });
-      const video = videos.find((item) => item.id === button.dataset.play);
+    const all = (response && response.data && response.data.videos) || [];
+    const videos = query ? all.filter((video) => String(video.title).toLowerCase().includes(query.toLowerCase())) : all;
+    if (!videos.length) {
+      grid.innerHTML = `<div class="card stack vd-empty">
+        <strong>${all.length ? '没有匹配的视频' : '还没有视频'}</strong>
+        <p class="small faint">${all.length ? '换个关键词再试。' : '发布第一条：标题加一个可直链的 https 地址即可。'}</p>
+        <div><button class="btn sm primary" id="vd-empty-new">发布视频</button></div>
+      </div>`;
+      const emptyNew = grid.querySelector('#vd-empty-new');
+      if (emptyNew) emptyNew.addEventListener('click', () => host.querySelector('#vd-new').click());
+      return;
+    }
+    grid.innerHTML = videos.map((video) => `<div class="card stack vd-card">
+      <div class="vd-thumb" data-open="${esc(video.id)}"><span>▶</span></div>
+      <strong class="vd-title">${esc(video.title)}</strong>
+      <div class="small muted">${esc(video.author)} · ${esc(fmtDate(video.at))} · ${video.views || 0} 次观看</div>
+      <div class="small mono vd-url">${esc(video.url)}</div>
+      <div class="row"><button class="btn sm" data-play="${esc(video.id)}">播放</button><button class="btn sm ghost" data-copy="${esc(video.id)}">复制地址</button><span class="spacer"></span><button class="btn sm danger" data-del="${esc(video.id)}">删除</button></div>
+    </div>`).join('');
+
+    grid.querySelectorAll('[data-play], [data-open]').forEach((button) => button.addEventListener('click', async () => {
+      const id = button.dataset.play || button.dataset.open;
+      await api(`/api/video/${id}/view`, { method: 'POST' });
+      const video = videos.find((item) => item.id === id);
       if (video) window.open(video.url, '_blank', 'noopener');
       paint();
     }));
+    grid.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', () => {
+      const video = videos.find((item) => item.id === button.dataset.copy);
+      if (!video) return;
+      navigator.clipboard.writeText(video.url).then(() => toast('地址已复制', 'ok')).catch(() => toast(video.url, 'ok'));
+    }));
     grid.querySelectorAll('[data-del]').forEach((button) => button.addEventListener('click', async () => {
-      await api(`/api/video/${button.dataset.del}`, { method: 'DELETE' });
+      const result = await api(`/api/video/${button.dataset.del}`, { method: 'DELETE' });
+      if (!result.ok) { toast('删除失败', 'bad'); return; }
+      toast('已删除', 'ok');
       paint();
     }));
   };
+
+  host.querySelector('#vd-search').addEventListener('input', (event) => {
+    query = event.target.value.trim();
+    paint();
+  });
+
   host.querySelector('#vd-new').addEventListener('click', () => {
     modal({
       title: '发布视频',
@@ -338,5 +448,7 @@ async function paintVideo(host) {
       ],
     });
   });
-  await paint();
+
+  paint();
 }
+

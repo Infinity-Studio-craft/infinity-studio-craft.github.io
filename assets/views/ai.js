@@ -426,13 +426,13 @@ function paintKeys(host) {
     <div class="console-head"><div><h2>密钥</h2><p>放在 Authorization: Bearer 里调用 /v1 与 /anthropic。</p></div><button class="btn primary sm" id="new-key">创建密钥</button></div>
     <div class="card stack" style="margin-bottom:14px">
       <div class="row"><strong>接入信息</strong><span class="spacer"></span><button class="btn sm" id="copy-base">复制地址</button></div>
-      <div class="small">基础地址 <span class="mono">${esc(location.origin)}/v1</span> · Anthropic 兼容 <span class="mono">${esc(location.origin)}/anthropic</span></div>
-      <pre class="code small" style="white-space:pre-wrap;margin:0">curl ${esc(location.origin)}/v1/chat/completions -H "Authorization: Bearer 你的密钥" -H "Content-Type: application/json" -d '{"model":"Genius1-Flash","messages":[{"role":"user","content":"你好"}]}'</pre>
+      <div class="small">基础地址 <span class="mono">https://infinity-relay.pages.dev/v1</span> · Anthropic 兼容 <span class="mono">https://infinity-relay.pages.dev/anthropic</span></div>
+      <pre class="code small" style="white-space:pre-wrap;margin:0">curl https://infinity-relay.pages.dev/v1/chat/completions -H "Authorization: Bearer 你的密钥" -H "Content-Type: application/json" -d '{"model":"Genius1-Flash","messages":[{"role":"user","content":"你好"}]}'</pre>
     </div>
     <div class="chunk-grid" id="keys-chunks"></div>`;
 
   host.querySelector('#copy-base').addEventListener('click', () => {
-    navigator.clipboard.writeText(`${location.origin}/v1`).then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+    navigator.clipboard.writeText('https://infinity-relay.pages.dev/v1').then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
   });
   const chunks = host.querySelector('#keys-chunks');
   const refresh = () => mountChunks(chunks, [{
@@ -475,8 +475,8 @@ function paintKeys(host) {
         {
           label: '创建',
           kind: 'primary',
-          onClick: async (node) => {
-            const host2 = node.closest('.modal-mask') || document;
+          onClick: async ({ mask }) => {
+            const host2 = mask || document.querySelector('#inline-panel') || document;
             const fields = {
               label: (host2.querySelector('[name=label]') || {}).value || '控制台密钥',
               quota: Number((host2.querySelector('[name=quota]') || {}).value) || -1,
@@ -500,7 +500,7 @@ function paintKeys(host) {
       body: `<div class="stack" style="gap:10px">
         <div class="code" style="word-break:break-all;white-space:pre-wrap">${esc(key)}</div>
         <div class="small faint">关闭后不再完整显示，请先复制。</div>
-        <div class="small faint">接入地址：${esc(location.origin)}/v1 · 模型列表：/v1/models</div>
+        <div class="small faint">接入地址：https://infinity-relay.pages.dev/v1 · 模型列表：/v1/models</div>
       </div>`,
       actions: [
         {
