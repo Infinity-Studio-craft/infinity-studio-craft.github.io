@@ -632,17 +632,22 @@ function paintBatch(host) {
 
 function paintPlayground(host) {
   const models = sessionModels();
+  const tiers = ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'];
   host.innerHTML = `
-    <div class="console-head"><div><h2>试运行</h2><p>直接请求 /v1/chat/completions。</p></div></div>
+    <div class="console-head"><div><h2>试运行</h2><p>真实请求中转的 /v1/chat/completions，思考档位与线上一致。</p></div></div>
     <div class="chunk-grid wide">
       <div class="card stack">
-        <label class="field"><span>模型</span><select id="try-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
+        <div class="grid cols-2">
+          <label class="field"><span>模型</span><select id="try-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
+          <label class="field"><span>思考强度</span><select id="try-thinking">${tiers.map((tier) => `<option value="${tier}" ${tier === 'default' ? 'selected' : ''}>${tier}</option>`).join('')}</select></label>
+        </div>
         <label class="field"><span>提示</span><textarea id="try-prompt" style="min-height:120px">用三句话说明缓存为什么能省钱</textarea></label>
-        <div class="row"><button class="btn primary" id="try-run">发送请求</button><span class="small faint">走 /v1/chat/completions</span></div>
+        <div class="row"><button class="btn primary" id="try-run">发送请求</button><span class="small faint">thinking 决定思考长度上限</span></div>
       </div>
       <div class="card stack">
         <div class="chunk-head"><h3>响应</h3></div>
         <pre class="code" id="try-out" style="max-height:360px;overflow:auto;white-space:pre-wrap">等待请求…</pre>
+        <details class="think" id="try-think" hidden><summary>思考过程</summary><div style="white-space:pre-wrap"></div></details>
       </div>
     </div>`;
 
@@ -658,20 +663,30 @@ function paintPlayground(host) {
   host.querySelector('#try-run').addEventListener('click', async (event) => {
     await busy(event.currentTarget, async () => {
       const model = host.querySelector('#try-model').value;
+      const thinking = host.querySelector('#try-thinking').value;
       const prompt = host.querySelector('#try-prompt').value;
       const started = performance.now();
-      const response = await fetch('/v1/chat/completions', {
+      const response = await fetch('https://infinity-relay.pages.dev/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product: 'ai', model, messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({ model, thinking, messages: [{ role: 'user', content: prompt }] }),
       });
       const data = await response.json().catch(() => ({}));
-      const message = data.choices && data.choices[0] ? data.choices[0].message.content : JSON.stringify(data);
       const elapsed = Math.round(performance.now() - started);
-      host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, usage: data.usage, infinity: data.infinity }, null, 2)}\n\n${message}\n\n${elapsed} ms`;
+      const message = data.choices && data.choices[0] ? data.choices[0].message : {};
+      const thinkBox = host.querySelector('#try-think');
+      if (message.reasoning_content) {
+        thinkBox.hidden = false;
+        thinkBox.open = false;
+        thinkBox.querySelector('div').textContent = message.reasoning_content;
+      } else if (thinkBox) {
+        thinkBox.hidden = true;
+      }
+      host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, thinking, usage: data.usage, error: data.error }, null, 2)}\n\n${message.content || ''}\n\n${elapsed} ms`;
     });
   });
 }
+
 /* -------------------------------------------------------------------- 文档 */
 
 export function aiDocs(root) {
