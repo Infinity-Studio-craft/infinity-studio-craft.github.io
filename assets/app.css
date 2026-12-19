@@ -2767,3 +2767,7 @@ input, select, textarea { border-radius: 4px; }
 
 /* 操作栏用文字，不用符号 */
 .msg-actions button { width: auto; min-width: 0; padding: 0 8px; font-size: 12px; height: 24px; }
+
+/* 就地面板：不再使用弹窗遮罩 */
+.inline-panel { margin-bottom: 14px; border: 1px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.modal-mask { display: none !important; }

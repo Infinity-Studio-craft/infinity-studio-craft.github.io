@@ -4,12 +4,12 @@
 import { api, esc, fmtDate, toast, modal } from '../core.js';
 
 const MICROSOFT_SERVICES = [
-  { id: 'microsoft', name: 'Microsoft 账户', scope: 'User.Read · offline_access', desc: '单点登录与个人资料' },
-  { id: 'entra', name: 'Entra ID', scope: 'Directory.Read · User.ReadWrite', desc: '租户、用户与组' },
-  { id: 'azure', name: 'Azure', scope: 'Management.Read · Subscription.Read', desc: '订阅与资源组' },
-  { id: 'github', name: 'GitHub', scope: 'repo · read:user', desc: '仓库、Issue 与发布流' },
-  { id: 'graph', name: 'Microsoft Graph', scope: 'Mail.Read · Files.Read', desc: '邮件、文件与日历' },
-  { id: 'teams', name: 'Teams', scope: 'Chat.Read · ChannelMessage.Send', desc: '频道与消息' },
+  { id: 'github', name: 'GitHub', scope: 'repo · read:user', desc: '仓库、Issue 与发布流', ready: true, note: '已可直接授权接入' },
+  { id: 'microsoft', name: 'Microsoft 账户', scope: 'User.Read · offline_access', desc: '单点登录与个人资料', ready: false, note: '需要 Entra 应用注册（client id）后才能授权' },
+  { id: 'entra', name: 'Entra ID', scope: 'Directory.Read · User.ReadWrite', desc: '租户、用户与组', ready: false, note: '需要 Entra 应用注册与管理员同意' },
+  { id: 'azure', name: 'Azure', scope: 'Management.Read · Subscription.Read', desc: '订阅与资源组', ready: false, note: '需要 Azure 服务主体' },
+  { id: 'graph', name: 'Microsoft Graph', scope: 'Mail.Read · Files.Read', desc: '邮件、文件与日历', ready: false, note: '随 Microsoft 账户一并授权' },
+  { id: 'teams', name: 'Teams', scope: 'Chat.Read · ChannelMessage.Send', desc: '频道与消息', ready: false, note: '随 Microsoft 账户一并授权' },
 ];
 
 export function servicesView(root, context) {
@@ -44,10 +44,11 @@ async function paintMicrosoft(host) {
       <div class="row"><strong>${esc(service.name)}</strong><span class="spacer"></span><span class="badge ${state ? 'ok' : ''}">${state ? '已接入' : '未接入'}</span></div>
       <div class="small muted">${esc(service.desc)}</div>
       <div class="small faint mono">${esc(service.scope)}</div>
-      ${state ? `<div class="row wrap"><span class="small">密钥 ${esc(state.key || '—')}</span><span class="spacer"></span>
+      ${!service.ready ? `<div class="small faint">${esc(service.note)}</div>` : ''}
+      ${state ? `<div class="row wrap"><span class="small">API 密钥 ${esc(state.key || '—')}</span><span class="spacer"></span>
         <button class="btn sm" data-rotate="${service.id}">轮换密钥</button>
-        <button class="btn sm danger" data-unlink="${service.id}">断开</button></div>`
-        : `<div class="row"><button class="btn sm primary" data-link="${service.id}">接入并生成 API</button></div>`}
+        <button class="btn sm danger" data-unlink="${service.id}">删除密钥</button></div>`
+        : `<div class="row"><button class="btn sm ${service.ready ? 'primary' : ''}" data-link="${service.id}" ${service.ready ? '' : 'disabled'}>生成 API 密钥</button></div>`}
     </div>`;
   }).join('');
 

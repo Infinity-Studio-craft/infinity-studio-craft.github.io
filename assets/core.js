@@ -714,33 +714,35 @@ export function toast(message, kind = '') {
 }
 
 export function modal({ title, body, actions = [], dismissible = true }) {
-  const host = document.getElementById('modal-host');
-  host.innerHTML = '';
-  const mask = el(`<div class="modal-mask"><div class="modal" role="dialog" aria-modal="true">
-    <h3>${esc(title)}</h3>
+  // 不用弹窗：把表单插到当前页面内容区顶部，就地填写、就地提交。
+  const mount = document.querySelector('main .stack, main, #app-main, .app-main') || document.querySelector('main') || document.body;
+  const existing = document.getElementById('inline-panel');
+  if (existing) existing.remove();
+  const panel = el(`<div class="card stack inline-panel" id="inline-panel">
+    <div class="row"><strong>${esc(title)}</strong><span class="spacer"></span>${dismissible ? '<button class="btn sm ghost" data-close>关闭</button>' : ''}</div>
     <div class="modal-body">${body}</div>
-    <div class="row" style="justify-content:flex-end"></div>
-  </div></div>`);
-  const footer = mask.querySelector('.row');
-  const close = () => { host.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+    <div class="row wrap" style="justify-content:flex-end"></div>
+  </div>`);
+  const footer = panel.querySelector('.row.wrap');
+  const close = () => { panel.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (event) => { if (event.key === 'Escape' && dismissible) close(); };
   document.addEventListener('keydown', onKey);
   actions.forEach((action) => {
     const button = el(`<button class="btn ${action.kind || ''}">${esc(action.label)}</button>`);
     button.addEventListener('click', async () => {
       if (action.onClick) {
-        const keep = await action.onClick({ close, mask });
+        const keep = await action.onClick({ close, mask: panel });
         if (keep === false) return;
       }
       close();
     });
     footer.appendChild(button);
   });
-  if (dismissible) {
-    mask.addEventListener('click', (event) => { if (event.target === mask) close(); });
-  }
-  host.appendChild(mask);
-  return { close, mask };
+  const closeButton = panel.querySelector('[data-close]');
+  if (closeButton) closeButton.addEventListener('click', close);
+  panel.scrollIntoView({ block: 'nearest' });
+  mount.prepend(panel);
+  return { close, mask: panel };
 }
 
 export async function busy(button, task) {
