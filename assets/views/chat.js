@@ -339,7 +339,7 @@ export function chatView(root, context) {
       return Boolean(bubble.content);
     };
 
-    const model = root.querySelector('#model').value;
+    const model = String(root.querySelector('#model').value || '').trim() || 'Think-1';
     const history = state.messages
       .filter((item) => item !== bubble && item.content)
       .map((item) => ({ role: item.role, content: item.content }));
@@ -354,7 +354,6 @@ export function chatView(root, context) {
           body: JSON.stringify({ model, messages: history, stream: true }),
         });
         answered = await consume(relayed);
-        if (!answered) bodyBox.dataset.debug = `relay ${relayed.status}`;
       } catch (error) {
         if (error.name === 'AbortError') throw error;
       }
