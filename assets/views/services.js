@@ -52,15 +52,18 @@ async function paintCloudflare(host) {
   const latencyNode = host.querySelector('#cf-latency');
   const modelsNode = host.querySelector('#cf-models');
 
+  const statusTimer = setTimeout(() => { if (stateNode && stateNode.textContent === '检测中…') { stateNode.textContent = '未响应'; stateNode.className = 'v bad'; } }, 6000);
   fetch(RELAY + '/api/ai/status')
     .then(async (response) => {
       const data = response.ok ? await response.json().catch(() => ({})) : {};
       const models = (data && (data.models || data.available)) || [];
       if (stateNode) { stateNode.textContent = response.ok ? '在线' : '异常 ' + response.status; stateNode.className = 'v ' + (response.ok ? 'ok' : 'bad'); }
       if (modelsNode) modelsNode.textContent = Array.isArray(models) ? String(models.length) : '—';
+      clearTimeout(statusTimer);
     })
     .catch(() => {
       if (stateNode) { stateNode.textContent = '不可达'; stateNode.className = 'v bad'; }
+      clearTimeout(statusTimer);
     });
 
   const probe = host.querySelector('#cf-probe');
