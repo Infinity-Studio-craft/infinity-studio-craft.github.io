@@ -3064,7 +3064,34 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
   if (route === '/api/ai/chat' && method === 'POST') {
     const chatProduct = keyUser ? 'ai' : (queryProduct === 'studio' ? 'studio' : 'ai');
-    return streamChat(keyUser || user, body, chatProduct);
+    // 先试真实中转；拿不到内容就如实报错，绝不返回模板文案冒充模型回答。
+    const turns = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+    for (let attempt = 0; attempt < 3 && turns.length; attempt += 1) {
+      let relayed = null;
+      try {
+        relayed = await fetch(`${relayBase()}/api/ai/relay`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: body.model, messages: turns, stream: false }),
+        });
+      } catch { relayed = null; }
+      if (relayed && relayed.ok) {
+        const payload = await relayed.json().catch(() => null);
+        if (payload && payload.ok && payload.text) {
+          const text = payload.text;
+          return sseResponse(async ({ sendData }) => {
+            sendData({ type: 'start', model: payload.model || body.model });
+            for (let index = 0; index < text.length; index += 24) {
+              sendData({ type: 'delta', delta: text.slice(index, index + 24) });
+            }
+            sendData({ type: 'done', usage: payload.usage || { prompt_tokens: Math.ceil(text.length / 4), completion_tokens: Math.ceil(text.length / 4) } });
+            recordAi(keyUser || user, { model: payload.model || body.model, tokens: Math.ceil(text.length / 3), credits: 0, source: 'chat', status: 200 });
+          });
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 700));
+    }
+    return bad(503, 'UPSTREAM_UNAVAILABLE', '上游暂时不可用，请重试');
   }
 
   if (route === '/v1/models') {
