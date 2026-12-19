@@ -191,6 +191,46 @@ function normalize(parsed) {
   return parsed;
 }
 
+const IDB_NAME = 'infinity-store';
+const IDB_STORE = 'kv';
+
+function idbOpen() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') return resolve(null);
+    const request = indexedDB.open(IDB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const opened = request.result;
+      if (!opened.objectStoreNames.contains(IDB_STORE)) opened.createObjectStore(IDB_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+  });
+}
+
+function idbWrite(value) {
+  idbOpen().then((opened) => {
+    if (!opened) return;
+    try {
+      const tx = opened.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, STORE_KEY);
+      tx.oncomplete = () => opened.close();
+    } catch { /* 忽略 */ }
+  }).catch(() => {});
+}
+
+function idbRead() {
+  return idbOpen().then((opened) => new Promise((resolve) => {
+    if (!opened) return resolve(null);
+    try {
+      const tx = opened.transaction(IDB_STORE, 'readonly');
+      const request = tx.objectStore(IDB_STORE).get(STORE_KEY);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+      tx.oncomplete = () => opened.close();
+    } catch { resolve(null); }
+  })).catch(() => null);
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -202,8 +242,22 @@ function load() {
 }
 
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* 忽略 */ }
+  const payload = JSON.stringify(db);
+  try { localStorage.setItem(STORE_KEY, payload); } catch { /* 本地容量不足时仍写入 IndexedDB */ }
+  idbWrite(payload);
   scheduleCloudPush();
+}
+
+async function hydrateFromIdb() {
+  try {
+    if (localStorage.getItem(STORE_KEY)) return;
+    const raw = await idbRead();
+    if (!raw) return;
+    const parsed = normalize(JSON.parse(raw));
+    Object.keys(db).forEach((key) => { delete db[key]; });
+    Object.assign(db, parsed);
+    try { localStorage.setItem(STORE_KEY, raw); } catch { /* 忽略 */ }
+  } catch { /* 忽略 */ }
 }
 
 /* ------------------------------------------------------------------ 云端同步（GitHub Releases） */
@@ -3166,6 +3220,7 @@ export function installStaticBackend() {
   window.__infinityStaticInstalled = true;
   db = load();
   save();
+  hydrateFromIdb().then(() => save()).catch(() => null);
 
   const nativeFetch = window.fetch.bind(window);
   // 首屏渲染完再在后台拉一次云端状态，避免同步请求把首屏拖慢。

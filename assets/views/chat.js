@@ -288,6 +288,8 @@ export function chatView(root, context) {
         bubble.thinking += event.delta;
         if (thinkWrap) {
           thinkWrap.hidden = false;
+          thinkWrap.open = true;
+          thinkWrap.querySelector('summary').textContent = '思考中…';
           thinkWrap.querySelector('div').textContent = bubble.thinking;
         }
         return;
@@ -299,6 +301,8 @@ export function chatView(root, context) {
           bubble.thinking += delta.reasoning_content;
           if (thinkWrap) {
             thinkWrap.hidden = false;
+            thinkWrap.open = true;
+            thinkWrap.querySelector('summary').textContent = '思考中…';
             thinkWrap.querySelector('div').textContent = bubble.thinking;
           }
         }
@@ -376,6 +380,10 @@ export function chatView(root, context) {
       if (error.name !== 'AbortError') bodyBox.innerHTML = `<span class="bad">${esc(error.message)}</span>`;
     } finally {
       bubble.thinkingMs = Date.now() - bubble.startedAt;
+      if (thinkWrap && bubble.thinking) {
+        thinkWrap.open = false;
+        thinkWrap.querySelector('summary').textContent = `已思考（用时 ${Math.max(1, Math.round(bubble.thinkingMs / 1000))} 秒）`;
+      }
       state.streaming = false;
       state.controller = null;
       root.querySelector('#stop').hidden = true;

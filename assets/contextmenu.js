@@ -95,6 +95,73 @@ function regionMenu(event) {
     };
   }
 
+  const mailRow = target.closest('.mail-row, .mail-item, [data-mail-id]');
+  if (mailRow) {
+    const subject = (mailRow.querySelector('.subject, .mail-subject') || mailRow).innerText.trim().slice(0, 80);
+    return {
+      title: `邮件 · ${subject || '未命名'}`,
+      items: [
+        { label: '标为已读', act: () => { mailRow.classList.remove('unread'); mailRow.dataset.unread = '0'; toast('已标为已读', 'ok'); } },
+        { label: '标为未读', act: () => { mailRow.classList.add('unread'); mailRow.dataset.unread = '1'; toast('已标为未读', 'ok'); } },
+        { label: '复制主题', act: () => copy(subject) },
+        { label: '归档这封', act: () => { mailRow.dispatchEvent(new CustomEvent('infinity:mail-archive', { bubbles: true })); mailRow.remove(); toast('已归档', 'ok'); } },
+        { label: '删除这封', act: () => { mailRow.dispatchEvent(new CustomEvent('infinity:mail-delete', { bubbles: true })); mailRow.remove(); toast('已删除', 'ok'); } },
+      ],
+    };
+  }
+
+  const tableRow = target.closest('tbody tr');
+  if (tableRow) {
+    const cells = [...tableRow.querySelectorAll('td')].map((cell) => cell.innerText.trim());
+    return {
+      title: `表格行 · ${cells[0] || '记录'}`,
+      items: [
+        { label: '复制整行', act: () => copy(cells.join('	')) },
+        { label: '复制首列', act: () => copy(cells[0] || '') },
+        { label: '复制为 CSV 行', act: () => copy(cells.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')) },
+      ].filter(Boolean),
+    };
+  }
+
+  const codeBlock = target.closest('pre');
+  if (codeBlock) {
+    const code = codeBlock.innerText;
+    return {
+      title: '代码块',
+      items: [
+        { label: '复制代码', act: () => copy(code) },
+        { label: '复制为单行命令', act: () => copy(code.split(String.fromCharCode(10)).map((line) => line.trim()).filter(Boolean).join(' ')) },
+        { label: '下载为文件', act: () => { const blob = new Blob([code], { type: 'text/plain' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'infinity-snippet.txt'; a.click(); } },
+      ],
+    };
+  }
+
+  const anchorLink = target.closest('a[href]');
+  if (anchorLink) {
+    const href = anchorLink.href;
+    return {
+      title: `链接 · ${(anchorLink.innerText || href).trim().slice(0, 40)}`,
+      items: [
+        { label: '复制链接地址', act: () => copy(href) },
+        { label: '在新标签打开', act: () => window.open(href, '_blank', 'noopener') },
+        { label: '复制为 Markdown', act: () => copy(`[${(link.innerText || href).trim()}](${href})`) },
+      ],
+    };
+  }
+
+  const tileCard = target.closest('article, .tileCard, .tile');
+  if (tileCard) {
+    const heading = (tileCard.querySelector('h1, h2, h3, h4') || tileCard).innerText.trim().split(String.fromCharCode(10))[0].slice(0, 40);
+    return {
+      title: `卡片 · ${heading || '内容'}`,
+      items: [
+        { label: '复制标题', act: () => copy(heading) },
+        { label: '复制卡片文字', act: () => copy(tileCard.innerText.trim()) },
+        { label: '定位到这张卡片', act: () => { tileCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); tileCard.animate([{ outline: '2px solid var(--accent)' }, { outline: '2px solid transparent' }], { duration: 1200 }); } },
+      ],
+    };
+  }
+
   const chatItem = target.closest('.chat-item');
   if (chatItem) {
     const id = Number(chatItem.dataset.id);
