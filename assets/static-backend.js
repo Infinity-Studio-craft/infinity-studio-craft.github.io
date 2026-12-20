@@ -3077,10 +3077,24 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const title = String(body.title || '').trim().slice(0, 80);
     const url = String(body.url || '').trim();
+    const source = String(body.source || (body.bvid ? 'bilibili' : 'url'));
+    const bvid = String(body.bvid || '').trim();
     if (!title || !/^https?:\/\//i.test(url)) return bad(422, 'INVALID_VIDEO', '标题和地址必填');
     db.video = db.video || { items: [] };
-    const video = { id: `vd_${hash(String(Date.now()) + title).slice(0, 10)}`, title, url, author: user.username, at: Date.now(), views: 0 };
-    db.video.items.push(video);
+    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    const genBase62 = (length) => Array.from({ length }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+    const genHex = (length) => Array.from({ length }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+    const authorId = /^[0-9a-f]{32}$/.test(String(user.videoAuthorId || '')) ? user.videoAuthorId : genHex(32);
+    if (!user.videoAuthorId) { user.videoAuthorId = authorId; save(); }
+    const requestedId = String(body.videoId || '').trim();
+    if (requestedId && !/^[0-9A-Za-z]{16}$/.test(requestedId)) return bad(422, 'INVALID_VIDEO_ID', '视频 ID 需为 16 位 base62');
+    const used = new Set((db.video.items || []).map((item) => String(item.id || '')));
+    let shortId = requestedId || genBase62(16);
+    let guard = 0;
+    while (!requestedId && used.has(shortId + '-' + authorId) && guard < 20) { shortId = genBase62(16); guard += 1; }
+    if (requestedId && used.has(shortId + '-' + authorId)) return bad(409, 'VIDEO_ID_TAKEN', '该视频 ID 已被占用');
+    const video = { id: shortId + '-' + authorId, shortId, authorId, title, url, source, bvid, author: user.username, at: Date.now(), views: 0 };
+db.video.items.push(video);
     save();
     return ok({ video });
   }

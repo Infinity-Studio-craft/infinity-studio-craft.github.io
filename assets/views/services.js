@@ -463,13 +463,29 @@ async function paintVideo(host) {
       title: '发布视频',
       body: `<div class="stack" style="gap:10px">
         <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
-        <label class="field"><span>视频地址</span><input name="url" placeholder="https://"></label>
+        <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option></select></label>
+        <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 或 BV1xx411c7mD"></label>
+        <label class="field"><span>视频 ID（可选，16 位 base62）</span><input name="videoId"></label>
       </div>`,
       actions: [
         { label: '发布', kind: 'primary', onClick: async () => {
           const title = (document.querySelector('[name=title]') || {}).value || '';
-          const url = (document.querySelector('[name=url]') || {}).value || '';
-          const result = await api('/api/video/create', { method: 'POST', body: { title, url } });
+          const raw = ((document.querySelector('[name=url]') || {}).value || '').trim();
+          const source = (document.querySelector('[name=source]') || {}).value || 'url';
+          const videoId = ((document.querySelector('[name=videoId]') || {}).value || '').trim();
+          let url = raw;
+          let bvid = '';
+          if (source === 'bilibili') {
+            const match = raw.match(/BV[0-9A-Za-z]{8,12}/);
+            if (!match) { toast('请填写 BV 号，例如 BV1xx411c7mD', 'bad'); return false; }
+            bvid = match[0];
+            url = 'https://www.bilibili.com/video/' + bvid;
+          } else if (!/^https?:\/\//i.test(raw)) {
+            toast('直链需要以 http(s):// 开头', 'bad');
+            return false;
+          }
+          if (videoId && !/^[0-9A-Za-z]{16}$/.test(videoId)) { toast('视频 ID 需为 16 位 base62', 'bad'); return false; }
+          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source, bvid, videoId } });
           if (!result.ok) { toast('发布失败', 'bad'); return false; }
           paint();
           return true;
