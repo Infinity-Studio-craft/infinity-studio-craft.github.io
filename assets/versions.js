@@ -1,6 +1,6 @@
 // 页面版本：完整历史版本列表，默认最新。
 
-export const PAGE_VERSION = '3.8.9';
+export const PAGE_VERSION = '3.9.0';
 
 const EARLY = [
   ['1.0.0', '首个公开版本：首页、Infinity Mail、Studio、InfinityOS 与账号登录注册。'],

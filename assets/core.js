@@ -1,6 +1,24 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
 import { PAGE_VERSION, PAGE_VERSIONS, versionInfo } from './versions.js';
+
+function ensureFreshVersion() {
+  if (typeof window === "undefined") return;
+  if (window.__freshChecked) return;
+  window.__freshChecked = true;
+  fetch('/assets/versions.js?t=' + Date.now(), { cache: 'no-store' })
+    .then((response) => (response.ok ? response.text() : ''))
+    .then((text) => {
+      const match = text.match(/PAGE_VERSION = '([^']+)'/);
+      if (!match || match[1] === PAGE_VERSION) return;
+      if (sessionStorage.getItem('infinity.fresh') === match[1]) return;
+      sessionStorage.setItem('infinity.fresh', match[1]);
+      location.reload();
+    })
+    .catch(() => null);
+}
+
+ensureFreshVersion();
 import { createGPURenderer } from './gpu.js';
 import { applyLanguage } from './i18n.js';
 

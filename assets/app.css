@@ -2999,3 +2999,15 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .video-tile-play { color: #fff; font-size: 24px; opacity: .8; }
 .video-tile-title { font-weight: 600; font-size: 14.5px; line-height: 1.4; }
 .video-tile:hover .video-tile-frame { border-color: var(--accent); }
+
+/* InfinityVideo：独立视频站界面，不再嵌套门户外壳 */
+body[data-shell="video"] #site-header,
+body[data-shell="video"] #site-footer,
+body[data-shell="video"] .site-footer,
+body[data-shell="video"] footer.site-footer { display: none !important; }
+body[data-shell="video"] main { padding-top: 0; }
+.video-topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--layer); border-bottom: 1px solid var(--line); }
+.video-topbar .vb-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: none; color: var(--text); }
+.video-topbar .vb-search { flex: 1; max-width: 520px; display: flex; gap: 8px; }
+.video-topbar .vb-search input { width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--layer-2); color: var(--text); }
+.video-topbar .vb-actions { margin-left: auto; display: flex; gap: 8px; }

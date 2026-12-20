@@ -6,6 +6,7 @@ const MANIFEST_URL = '/api/video/manifest';
 const PLAYER_ORIGIN = 'https://infinity-video.pages.dev';
 
 export function videoPlayer(root, context) {
+  document.body.dataset.shell = 'video';
   const id = String((context.params && context.params.id) || '');
   const target = `${PLAYER_ORIGIN}/player/${encodeURIComponent(id)}`;
   root.innerHTML = `<div class="mid stack center" style="padding:60px 0">
@@ -31,6 +32,7 @@ function bilibiliEmbed(bvid, page) {
 }
 
 export async function videoPage(root, context) {
+  document.body.dataset.shell = 'video';
   const id = String((context.params && context.params.id) || '');
   const authorId = id.includes('-') ? id.slice(id.lastIndexOf('-') + 1) : '';
   root.innerHTML = `<div class="mid stack" style="padding:24px 0">
@@ -74,8 +76,9 @@ export async function videoPage(root, context) {
 }
 
 export async function videoHome(root, context) {
+  document.body.dataset.shell = 'video';
   const user = context && context.user;
-  root.innerHTML = `<div class="video-home">
+  root.innerHTML = `<div class="video-topbar"><a class="vb-brand" href="/infinityvideo"><span class="brand-mark">◭</span>InfinityVideo</a><div class="vb-search"><input id="vb-query" placeholder="搜索视频"></div><div class="vb-actions"><a class="btn sm" href="/services/video">发布</a><a class="btn sm ghost" href="/">门户</a></div></div><div class="video-home">
     <header class="video-home-head">
       <div>
         <div class="eyebrow">InfinityVideo</div>
@@ -98,11 +101,14 @@ export async function videoHome(root, context) {
     </div>`;
     return;
   }
-  grid.innerHTML = list.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+  const renderTiles = (items) => items.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
     <div class="video-tile-frame">${video.bvid
       ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0" allowfullscreen></iframe>`
       : '<span class="video-tile-play">▶</span>'}</div>
     <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
     <div class="small faint">${esc(video.author || '')}${video.views ? ` · ${video.views} 次观看` : ''}</div>
   </a>`).join('');
+  grid.innerHTML = renderTiles(list);
+  const vbQuery = root.querySelector('#vb-query');
+  if (vbQuery) vbQuery.addEventListener('input', () => { const q = vbQuery.value.trim().toLowerCase(); grid.innerHTML = q ? renderTiles(list.filter((v) => String(v.title || '').toLowerCase().includes(q))) : renderTiles(list); });
 }
