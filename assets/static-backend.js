@@ -98,6 +98,20 @@ function ensureUsage(user) {
   }
 }
 
+function effectivePlans(user) {
+  if (!user) return blankPlans('free');
+  if (user.ownPlans || !user.parent) return user.plans;
+  let cursor = user;
+  for (let hop = 0; hop < 3 && cursor && cursor.parent; hop += 1) {
+    const bucket = (db.users || {})[cursor.parent.namespace] || {};
+    const parent = bucket[cursor.parent.username];
+    if (!parent) break;
+    if (parent.ownPlans || !parent.parent) return parent.plans;
+    cursor = parent;
+  }
+  return user.plans;
+}
+
 function makeUserRecord(ns, { username, displayName, email, role, unlimited, password, provider }) {
   return {
     namespace: ns,
@@ -116,6 +130,9 @@ function makeUserRecord(ns, { username, displayName, email, role, unlimited, pas
     settings: { theme: 'dark', notifications: true, two_factor: false, language: 'zh' },
     projects: [],
     billing: blankBilling(),
+    parent: null,
+    depth: 0,
+    ownPlans: false,
   };
 }
 
@@ -957,6 +974,7 @@ function rollUsage(user) {
 }
 
 function quotaFor(user, product) {
+  if (user && typeof effectivePlans === 'function') user = Object.assign({}, user, { plans: effectivePlans(user) });
   const plan = user && user.plans ? user.plans[product] || 'free' : 'free';
   const table = QUOTAS[product] || {};
   const base = table[plan] || table.free || {};
@@ -3129,6 +3147,53 @@ async function handle(method, pathname, search, body, headers = {}) {
     instance.rotated_at = Date.now();
     save();
     return ok({ instance });
+  }
+
+  if (route === '/api/account/subusers') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const depth = Number(user.depth) || 0;
+    if (method === 'GET') {
+      const children = Object.values((db.users || {})[user.namespace] || {})
+        .filter((item) => item.parent && item.parent.namespace === user.namespace && item.parent.username === user.username)
+        .map((item) => ({ username: item.username, display_name: item.display_name, depth: item.depth || 0, ownPlans: Boolean(item.ownPlans), created_at: item.created_at, plans: item.ownPlans ? item.plans : effectivePlans(item) }));
+      return ok({ children, canCreate: depth < 2 });
+    }
+    if (method === 'POST') {
+      if (depth >= 2) return bad(422, 'DEPTH_LIMIT', '子用户最多嵌套三层，当前层级不能再建子账号');
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const displayName = String(body.displayName || username).trim();
+      if (!/^[a-z0-9._-]{3,24}$/.test(username)) return bad(422, 'INVALID_USERNAME', '用户名 3-24 位，仅字母数字与 . _ -');
+      if (password.length < 8) return bad(422, 'WEAK_PASSWORD', '密码至少 8 位');
+      const bucket = ((db.users || {})[user.namespace] = (db.users || {})[user.namespace] || {});
+      const exists = Boolean(bucket[username]);
+      if (exists) return bad(409, 'USERNAME_TAKEN', '用户名已被占用');
+      const record = makeUserRecord(user.namespace, {
+        username,
+        displayName,
+        email: username + '@infinity.mail',
+        role: 'subuser',
+        unlimited: false,
+        password: null,
+        provider: null,
+      });
+      record.password = seal(password);
+      record.parent = { namespace: user.namespace, username: user.username };
+      record.depth = depth + 1;
+      record.ownPlans = false;
+      bucket[username] = record;
+      save();
+      return ok({ user: { username: record.username, display_name: record.display_name, depth: record.depth } });
+    }
+    if (method === 'DELETE') {
+      const username = String((body && body.username) || '');
+      const bucketDel = (db.users || {})[user.namespace] || {};
+      const targetUser = bucketDel[username];
+      if (!targetUser || !targetUser.parent || targetUser.parent.username !== user.username) return bad(404, 'NOT_FOUND', '子用户不存在');
+      delete bucketDel[username];
+      save();
+      return ok({ removed: true });
+    }
   }
 
   if (route === '/api/ai/keys' && method === 'GET') {

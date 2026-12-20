@@ -74,7 +74,9 @@ export function home(root) {
     <h1>一个账号，<span class="gradient-text">五个产品</span>。</h1>
     <p class="lede">邮件、工作台、私有部署、系统镜像、API 平台与云服务，共用同一个身份与订阅。</p>
     <div class="hero-actions">
-      <a class="btn primary" href="/signup">创建账号</a>
+      ${state.session && state.session.user
+        ? '<a class="btn primary" href="/account">我的账号</a>'
+        : '<a class="btn primary" href="/signup">创建账号</a>'}
       <a class="btn" href="/ai/chat">打开对话</a>
       <a class="btn ghost" href="/ai/platform/docs">接口文档</a>
     </div>

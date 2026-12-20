@@ -197,6 +197,55 @@ export function myDataEdit(root, context) {
 
 /* ------------------------------------------------------------------ 设置 */
 
+function mountSubUsers(root) {
+  const listHost = root.querySelector('#su-list');
+  if (!listHost) return;
+  const hint = root.querySelector('#su-hint');
+  const form = root.querySelector('#su-form');
+
+  const paint = async () => {
+    const response = await api('/api/account/subusers').catch(() => null);
+    const data = (response && response.ok && response.data) || { children: [], canCreate: false };
+    if (hint) hint.textContent = data.canCreate ? '' : '当前层级不能再建子账号';
+    if (form) form.hidden = !data.canCreate;
+    listHost.innerHTML = data.children.length
+      ? data.children.map((child) => `<div class="row" style="gap:8px">
+          <span class="mono">${esc(child.username)}</span>
+          <span class="small faint">第 ${Number(child.depth) + 1} 层</span>
+          <span class="badge">${child.ownPlans ? '自有订阅' : '共享额度'}</span>
+          <span class="spacer"></span>
+          <span class="small faint">${esc(new Date(child.created_at || Date.now()).toLocaleDateString('zh-CN'))}</span>
+          <button class="btn sm danger" data-remove="${esc(child.username)}">移除</button>
+        </div>`).join('')
+      : '<div class="small faint">还没有子用户</div>';
+    listHost.querySelectorAll('[data-remove]').forEach((button) => button.addEventListener('click', async () => {
+      const result = await api('/api/account/subusers', { method: 'DELETE', body: { username: button.dataset.remove } });
+      if (!result.ok) { toast('移除失败', 'bad'); return; }
+      toast('已移除', 'ok');
+      paint();
+    }));
+  };
+
+  const create = root.querySelector('#su-create');
+  if (create) {
+    create.addEventListener('click', async () => {
+      const username = (root.querySelector('#su-name') || {}).value || '';
+      const password = (root.querySelector('#su-pass') || {}).value || '';
+      const result = await api('/api/account/subusers', { method: 'POST', body: { username, password } });
+      if (!result.ok) {
+        toast((result.data && result.data.message) || '创建失败', 'bad');
+        return;
+      }
+      toast('已创建子用户', 'ok');
+      root.querySelector('#su-name').value = '';
+      root.querySelector('#su-pass').value = '';
+      paint();
+    });
+  }
+
+  paint();
+}
+
 export function settings(root, context) {
   const user = requireUser(context);
   if (!user) return;
@@ -219,6 +268,17 @@ export function settings(root, context) {
       </div>
       <label class="switch"><input type="checkbox" id="set-showthinking" ${settings.show_thinking === 'off' ? '' : 'checked'}><span class="track"></span><span>展示思考过程</span></label>
       <label class="switch"><input type="checkbox" id="set-notify" ${settings.notifications ? 'checked' : ''}><span class="track"></span><span>更新与安全提醒</span></label>
+    </div>
+
+    <div class="card stack" id="subusers-card">
+      <div class="row"><h3 style="margin:0">子用户</h3><span class="spacer"></span><span class="small faint" id="su-hint"></span></div>
+      <div class="small muted">子用户共享你的额度；子用户自己订阅后改用自己那份。最多嵌套三层。</div>
+      <div id="su-list" class="stack" style="gap:6px"></div>
+      <div class="row wrap" id="su-form">
+        <input id="su-name" placeholder="用户名（3-24 位）" style="max-width:200px">
+        <input id="su-pass" type="password" placeholder="初始密码（≥8 位）" style="max-width:200px">
+        <button class="btn sm primary" id="su-create">创建子用户</button>
+      </div>
     </div>
 
     <div class="card stack" id="security-card">
@@ -289,6 +349,7 @@ export function settings(root, context) {
     toast('已保存', 'ok');
   };
 
+  setTimeout(() => mountSubUsers(root), 0);
   root.querySelector('#set-motion').addEventListener('change', (event) => {
     const value = event.currentTarget.checked ? 'on' : 'off';
     document.documentElement.dataset.motion = value;
