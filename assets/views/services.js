@@ -501,6 +501,7 @@ async function paintVideo(host) {
           const result = await api('/api/video/create', { method: 'POST', body: { title, url, source, bvid, videoId } });
           if (!result.ok) { toast('发布失败', 'bad'); return false; }
           paint();
+          if (typeof syncManifest === "function") syncManifest(true);
           return true;
         } },
         { label: '取消', kind: 'ghost' },
