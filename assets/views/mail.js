@@ -79,7 +79,7 @@ export async function mailApp(root, context) {
   if (!user) return;
 
   root.innerHTML = `
-    <div class="row wrap" style="margin-bottom:10px">
+    <div class="mail-band">
       <div>
         <h1 style="font-size:22px;margin:0">Infinity Mail</h1>
         <div class="small faint">${esc(user.username)}@infinity.mail · 规格 ${esc((user.plans.mail || 'free').toUpperCase())} · <span id="mail-storage">0/250 封</span></div>

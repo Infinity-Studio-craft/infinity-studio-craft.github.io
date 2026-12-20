@@ -2956,3 +2956,16 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .vd-thumb:hover video { opacity: 1; }
 .vd-player { margin-top: 4px; }
 .vd-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Infinity Mail：独立头部条与文件夹样式 */
+.mail-band { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, rgba(14,165,233,.12), rgba(59,130,246,.08)); border: 1px solid var(--line); margin-bottom: 12px; }
+.mail-band h1 { font-size: 20px; margin: 0; }
+.mail-band .spacer { flex: 1; }
+.mail-shell { display: grid; grid-template-columns: 190px minmax(240px, 360px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.mail-folders { display: flex; flex-direction: column; gap: 2px; }
+.mail-folders button { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: none; background: transparent; color: var(--text-2); padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 13.5px; text-align: left; }
+.mail-folders button:hover { background: var(--layer-2); color: var(--text); }
+.mail-folders button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.mail-folders .count { font-size: 11.5px; color: var(--text-3); background: var(--layer-3); border-radius: 999px; padding: 1px 7px; }
+.mail-list, .mail-read { border: 1px solid var(--line); border-radius: 12px; background: var(--layer); min-height: 420px; overflow: auto; }
+@media (max-width: 900px) { .mail-shell { grid-template-columns: 1fr; } }
