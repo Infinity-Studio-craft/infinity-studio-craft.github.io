@@ -54,7 +54,7 @@ export async function videoPage(root, context) {
   const playerUrl = `${PLAYER_ORIGIN}/player/${encodeURIComponent(id)}`;
   root.innerHTML = `<div class="video-page">
     <div class="video-stage">
-      <iframe src="${esc(isBili ? bilibiliEmbed(video.bvid, video.page) : playerUrl)}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>
+      ${isBili ? `<iframe src="${esc(bilibiliEmbed(video.bvid, video.page))}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>` : `<video id="video-native" controls playsinline preload="metadata" style="width:100%;height:100%;background:#000"><source src="${esc(video.url)}"></video>`}
     </div>
     <div class="video-meta">
       <h1>${esc(video.title || '未命名视频')}</h1>

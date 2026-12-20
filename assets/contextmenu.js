@@ -95,6 +95,22 @@ function regionMenu(event) {
     };
   }
 
+  const videoTile = target.closest('.video-tile, .video-stage, .vd-card');
+  if (videoTile) {
+    const anchorEl = videoTile.tagName === 'A' ? videoTile : videoTile.querySelector('a[href]');
+    const link = anchorEl ? anchorEl.href : location.href;
+    const bvid = (location.href.match(/BV[0-9A-Za-z]{8,12}/) || [])[0] || '';
+    return {
+      title: '视频',
+      items: [
+        { label: '复制视频链接', act: () => copy(link) },
+        { label: '在新标签打开', act: () => window.open(link, '_blank', 'noopener') },
+        bvid ? { label: '复制 BV 号', act: () => copy(bvid) } : null,
+        { label: '复制页面地址', act: () => copy(location.href) },
+      ].filter(Boolean),
+    };
+  }
+
   const mailRow = target.closest('.mail-row, .mail-item, [data-mail-id]');
   if (mailRow) {
     const subject = (mailRow.querySelector('.subject, .mail-subject') || mailRow).innerText.trim().slice(0, 80);
