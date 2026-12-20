@@ -87,6 +87,7 @@ export async function mailApp(root, context) {
       <div class="spacer"></div>
       <input type="search" id="mail-search" placeholder="搜索邮件" style="max-width:220px">
       <a class="btn" href="/mail/settings">设置</a>
+      <button class="btn" id="mail-outlook-sync">同步 Outlook</button>
       <button class="btn" id="mail-cloud" hidden>从云端拉取</button>
       <button class="btn primary" id="compose">写邮件</button>
       <a class="btn ghost" href="/mail/subscribe">订阅规格</a>
@@ -117,6 +118,9 @@ export async function mailApp(root, context) {
         state.folder = button.dataset.folder;
         state.selected = null;
         paintFolders();
+  setTimeout(() => syncOutlook(true), 600);
+  const outlookBtn = root.querySelector("#mail-outlook-sync");
+  if (outlookBtn) outlookBtn.addEventListener("click", () => syncOutlook(false));
         paintList();
         readHost.innerHTML = '<div class="empty" style="border:none">选择一封邮件</div>';
       });
@@ -132,6 +136,23 @@ export async function mailApp(root, context) {
     })
     .sort((a, b) => b.date - a.date);
 
+  const syncOutlook = async (silent) => {
+    if (!outlook.status().connected) return;
+    const result = await outlook.fetchInbox(20).catch(() => null);
+    if (!result || !result.ok) {
+      if (!silent) toast('Outlook 同步失败', 'bad');
+      return;
+    }
+    const existing = new Set(state.items.map((item) => item.ext || item.id));
+    let added = 0;
+    (result.data || []).forEach((item) => {
+      if (existing.has(item.ext)) return;
+      state.items.unshift({ id: item.ext, ext: item.ext, folder: 'inbox', subject: item.subject, preview: item.preview, body: item.body, from: item.from, date: item.date, unread: item.unread, attachments: item.attachments, external: true });
+      added += 1;
+    });
+    paintList();
+    if (!silent) toast(added ? '已同步 ' + added + ' 封 Outlook 邮件' : 'Outlook 没有新邮件', 'ok');
+  };
   const paintList = () => {
     const items = visible();
     if (!items.length) {
