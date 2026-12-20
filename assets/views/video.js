@@ -52,20 +52,63 @@ export async function videoPage(root, context) {
   }
   const isBili = String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid);
   const playerUrl = `${PLAYER_ORIGIN}/player/${encodeURIComponent(id)}`;
-  root.innerHTML = `<div class="video-page">
-    <div class="video-stage">
-      ${isBili ? `<iframe src="${esc(bilibiliEmbed(video.bvid, video.page))}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>` : `<video id="video-native" controls playsinline preload="metadata" style="width:100%;height:100%;background:#000"><source src="${esc(video.url)}"></video>`}
-    </div>
-    <div class="video-meta">
-      <h1>${esc(video.title || '未命名视频')}</h1>
-      <div class="small faint">${esc(video.author || '')}${authorId ? ` · ${esc(authorId)}` : ''}${video.at ? ` · ${esc(new Date(video.at).toLocaleString('zh-CN'))}` : ''}</div>
-      <div class="row wrap" style="margin-top:10px">
-        <button class="btn sm" id="copy-link">复制视频链接</button>
-        <a class="btn sm ghost" href="${esc(playerUrl)}" target="_blank" rel="noreferrer">独立播放器</a>
-        ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
+  const related = list.filter((item) => item.id !== id).slice(0, 10);
+  const embed = isBili
+    ? `<iframe src="${esc(bilibiliEmbed(video.bvid, video.page))}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>`
+    : `<video id="video-native" controls playsinline preload="metadata" poster="${esc(video.cover || '')}"><source src="${esc(video.url)}"></video>`;
+
+  root.innerHTML = `
+    <div class="watch-shell">
+      <div class="watch-main">
+        <div class="video-stage">${embed}</div>
+        <h1 class="watch-title">${esc(video.title || '未命名视频')}</h1>
+        <div class="watch-meta">
+          <div class="watch-author">
+            <span class="watch-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
+            <div>
+              <strong>${esc(video.author || '未知作者')}</strong>
+              <div class="small faint">${authorId ? esc(authorId.slice(0, 12)) + '…' : ''}</div>
+            </div>
+          </div>
+          <div class="watch-actions">
+            <button class="btn sm" id="watch-like">赞 <span id="like-count">0</span></button>
+            <button class="btn sm" id="copy-link">分享</button>
+            <a class="btn sm ghost" href="${esc(playerUrl)}" target="_blank" rel="noreferrer">独立播放器</a>
+            ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
+          </div>
+        </div>
+        <div class="watch-info">
+          <div class="small faint">${esc(video.views ? video.views + ' 次观看' : '尚无观看数据')}${video.at ? ' · ' + esc(new Date(video.at).toLocaleString('zh-CN')) : ''}</div>
+          <p class="small">${esc(video.description || '这个视频还没有简介。')}</p>
+        </div>
       </div>
-    </div>
-  </div>`;
+      <aside class="watch-side">
+        <div class="small faint" style="margin-bottom:8px">推荐</div>
+        ${related.length ? related.map((item) => `<a class="watch-rel" href="/infinityvideo/video/${encodeURIComponent(item.id)}">
+          <div class="watch-rel-frame">${item.bvid ? `<img alt="" src="https://i0.hdslb.com/bfs/archive/${esc(item.cover || '')}" onerror="this.style.display='none'">` : '<span>▶</span>'}</div>
+          <div>
+            <div class="watch-rel-title">${esc(item.title || '未命名视频')}</div>
+            <div class="small faint">${esc(item.author || '')}</div>
+          </div>
+        </a>`).join('') : '<div class="small faint">暂无其他视频</div>'}
+      </aside>
+    </div>`;
+
+  const likeBtn = root.querySelector('#watch-like');
+  if (likeBtn) {
+    const key = 'infinity.video.like.' + id;
+    const liked = localStorage.getItem(key) === '1';
+    const countNode = root.querySelector('#like-count');
+    if (countNode) countNode.textContent = liked ? '1' : '0';
+    likeBtn.classList.toggle('primary', liked);
+    likeBtn.addEventListener('click', () => {
+      const next = localStorage.getItem(key) !== '1';
+      localStorage.setItem(key, next ? '1' : '0');
+      likeBtn.classList.toggle('primary', next);
+      if (countNode) countNode.textContent = next ? '1' : '0';
+    });
+  }
+
   document.title = `${video.title || 'InfinityVideo'} · Infinity.Inc`;
   const copy = root.querySelector('#copy-link');
   if (copy) {
@@ -78,7 +121,7 @@ export async function videoPage(root, context) {
 export async function videoHome(root, context) {
   document.body.dataset.shell = 'video';
   const user = context && context.user;
-  root.innerHTML = `<div class="video-topbar"><a class="vb-brand" href="/infinityvideo"><span class="brand-mark">◭</span>InfinityVideo</a><div class="vb-search"><input id="vb-query" placeholder="搜索视频"></div><div class="vb-actions"><a class="btn sm" href="/services/video">发布</a><a class="btn sm ghost" href="/">门户</a></div></div><div class="video-home">
+  root.innerHTML = `<div class="video-home">
     <header class="video-home-head">
       <div>
         <div class="eyebrow">InfinityVideo</div>

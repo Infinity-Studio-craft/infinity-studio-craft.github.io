@@ -3000,14 +3000,25 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .video-tile-title { font-weight: 600; font-size: 14.5px; line-height: 1.4; }
 .video-tile:hover .video-tile-frame { border-color: var(--accent); }
 
-/* InfinityVideo：独立视频站界面，不再嵌套门户外壳 */
-body[data-shell="video"] #site-header,
-body[data-shell="video"] #site-footer,
-body[data-shell="video"] .site-footer,
-body[data-shell="video"] footer.site-footer { display: none !important; }
-body[data-shell="video"] main { padding-top: 0; }
 .video-topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--layer); border-bottom: 1px solid var(--line); }
 .video-topbar .vb-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: none; color: var(--text); }
 .video-topbar .vb-search { flex: 1; max-width: 520px; display: flex; gap: 8px; }
 .video-topbar .vb-search input { width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--layer-2); color: var(--text); }
 .video-topbar .vb-actions { margin-left: auto; display: flex; gap: 8px; }
+
+/* 视频观看页：B 站 / YT 形态 */
+.watch-shell { max-width: 1400px; margin: 0 auto; padding: 18px 20px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; }
+.watch-main { min-width: 0; }
+.watch-title { font-size: 19px; line-height: 1.4; margin: 12px 0 10px; }
+.watch-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.watch-author { display: flex; align-items: center; gap: 10px; }
+.watch-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.watch-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.watch-info { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.watch-side { display: flex; flex-direction: column; gap: 10px; }
+.watch-rel { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; text-decoration: none; color: inherit; }
+.watch-rel-frame { aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: #0b0d12; display: grid; place-items: center; color: #fff; }
+.watch-rel-frame img { width: 100%; height: 100%; object-fit: cover; }
+.watch-rel-title { font-size: 13.5px; line-height: 1.35; margin-bottom: 4px; }
+.watch-rel:hover .watch-rel-title { color: var(--accent); }
+@media (max-width: 980px) { .watch-shell { grid-template-columns: 1fr; } }
