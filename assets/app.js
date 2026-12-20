@@ -73,6 +73,7 @@ export function registerRoutes() {
   route('/ai/models', aiModels);
   route('/services', servicesView);
   route('/infinityvideo', videoHome);
+  route('/infinityvideo/', videoHome);
   route('/infinityvideo/video/player/:id', videoPlayer);
   route('/infinityvideo/video/:id', videoPage);
   route('/services/:tab', servicesView);
