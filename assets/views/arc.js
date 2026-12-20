@@ -218,19 +218,26 @@ export async function arcConsole(root, context) {
   const card = billing.card;
   const enabled = Boolean(billing.payAsYouGo);
   root.innerHTML = `
-  <div class="console-shell">
-    <aside class="console-nav">
-      <div class="row" style="padding:6px 8px"><strong>Arc Cloud</strong></div>
-      <button class="active" type="button">概览</button>
-      <a class="btn sm block" href="/arc/console/docs">文档</a>
-      <a class="btn sm block" href="/arc/subscribe">计费</a>
-      <a class="btn sm block" href="/account">账户</a>
-    </aside>
-    <div class="console-main">
+  <div class="arc-console">
+    <header class="arc-hero">
+      <div class="arc-hero-id">
+        <span class="arc-mark">◭</span>
+        <div>
+          <strong>Arc Cloud</strong>
+          <div class="small faint">${esc(user.username)} · ${ARC_SERVICES.length} 项服务</div>
+        </div>
+      </div>
+      <div class="arc-hero-actions">
+        <span class="badge ${enabled ? 'ok' : ''}">${enabled ? '按量付费已开启' : '按量付费未开启'}</span>
+        <a class="btn sm" href="/arc/console/docs">文档</a>
+        <a class="btn sm" href="/arc/subscribe">计费</a>
+        <a class="btn sm ghost" href="/account">账户</a>
+      </div>
+    </header>
+    <div class="arc-body">
       <div class="console-head row">
         <h1 style="margin:0;font-size:20px">控制台</h1>
         <span class="spacer"></span>
-        <span class="badge ${enabled ? 'ok' : ''}">${enabled ? '按量付费已开启' : '按量付费未开启'}</span>
       </div>
       <div class="grid cols-3">
         <div class="card tight"><div class="small muted">账号</div><div class="mono" style="margin-top:6px">${esc(user.username)}</div></div>
