@@ -2949,3 +2949,16 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .im-del:hover { color: var(--bad, #d14343); }
 .im-empty { padding: 16px; text-align: center; }
 @media (max-width: 760px) { .im-shell { grid-template-columns: 1fr; } }
+
+/* InfinityAI 控制台：独立版式，与产品控制台区分开 */
+.ai-console { max-width: 1240px; margin: 0 auto; padding: 18px 20px 60px; }
+.ai-console-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 16px 18px; border-radius: 16px; background: linear-gradient(135deg, rgba(99,102,241,.12), rgba(56,189,248,.10)); border: 1px solid var(--line); }
+.ai-console-id { display: flex; align-items: center; gap: 12px; }
+.ai-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 18px; }
+.ai-console-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-console-tabs { display: flex; gap: 4px; margin: 14px 0 16px; padding: 4px; background: var(--layer-2); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+.ai-console-tabs button { border: none; background: transparent; color: var(--text-3); font-size: 13px; padding: 7px 12px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.ai-console-tabs button:hover { color: var(--text); background: var(--layer-3); }
+.ai-console-tabs button.active { background: var(--layer); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
+.ai-console-body { min-height: 360px; }
+@media (max-width: 720px) { .ai-console { padding: 14px 12px 48px; } }

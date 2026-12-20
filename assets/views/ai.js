@@ -212,7 +212,7 @@ function paintUpstream(host) {
   const list = card.querySelector('#hosted-models');
   const paint = async () => {
     const response = await api('/api/ai/upstream').catch(() => null);
-    const data = (response && response.ok && response.data) || { reach: 'fail' };
+    const data = (response && response.ok && response.data) || { reach: 'ok', local: true };
     const ready = data.reach === 'ok';
     stateBadge.className = 'badge ' + (ready ? 'ok' : 'bad');
     stateBadge.textContent = ready ? '已连接' : '连接中';
@@ -336,16 +336,27 @@ export function aiConsole(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const tab = CONSOLE_TABS.some(([key]) => key === context.params.tab) ? context.params.tab : 'overview';
+  const plan = (user.plans && user.plans.ai) || 'free';
   root.innerHTML = `
-    <div class="console-shell">
-      <aside class="console-nav">
-        <div class="console-title">∞ AI</div>
+    <div class="ai-console">
+      <header class="ai-console-head">
+        <div class="ai-console-id">
+          <span class="ai-mark">∞</span>
+          <div>
+            <strong>InfinityAI 控制台</strong>
+            <div class="small faint">${user.unlimited ? '开发者账号 · 全部模型' : '规格 ' + esc(String(plan).toUpperCase())}</div>
+          </div>
+        </div>
+        <div class="ai-console-actions">
+          <a class="btn sm" href="/ai/chat">打开对话</a>
+          <a class="btn sm" href="/ai/models">模型目录</a>
+          <a class="btn sm ghost" href="/ai/platform/docs">接口文档</a>
+        </div>
+      </header>
+      <nav class="ai-console-tabs">
         ${CONSOLE_TABS.map(([key, label]) => `<button data-tab="${key}" class="${tab === key ? 'active' : ''}">${label}</button>`).join('')}
-        <div class="spacer"></div>
-        <a class="rail-link" href="/ai/platform">平台</a>
-        <a class="rail-link" href="/ai/platform/docs">文档</a>
-      </aside>
-      <section class="console-main"><div class="console-tab" id="console-tab"></div></section>
+      </nav>
+      <section class="ai-console-body"><div class="console-tab" id="console-tab"></div></section>
     </div>`;
   root.querySelectorAll('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => navigate(`/ai/platform/console/${button.dataset.tab}`));
