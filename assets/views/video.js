@@ -72,3 +72,37 @@ export async function videoPage(root, context) {
     });
   }
 }
+
+export async function videoHome(root, context) {
+  const user = context && context.user;
+  root.innerHTML = `<div class="video-home">
+    <header class="video-home-head">
+      <div>
+        <div class="eyebrow">InfinityVideo</div>
+        <h1>视频</h1>
+        <p class="small muted">发布、播放与统计；支持直链与 B 站来源。</p>
+      </div>
+      <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
+    </header>
+    <div id="video-home-grid" class="video-grid"><div class="small faint">正在读取清单…</div></div>
+  </div>`;
+  document.title = 'InfinityVideo · Infinity.Inc';
+  const grid = root.querySelector('#video-home-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  if (!list.length) {
+    grid.innerHTML = `<div class="card stack vd-empty">
+      <strong>还没有视频</strong>
+      <p class="small faint">清单暂时为空或不可达。发布后会自动进入清单。</p>
+      <div><a class="btn sm primary" href="/services/video">去发布</a></div>
+    </div>`;
+    return;
+  }
+  grid.innerHTML = list.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+    <div class="video-tile-frame">${video.bvid
+      ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0" allowfullscreen></iframe>`
+      : '<span class="video-tile-play">▶</span>'}</div>
+    <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
+    <div class="small faint">${esc(video.author || '')}${video.views ? ` · ${video.views} 次观看` : ''}</div>
+  </a>`).join('');
+}

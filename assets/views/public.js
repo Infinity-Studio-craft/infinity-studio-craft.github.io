@@ -79,6 +79,7 @@ export function home(root) {
         : '<a class="btn primary" href="/signup">创建账号</a>'}
       <a class="btn" href="/ai/chat">打开对话</a>
       <a class="btn ghost" href="/ai/platform/docs">接口文档</a>
+      <a class="btn ghost" href="/infinityvideo">InfinityVideo</a>
     </div>
     <div class="stat-row">
       <div class="stat"><div class="v">${modelCount}</div><div class="k">模型</div></div>

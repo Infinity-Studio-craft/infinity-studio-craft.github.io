@@ -2987,3 +2987,15 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .video-stage { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
 .video-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .video-meta h1 { margin: 0 0 6px; font-size: 20px; }
+
+/* InfinityVideo 首页 */
+.video-home { max-width: 1180px; margin: 0 auto; padding: 22px 16px 60px; }
+.video-home-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.video-home-head h1 { margin: 4px 0 2px; font-size: 24px; }
+.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.video-tile { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: inherit; }
+.video-tile-frame { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: #0b0d12; display: grid; place-items: center; border: 1px solid var(--line); }
+.video-tile-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.video-tile-play { color: #fff; font-size: 24px; opacity: .8; }
+.video-tile-title { font-weight: 600; font-size: 14.5px; line-height: 1.4; }
+.video-tile:hover .video-tile-frame { border-color: var(--accent); }

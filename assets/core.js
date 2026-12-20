@@ -993,6 +993,7 @@ function paintHeader(path) {
     ['/infinityos', 'InfinityOS', '/infinityos'],
     ['/ai', 'InfinityAI', '/ai'],
     ['/arc', 'Arc Cloud', '/arc'],
+    ['/infinityvideo', 'Video', '/infinityvideo'],
   ];
   const active = (base) => (path === base || path.startsWith(`${base}/`) ? 'active' : '');
   const isDark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
@@ -1045,7 +1046,7 @@ function paintFooter() {
   footer.innerHTML = `<div class="footer-inner">
     <div>
       <div class="brand" style="margin-bottom:10px"><span class="brand-mark">∞</span><span>Infinity<span class="faint">.Inc</span></span></div>
-      <div class="small">账号、邮件、Studio、InfinityOS、InfinityAI 与 Arc Cloud。</div>
+      <div class="small">账号、邮件、Studio、InfinityOS、InfinityAI、Arc Cloud 与 InfinityVideo。</div>
       <div class="small faint" style="margin-top:8px">页面版本 <span class="badge" id="site-version">v${esc(version)}</span></div>
     </div>
     <div class="footer-cols">
@@ -1055,6 +1056,7 @@ function paintFooter() {
         <a href="/infinityos">InfinityOS</a>
         <a href="/ai">InfinityAI</a>
         <a href="/arc">Arc Cloud</a>
+        <a href="/infinityvideo">InfinityVideo</a>
       </div>
       <div><h4>账户</h4>
         <a href="/account">账户主页</a>
