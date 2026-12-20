@@ -2,7 +2,7 @@
 
 import { esc, toast } from '../core.js';
 
-const MANIFEST_URL = 'https://infinity-relay.pages.dev/api/video/manifest';
+const MANIFEST_URL = '/api/video/manifest';
 const PLAYER_ORIGIN = 'https://infinity-video.pages.dev';
 
 export function videoPlayer(root, context) {

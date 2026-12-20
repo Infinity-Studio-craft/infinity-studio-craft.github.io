@@ -3069,6 +3069,14 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ message: channel.messages[channel.messages.length - 1] });
   }
 
+  if (route === '/api/video/manifest' && method === 'GET') {
+    const relay = relayBase();
+    const upstream = await fetch(relay + '/api/video/manifest').catch(() => null);
+    if (!upstream || !upstream.ok) return ok({ videos: [] });
+    const payload = await upstream.json().catch(() => null);
+    return ok(payload || { videos: [] });
+  }
+
   if (route === '/api/video/list') {
     db.video = db.video || { items: [] };
     return ok({ videos: db.video.items.slice().reverse() });
