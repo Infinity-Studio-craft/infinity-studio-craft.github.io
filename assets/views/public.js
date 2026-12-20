@@ -7,6 +7,9 @@ import { PRODUCT_DOC_EXTRA_2 } from './docs-product-extra2.js';
 import { PRODUCT_DOC_EXTRA_3 } from './docs-product-extra3.js';
 import { PRODUCT_DOC_EXTRA_4 } from './docs-product-extra4.js';
 import { PRODUCT_DOC_EXTRA_5 } from './docs-product-extra5.js';
+import { PRODUCT_DOC_EXTRA_6 } from './docs-product-extra6.js';
+import { PRODUCT_DOC_EXTRA_7 } from './docs-product-extra7.js';
+import { PRODUCT_DOC_EXTRA_8 } from './docs-product-extra8.js';
 
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
@@ -228,6 +231,9 @@ export function docsPage(productId) {
     const extras3 = PRODUCT_DOC_EXTRA_3[productId] || {};
     const extras4 = PRODUCT_DOC_EXTRA_4[productId] || {};
     const extras5 = PRODUCT_DOC_EXTRA_5[productId] || {};
+    const extras6 = PRODUCT_DOC_EXTRA_6[productId] || {};
+    const extras7 = PRODUCT_DOC_EXTRA_7[productId] || {};
+    const extras8 = PRODUCT_DOC_EXTRA_8[productId] || {};
     const sections = meta.docs.map(([title, text], index) => ({
       title,
       html: `<p class="docs-text">${esc(text)}</p>
@@ -236,6 +242,9 @@ export function docsPage(productId) {
         ${extras3[title] ? `<p class="docs-text">${esc(extras3[title])}</p>` : ''}
         ${extras4[title] ? `<p class="docs-text">${esc(extras4[title])}</p>` : ''}
         ${extras5[title] ? `<p class="docs-text">${esc(extras5[title])}</p>` : ''}
+        ${extras6[title] ? `<p class="docs-text">${esc(extras6[title])}</p>` : ''}
+        ${extras7[title] ? `<p class="docs-text">${esc(extras7[title])}</p>` : ''}
+        ${extras8[title] ? `<p class="docs-text">${esc(extras8[title])}</p>` : ''}
         <p class="docs-text">这一节说明的是 ${esc(meta.name)} 的实际行为：你能在界面上看到它、能验证它、出错时能对照它。文档不写未实现的能力，也不把内部提示词抄进来。</p>`,
       index,
     }));
