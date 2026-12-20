@@ -2899,3 +2899,39 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .chat-jump { position: sticky; bottom: 18px; margin-left: auto; margin-right: 12px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--layer); color: var(--text); box-shadow: var(--shadow); cursor: pointer; display: grid; place-items: center; font-size: 16px; z-index: 5; }
 .chat-jump:hover { border-color: var(--accent); color: var(--accent); }
 #follow-toggle.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+/* 对话输入区：模型 / 思考 / 参数全部收在输入框下方 */
+.chat-main { display: flex; flex-direction: column; min-width: 0; }
+.composer { padding: 10px 16px 16px; }
+.composer-box { border: 1px solid var(--line-strong, var(--line)); border-radius: 16px; background: var(--layer); box-shadow: var(--shadow); padding: 10px 12px 8px; transition: border-color .15s; }
+.composer-box:focus-within { border-color: var(--accent); }
+.composer-box textarea { width: 100%; border: none; outline: none; resize: none; background: transparent; color: var(--text); font: inherit; line-height: 1.6; max-height: 220px; min-height: 24px; }
+.composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.composer-left, .composer-right { display: flex; align-items: center; gap: 6px; }
+.composer-right { margin-left: auto; }
+.composer-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: var(--layer-2); border: 1px solid var(--line); }
+.composer-chip select { border: none; background: transparent; color: var(--text-2); font-size: 12.5px; outline: none; max-width: 150px; }
+.chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.composer-btn { border: 1px solid transparent; background: transparent; color: var(--text-3); font-size: 12.5px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.composer-btn:hover { background: var(--layer-2); color: var(--text); }
+.composer-btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+.composer-send { width: 32px; height: 32px; border-radius: 10px; border: none; background: var(--accent); color: #fff; font-size: 16px; cursor: pointer; display: grid; place-items: center; }
+.composer-send:hover { background: var(--accent-hover); }
+.composer-send:disabled { opacity: .5; cursor: default; }
+.composer-params { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--layer-2); }
+.composer-params .param { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.composer-params input, .composer-params select { width: 96px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--layer); color: var(--text); font-size: 12.5px; }
+
+/* 对话区：消息区占满，输入区固定底部 */
+.chat-shell { min-height: 0; }
+.chat-main { height: 100%; }
+.chat-thread { flex: 1; min-height: 0; overflow-y: auto; }
+.composer { margin-top: auto; }
+.chat-empty { margin: auto; border: none; background: transparent; color: var(--text-3); text-align: center; padding: 40px 12px; }
+
+/* 对话底部工具条：紧贴输入框上方，紧凑一行 */
+.chat-dock { display: flex; align-items: center; gap: 8px; padding: 6px 20px 0; }
+.chat-dock .dock-actions { display: flex; gap: 6px; }
+.chat-dock .dock-actions button { border: 1px solid var(--line); background: var(--layer-2); color: var(--text-3); font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer; }
+.chat-dock .dock-actions button:hover { color: var(--text); border-color: var(--accent-border); }
+.chat-dock .dock-usage { margin-left: auto; }

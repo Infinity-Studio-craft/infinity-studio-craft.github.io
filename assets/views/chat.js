@@ -92,6 +92,25 @@ function paintSharedView(root, shared) {
 
 
 
+
+function readParams() {
+  const stored = (() => {
+    try { return JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { return {}; }
+  })();
+  const payload = { thinking: stored.thinking || 'default' };
+  if (Number.isFinite(Number(stored.temperature)) && stored.temperature !== '' && stored.temperature !== null) payload.temperature = Number(stored.temperature);
+  if (Number(stored.max_tokens) > 0) payload.max_tokens = Number(stored.max_tokens);
+  if (stored.expose_thinking) payload.expose_thinking = true;
+  return payload;
+}
+
+function writeParams(patch) {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { stored = {}; }
+  Object.assign(stored, patch);
+  try { localStorage.setItem('infinity.chat.params', JSON.stringify(stored)); } catch { /* 忽略 */ }
+}
+
 function scrollPrefs() {
   try {
     const raw = localStorage.getItem('infinity.chat.scroll');
@@ -224,19 +243,7 @@ export function chatView(root, context) {
       <div id="chat-list" class="chat-list"></div>
     </aside>
     <section class="chat-main">
-      <div class="chat-toolbar">
-        <select id="model"></select>
-        <select id="thinking"></select>
-        <button class="btn sm" id="follow-toggle" title="自动跟随输出">跟随</button>
-        <span class="spacer"></span>
-        <span class="small faint" id="upstream-hint"></span>
-      </div>
       <div class="chat-thread" id="thread"></div>
-      <div class="chat-composer">
-        <textarea id="prompt" rows="1" placeholder="Enter 发送，Shift+Enter 换行"></textarea>
-        <button class="btn primary" id="send">发送</button>
-        <button class="btn" id="stop" hidden>停止</button>
-      </div>
       <div class="chat-dock" id="dock">
         <div class="dock-actions">
           <button type="button" data-act="copy" title="复制">复制</button>
@@ -245,6 +252,30 @@ export function chatView(root, context) {
           <button type="button" data-act="usage" title="本轮消耗">额度</button>
         </div>
         <div class="dock-usage" id="dock-usage" hidden></div>
+      </div>
+      <div class="composer">
+        <div class="composer-box">
+          <textarea id="prompt" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <label class="composer-chip" title="模型"><span class="chip-dot"></span><select id="model"></select></label>
+              <label class="composer-chip" title="思考强度"><select id="thinking"></select></label>
+              <button type="button" class="composer-btn" id="params-toggle" title="参数">参数</button>
+              <button type="button" class="composer-btn" id="follow-toggle" title="自动跟随输出">跟随</button>
+            </div>
+            <div class="composer-right">
+              <span class="small faint" id="upstream-hint"></span>
+              <button class="composer-send" id="send" title="发送" aria-label="发送">↑</button>
+              <button class="composer-btn" id="stop" hidden>停止</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer-params" id="params-panel" hidden>
+          <label class="param"><span>温度</span><input id="param-temperature" type="number" min="0" max="2" step="0.1" value="0.7"></label>
+          <label class="param"><span>最大输出</span><input id="param-maxtokens" type="number" min="0" step="256" placeholder="不限"></label>
+          <label class="param"><span>思考内容</span><select id="param-expose"><option value="0">不显示</option><option value="1">返回</option></select></label>
+          <span class="small faint">留空表示使用服务端默认值</span>
+        </div>
       </div>
     </section>
   </div>`;
@@ -320,6 +351,39 @@ export function chatView(root, context) {
     stage.scrollTop = stage.scrollHeight;
     jump.hidden = true;
   });
+
+
+  const paramsToggle = root.querySelector('#params-toggle');
+  const paramsPanel = root.querySelector('#params-panel');
+  if (paramsToggle && paramsPanel) {
+    const stored = (() => {
+      try { return JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { return {}; }
+    })();
+    const tempInput = root.querySelector('#param-temperature');
+    const maxInput = root.querySelector('#param-maxtokens');
+    const exposeInput = root.querySelector('#param-expose');
+    if (stored.temperature !== undefined && tempInput) tempInput.value = stored.temperature;
+    if (stored.max_tokens) maxInput.value = stored.max_tokens;
+    if (stored.expose_thinking && exposeInput) exposeInput.value = '1';
+    paramsToggle.addEventListener('click', () => {
+      paramsPanel.hidden = !paramsPanel.hidden;
+      paramsToggle.classList.toggle('on', !paramsPanel.hidden);
+    });
+    const sync = () => {
+      writeParams({
+        temperature: tempInput && tempInput.value !== '' ? Number(tempInput.value) : '',
+        max_tokens: maxInput && maxInput.value !== '' ? Number(maxInput.value) : '',
+        expose_thinking: exposeInput && exposeInput.value === '1',
+      });
+    };
+    [tempInput, maxInput, exposeInput].forEach((node) => node && node.addEventListener('change', sync));
+  }
+  const thinkingSelect = root.querySelector('#thinking');
+  if (thinkingSelect) {
+    const applyThinking = () => writeParams({ thinking: thinkingSelect.value });
+    thinkingSelect.addEventListener('change', applyThinking);
+    applyThinking();
+  }
 
   const paintMessages = () => {
     const dock = root.querySelector('#dock');
@@ -589,6 +653,7 @@ export function chatView(root, context) {
     };
 
     const model = String(root.querySelector('#model').value || '').trim() || 'Think-1';
+    const params = readParams();
     const history = state.messages
       .filter((item) => item !== bubble && item.content)
       .map((item) => ({ role: item.role, content: item.content }));
@@ -600,7 +665,7 @@ export function chatView(root, context) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: state.controller.signal,
-          body: JSON.stringify({ model, messages: history, stream: true }),
+          body: JSON.stringify(Object.assign({ model, messages: history, stream: true }, params)),
         });
         answered = await consume(relayed);
       } catch (error) {
