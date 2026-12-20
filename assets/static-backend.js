@@ -3069,6 +3069,18 @@ async function handle(method, pathname, search, body, headers = {}) {
     return ok({ message: channel.messages[channel.messages.length - 1] });
   }
 
+  if (route === '/api/video/manifest' && method === 'POST') {
+    const relay = relayBase();
+    const payload = { videos: (db.video && db.video.items) || [] };
+    const upstream = await fetch(relay + '/api/video/manifest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => null);
+    if (!upstream || !upstream.ok) {
+      const detail = upstream ? await upstream.text().catch(() => '') : '';
+      return bad(502, 'MANIFEST_FAILED', detail.slice(0, 160) || '清单发布失败');
+    }
+    const result = await upstream.json().catch(() => ({}));
+    return ok(result);
+  }
+
   if (route === '/api/video/manifest' && method === 'GET') {
     const relay = relayBase();
     const upstream = await fetch(relay + '/api/video/manifest').catch(() => null);

@@ -1,7 +1,7 @@
 // 自有服务：Microsoft 全家桶接入、iMessage、InfinityVideo。
 // 数据都走 static-backend 的同源 API，页面只负责展示与操作。
 
-import { api, esc, fmtDate, toast, modal } from '../core.js';
+import { api, esc, fmtDate, toast, modal, busy } from '../core.js';
 import { setClientId as setMsClientId, clientId as msClientId, connect as msConnect } from '../outlook.js';
 
 const MICROSOFT_SERVICES = [
@@ -376,7 +376,7 @@ async function paintIMessage(host) {
 
 async function paintVideo(host) {
   host.innerHTML = `<div class="console-head"><div><h2>InfinityVideo</h2><p>发布、播放与统计。视频地址可以是任意可直链的 https 地址。</p></div>
-    <div class="row"><input id="vd-search" placeholder="搜索标题" style="max-width:180px"><button class="btn primary sm" id="vd-new">发布视频</button></div></div>
+    <div class="row"><input id="vd-search" placeholder="搜索标题" style="max-width:180px"><button class="btn sm" id="vd-sync">同步清单</button><button class="btn primary sm" id="vd-new">发布视频</button></div></div>
     <div class="chunk-grid wide" id="vd-grid"></div>`;
   const grid = host.querySelector('#vd-grid');
   let query = '';
@@ -457,6 +457,19 @@ async function paintVideo(host) {
     query = event.target.value.trim();
     paint();
   });
+
+  const syncManifest = async (silent) => {
+    const result = await api('/api/video/manifest', { method: 'POST' }).catch(() => null);
+    if (!result || !result.ok) {
+      if (!silent) toast((result && result.data && result.data.message) || '清单同步失败', 'bad');
+      return false;
+    }
+    if (!silent) toast('清单已发布 · ' + (result.data.count || 0) + ' 个视频', 'ok');
+    return true;
+  };
+
+  const syncBtn = host.querySelector('#vd-sync');
+  if (syncBtn) syncBtn.addEventListener('click', async () => { await busy(syncBtn, () => syncManifest(false)); });
 
   host.querySelector('#vd-new').addEventListener('click', () => {
     modal({
