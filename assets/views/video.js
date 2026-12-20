@@ -2,7 +2,7 @@
 
 import { esc, toast } from '../core.js';
 
-const MANIFEST_URL = 'https://github.com/Infinity-Studio-craft/infinity-studio-craft.github.io/releases/latest/download/manifest.json';
+const MANIFEST_URL = 'https://infinity-relay.pages.dev/api/video/manifest';
 const PLAYER_ORIGIN = 'https://infinity-video.pages.dev';
 
 export function videoPlayer(root, context) {
