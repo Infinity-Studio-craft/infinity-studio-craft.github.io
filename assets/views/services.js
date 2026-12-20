@@ -396,31 +396,61 @@ async function paintVideo(host) {
       return;
     }
     grid.innerHTML = videos.map((video) => `<div class="card stack vd-card">
-      <div class="vd-thumb" data-open="${esc(video.id)}"><span>▶</span></div>
+      <div class="vd-thumb" data-open="${esc(video.id)}">
+        <video preload="metadata" muted playsinline src="${esc(video.url)}#t=0.5"></video>
+        <span class="vd-play">▶</span>
+      </div>
       <strong class="vd-title">${esc(video.title)}</strong>
       <div class="small muted">${esc(video.author)} · ${esc(fmtDate(video.at))} · ${video.views || 0} 次观看</div>
       <div class="small mono vd-url">${esc(video.url)}</div>
-      <div class="row"><button class="btn sm" data-play="${esc(video.id)}">播放</button><button class="btn sm ghost" data-copy="${esc(video.id)}">复制地址</button><span class="spacer"></span><button class="btn sm danger" data-del="${esc(video.id)}">删除</button></div>
+      <div class="row"><button class="btn sm" data-play="${esc(video.id)}">就地播放</button><button class="btn sm ghost" data-copy="${esc(video.id)}">复制地址</button><span class="spacer"></span><button class="btn sm danger" data-del="${esc(video.id)}">删除</button></div>
+      <div class="vd-player" hidden></div>
     </div>`).join('');
 
     grid.querySelectorAll('[data-play], [data-open]').forEach((button) => button.addEventListener('click', async () => {
       const id = button.dataset.play || button.dataset.open;
-      await api(`/api/video/${id}/view`, { method: 'POST' });
+      const card = button.closest('.vd-card');
       const video = videos.find((item) => item.id === id);
-      if (video) window.open(video.url, '_blank', 'noopener');
-      paint();
+      if (!card || !video) return;
+      const box = card.querySelector('.vd-player');
+      const thumb = card.querySelector('.vd-thumb');
+      if (!box.hidden) {
+        box.hidden = true;
+        box.innerHTML = '';
+        if (thumb) thumb.hidden = false;
+        return;
+      }
+      if (!/\.(mp4|webm|ogg|m3u8)(\?|$)/i.test(video.url)) {
+        window.open(video.url, '_blank', 'noopener');
+        await api(`/api/video/${id}/view`, { method: 'POST' });
+        paint();
+        return;
+      }
+      box.hidden = false;
+      box.innerHTML = '<video controls autoplay playsinline style="width:100%;border-radius:10px;background:#000"></video>';
+      box.querySelector('video').src = video.url;
+      if (thumb) thumb.hidden = true;
+      await api(`/api/video/${id}/view`, { method: 'POST' });
     }));
+
     grid.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', () => {
       const video = videos.find((item) => item.id === button.dataset.copy);
       if (!video) return;
       navigator.clipboard.writeText(video.url).then(() => toast('地址已复制', 'ok')).catch(() => toast(video.url, 'ok'));
     }));
     grid.querySelectorAll('[data-del]').forEach((button) => button.addEventListener('click', async () => {
+      if (button.dataset.confirm !== '1') {
+        button.dataset.confirm = '1';
+        button.textContent = '确认删除？';
+        setTimeout(() => { if (button.isConnected) { button.dataset.confirm = '0'; button.textContent = '删除'; } }, 4000);
+        return;
+      }
       const result = await api(`/api/video/${button.dataset.del}`, { method: 'DELETE' });
       if (!result.ok) { toast('删除失败', 'bad'); return; }
       toast('已删除', 'ok');
       paint();
     }));
+
   };
 
   host.querySelector('#vd-search').addEventListener('input', (event) => {

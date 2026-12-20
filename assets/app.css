@@ -2947,3 +2947,12 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .arc-hero-actions .btn:hover { background: rgba(255,255,255,.22); }
 .arc-body { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
 @media (max-width: 720px) { .arc-console { padding: 14px 12px 48px; } }
+
+/* InfinityVideo：封面、就地播放、二次确认 */
+.vd-card { gap: 10px; }
+.vd-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #0b0d12; cursor: pointer; display: grid; place-items: center; }
+.vd-thumb video { width: 100%; height: 100%; object-fit: cover; opacity: .85; }
+.vd-play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.vd-thumb:hover video { opacity: 1; }
+.vd-player { margin-top: 4px; }
+.vd-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
