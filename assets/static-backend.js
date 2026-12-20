@@ -3027,6 +3027,18 @@ async function handle(method, pathname, search, body, headers = {}) {
     }
     return ok({ channel });
   }
+  const imMessageDelete = /^\/api\/imessage\/channels\/([A-Za-z0-9_]+)\/messages\/([A-Za-z0-9_]+)$/;
+  const messageMatch = imMessageDelete.exec(route);
+  if (messageMatch && method === 'DELETE') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === messageMatch[1]);
+    if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    const before = channel.messages.length;
+    channel.messages = channel.messages.filter((item) => item.id !== messageMatch[2]);
+    if (channel.messages.length === before) return bad(404, 'MESSAGE_NOT_FOUND', '消息不存在');
+    save();
+    return ok({ removed: true });
+  }
   const isRenameRoute = route.startsWith("/api/imessage/channels/") && route.endsWith("/rename");
   if (isRenameRoute && method === "POST") {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');

@@ -284,10 +284,17 @@ async function paintIMessage(host) {
     const messages = channel.messages || [];
     host.querySelector('#im-count').textContent = messages.length + ' 条消息';
     thread.innerHTML = messages.length
-      ? messages.map((message) => `<div class="im-msg"><div class="im-meta"><strong>${esc(message.author)}</strong><span class="faint">${esc(stamp(message.at))}</span></div><div class="im-text">${esc(message.text)}</div></div>`).join('')
+      ? messages.map((message) => `<div class="im-msg"><div class="im-meta"><strong>${esc(message.author)}</strong><span class="faint">${esc(stamp(message.at))}</span><span class="spacer"></span><button class="im-del" data-msg="${esc(message.id)}" title="删除这条">×</button></div><div class="im-text">${esc(message.text)}</div></div>`).join('')
       : '<div class="im-empty small faint">这个频道还没有消息，说点什么吧。</div>';
     thread.scrollTop = thread.scrollHeight;
     input.focus();
+    thread.querySelectorAll('.im-del').forEach((button) => button.addEventListener('click', async () => {
+      const result = await api(`/api/imessage/channels/${id}/messages/${button.dataset.msg}`, { method: 'DELETE' });
+      if (!result.ok) { toast('删除失败', 'bad'); return; }
+      toast('已删除', 'ok');
+      openChannel(id);
+    }));
+    try { localStorage.setItem('infinity.im.last.' + id, String(Date.now())); } catch { /* 忽略 */ }
   };
 
   await paintChannels();
