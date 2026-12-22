@@ -298,7 +298,9 @@ export async function videoLive(root, context) {
   const grid = root.querySelector('#live-grid');
   const manifest = await loadManifest();
   const list = (manifest && (manifest.videos || manifest.items)) || [];
-  const lives = list.filter((item) => item && (item.live === true || item.type === 'live'));
+  const lives = list
+    .filter((item) => item && (item.live === true || item.type === 'live'))
+    .sort((a, b) => Number(b.live === true) - Number(a.live === true) || (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0));
   if (!lives.length) {
     grid.innerHTML = '<div class="card stack vd-empty"><strong>当前没有直播</strong><div class="small faint">开播后会在清单里以 live 字段标记，并出现在这里。</div></div>';
     return;
@@ -306,6 +308,6 @@ export async function videoLive(root, context) {
   grid.innerHTML = lives.map((item) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(item.id)}">
     <div class="video-tile-frame"><span class="video-live-badge">LIVE</span><span class="video-tile-play">▶</span></div>
     <div class="video-tile-title">${esc(item.title || '未命名直播')}</div>
-    <div class="small faint">${esc(item.author || '')}${item.viewers ? ' · ' + item.viewers + ' 人在看' : ''}</div>
+    <div class="small faint">${esc(item.author || '')}${item.viewers ? ' · ' + item.viewers + ' 人在看' : ''}${item.live === true ? ' · 直播中' : ' · 未开播'}</div>
   </a>`).join('');
 }
