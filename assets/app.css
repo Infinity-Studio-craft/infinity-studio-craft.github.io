@@ -3062,3 +3062,35 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .watch-comment-form input { flex: 1; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--layer-2); color: var(--text); }
 .watch-comments { display: flex; flex-direction: column; gap: 10px; }
 .watch-comment { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; }
+
+/* 全站响应式：手机 / 平板 / 桌面统一收敛 */
+@media (max-width: 1024px) {
+  .watch-shell { grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
+  .video-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .mail-shell { grid-template-columns: 160px minmax(200px, 300px) minmax(0, 1fr); }
+  .studio-shell { grid-template-columns: 150px minmax(0, 1fr); }
+  .ai-console, .arc-console, .video-home { padding: 16px 14px 48px; }
+}
+@media (max-width: 820px) {
+  .watch-shell { grid-template-columns: 1fr; }
+  .watch-side { order: 2; }
+  .im-shell { grid-template-columns: 1fr !important; }
+  .im-members { display: none; }
+  .mail-shell { grid-template-columns: 1fr; }
+  .mail-folders { flex-direction: row; overflow-x: auto; }
+  .studio-shell { grid-template-columns: 1fr; }
+  .studio-rail { flex-direction: row; overflow-x: auto; }
+  .video-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .composer-params { flex-direction: column; align-items: stretch; }
+  .docs-shell { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  body { --radius: 12px; }
+  .ai-console-head, .arc-hero, .mail-band { flex-direction: column; align-items: flex-start; }
+  .ai-console-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .watch-actions { width: 100%; overflow-x: auto; }
+  .video-grid { grid-template-columns: 1fr; }
+  table { display: block; overflow-x: auto; }
+  .composer { padding: 8px 10px 12px; }
+  .chat-dock { padding: 4px 10px 0; overflow-x: auto; }
+}
