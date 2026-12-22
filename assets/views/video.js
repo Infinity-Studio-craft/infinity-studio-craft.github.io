@@ -271,6 +271,7 @@ export async function videoHome(root, context) {
       <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/live">直播</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
     </header>
     <div id="video-history" class="video-history"></div>
+    <div id="video-collections" class="video-collections"></div>
     <div id="video-home-grid" class="video-grid"><div class="small faint">正在读取清单…</div></div>
   </div>`;
   document.title = 'InfinityVideo · Infinity.Inc';
@@ -279,6 +280,16 @@ export async function videoHome(root, context) {
   const manifest = await loadManifest();
   const historyList = (manifest && (manifest.videos || manifest.items)) || [];
   const recent = readHistory().map((hid) => historyList.find((item) => item && item.id === hid)).filter(Boolean).slice(0, 6);
+  const collectionsHost = root.querySelector('#video-collections');
+  const collectionNames = Array.from(new Set(historyList.map((item) => item && item.collection).filter(Boolean)));
+  if (collectionsHost && collectionNames.length) {
+    collectionsHost.innerHTML = '<div class="small faint" style="margin:8px 0 6px">合集</div><div class="video-rail">' + collectionNames.map((name) => {
+      const items = historyList.filter((item) => item && item.collection === name);
+      const first = items[0];
+      const authorId = String(first.authorId || (first.id || '').split('-').pop());
+      return `<a class="watch-collection-item" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(name)}">${esc(name)} · ${items.length}</a>`;
+    }).join('') + '</div>';
+  }
   if (historyHost && recent.length) {
     historyHost.innerHTML = '<div class="small faint" style="margin-bottom:6px">继续观看</div><div class="video-rail">' + recent.map((item) => `<a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(String(item.title || '未命名').slice(0, 24))}</a>`).join('') + '</div>';
   }
