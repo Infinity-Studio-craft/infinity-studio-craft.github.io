@@ -3052,3 +3052,13 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .video-author-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .video-author-head h1 { margin: 0; font-size: 22px; }
 .watch-avatar.big { width: 56px; height: 56px; font-size: 22px; }
+
+/* 观看页：简介 / 评论分区（B 站形态） */
+.watch-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--line); margin-top: 14px; }
+.watch-tabs button { border: none; background: transparent; color: var(--text-3); font-size: 13.5px; padding: 8px 2px; cursor: pointer; border-bottom: 2px solid transparent; }
+.watch-tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.watch-panel { padding: 12px 0; }
+.watch-comment-form { display: flex; gap: 8px; margin-bottom: 12px; }
+.watch-comment-form input { flex: 1; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--layer-2); color: var(--text); }
+.watch-comments { display: flex; flex-direction: column; gap: 10px; }
+.watch-comment { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; }

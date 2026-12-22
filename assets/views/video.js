@@ -77,9 +77,20 @@ export async function videoPage(root, context) {
             ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
           </div>
         </div>
-        <div class="watch-info">
+        <div class="watch-tabs" id="watch-tabs">
+          <button class="active" data-tab="intro">简介</button>
+          <button data-tab="comments">评论 <span id="comment-count">0</span></button>
+        </div>
+        <div class="watch-panel" id="watch-intro">
           <div class="small faint">${esc(video.views ? video.views + ' 次观看' : '尚无观看数据')}${video.at ? ' · ' + esc(new Date(video.at).toLocaleString('zh-CN')) : ''}</div>
           <p class="small">${esc(video.description || '这个视频还没有简介。')}</p>
+        </div>
+        <div class="watch-panel" id="watch-comments" hidden>
+          <div class="watch-comment-form">
+            <input id="comment-input" placeholder="发一条友善的评论" maxlength="200">
+            <button class="btn sm primary" id="comment-send">发布</button>
+          </div>
+          <div id="comment-list" class="watch-comments"></div>
         </div>
       </div>
       <aside class="watch-side">
@@ -96,6 +107,47 @@ export async function videoPage(root, context) {
 
   const authorLink = root.querySelector('#author-link');
   if (authorLink && authorId) authorLink.addEventListener('click', () => navigate(`/infinityvideo/author/${authorId}`));
+  const tabHost = root.querySelector('#watch-tabs');
+  const intro = root.querySelector('#watch-intro');
+  const commentsBox = root.querySelector('#watch-comments');
+  const commentList = root.querySelector('#comment-list');
+  const commentCount = root.querySelector('#comment-count');
+  const commentKey = 'infinity.video.comments.' + id;
+
+  const readComments = () => {
+    try { return JSON.parse(localStorage.getItem(commentKey) || '[]'); } catch { return []; }
+  };
+  const paintComments = () => {
+    const items = readComments();
+    if (commentCount) commentCount.textContent = String(items.length);
+    if (!commentList) return;
+    commentList.innerHTML = items.length
+      ? items.map((item) => `<div class="watch-comment"><span class="im-avatar sm">${esc(String(item.by || '我').slice(0, 1).toUpperCase())}</span><div><div class="small faint">${esc(item.by || '我')} · ${esc(new Date(item.at).toLocaleString('zh-CN'))}</div><div class="small">${esc(item.text)}</div></div></div>`).join('')
+      : '<div class="small faint">还没有评论，来说两句。</div>';
+  };
+  if (tabHost) {
+    tabHost.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => {
+      tabHost.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
+      if (intro) intro.hidden = button.dataset.tab !== 'intro';
+      if (commentsBox) commentsBox.hidden = button.dataset.tab !== 'comments';
+    }));
+  }
+  const commentSend = root.querySelector('#comment-send');
+  const commentInput = root.querySelector('#comment-input');
+  if (commentSend && commentInput) {
+    commentSend.addEventListener('click', () => {
+      const text = commentInput.value.trim();
+      if (!text) return;
+      const items = readComments();
+      items.unshift({ text, by: '我', at: Date.now() });
+      localStorage.setItem(commentKey, JSON.stringify(items.slice(0, 100)));
+      commentInput.value = '';
+      paintComments();
+      toast('评论已发布', 'ok');
+    });
+  }
+  paintComments();
+
   const likeBtn = root.querySelector('#watch-like');
   if (likeBtn) {
     const key = 'infinity.video.like.' + id;
