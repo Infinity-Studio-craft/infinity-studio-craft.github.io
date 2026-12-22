@@ -245,6 +245,8 @@ export async function videoAuthor(root, context) {
   const name = mine.length ? mine[0].author || authorId.slice(0, 8) : authorId.slice(0, 8);
   const totalViews = mine.reduce((sum, item) => sum + (Number(item.views) || 0), 0);
   const groups = Array.from(new Set(mine.map((item) => item.collection).filter(Boolean)));
+  const selected = String(new URLSearchParams(location.search).get('c') || (context.query && context.query.c) || '');
+  const shown = selected ? mine.filter((item) => item.collection === selected) : mine;
   root.innerHTML = `<div class="video-home">
     <header class="video-author-head">
       <span class="watch-avatar big">${esc(name.slice(0, 1).toUpperCase())}</span>
@@ -255,8 +257,8 @@ export async function videoAuthor(root, context) {
       <span class="spacer"></span>
       <button class="btn sm" id="author-sub">订阅</button>
     </header>
-    ${groups.length ? `<div class="video-collection-block"><div class="small faint">合集</div><div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 12px">${groups.map((g) => `<a class="watch-collection-item" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(g)}">${esc(g)} · ${mine.filter((item) => item.collection === g).length}</a>`).join("")}</div></div>` : ""}
-    <div class="video-grid">${mine.length ? mine.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+    ${groups.length ? `<div class="video-collection-block"><div class="small faint">合集</div><div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 12px">${groups.map((g) => `<a class="watch-collection-item${g === selected ? " active" : ""}" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(g)}">${esc(g)} · ${mine.filter((item) => item.collection === g).length}</a>`).join("")}</div></div>` : ""}
+    <div class="video-grid">${shown.length ? shown.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
       <div class="video-tile-frame">${video.bvid ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0"></iframe>` : '<span class="video-tile-play">▶</span>'}</div>
       <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
       <div class="small faint">${video.views ? video.views + ' 次观看' : ''}</div>
