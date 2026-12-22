@@ -1,6 +1,7 @@
 // InfinityVideo 视频页：/infinityvideo/video/<id>，播放器：/infinityvideo/video/player/<id> → 302 到播放域名。
 
 import { esc, toast, navigate } from '../core.js';
+import { mountPlayer, externalShell } from '../player.js';
 
 const MANIFEST_URL = '/api/video/manifest';
 
@@ -16,7 +17,7 @@ export async function videoPlayer(root, context) {
     root.innerHTML = '<div class="mid stack center" style="padding:60px 0"><strong>找不到这个视频</strong><div class="small faint">清单里没有对应记录。</div><a class="btn sm" href="/infinityvideo">回到视频</a></div>';
     return;
   }
-  const embed = video.bvid ? bilibiliEmbed(video.bvid, 0) : (video.url ? `<video id="player-native" controls playsinline src="${esc(video.url)}"></video>` : '');
+  const embed = `<div class="ip-host" id="player-host"></div>`;
   root.innerHTML = `<div class="video-player-shell">
     <div class="video-stage" id="player-stage">${embed}</div>
     <div class="row" style="justify-content:space-between;padding:10px 2px">
@@ -24,6 +25,11 @@ export async function videoPlayer(root, context) {
       <a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(video.id)}">详情页</a>
     </div>
   </div>`;
+  const host = root.querySelector('#player-host');
+  if (host) {
+    if (video.bvid) externalShell(host, { src: bilibiliEmbed(video.bvid, 0), title: video.title || '', note: 'B 站源' });
+    else if (video.url) mountPlayer(host, { src: video.url, poster: video.cover || '', title: video.title || '' });
+  }
 }
 
 async function loadManifest() {
@@ -63,9 +69,7 @@ export async function videoPage(root, context) {
   const isBili = String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid);
   const playerUrl = `/infinityvideo/video/player/${encodeURIComponent(id)}`;
   const related = list.filter((item) => item.id !== id).slice(0, 10);
-  const embed = isBili
-    ? `<iframe src="${esc(bilibiliEmbed(video.bvid, video.page))}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>`
-    : `<video id="video-native" controls playsinline preload="metadata" poster="${esc(video.cover || '')}"><source src="${esc(video.url)}"></video>`;
+  const embed = `<div class="ip-host" id="watch-player-host"></div>`;
 
   root.innerHTML = `
     <div class="watch-shell">
@@ -160,7 +164,9 @@ export async function videoPage(root, context) {
   }
   paintComments();
 
-  const player = root.querySelector("#video-native");
+  const playerHost = root.querySelector("#watch-player-host");
+  const player = playerHost ? (isBili ? null : mountPlayer(playerHost, { src: video.url, poster: video.cover || '', title: video.title }).video) : null;
+  if (playerHost && isBili) externalShell(playerHost, { src: bilibiliEmbed(video.bvid, video.page), title: video.title || '', note: 'B 站源' });
   let shortcutHelp = null;
   const watchShortcuts = (event) => {
     if (player && document.activeElement && /input|textarea/i.test(document.activeElement.tagName)) return;
@@ -174,7 +180,7 @@ export async function videoPage(root, context) {
     else if (event.code === "KeyF") { if (document.fullscreenElement) document.exitFullscreen(); else (player.requestFullscreen ? player.requestFullscreen() : null); }
     else if (event.code === "KeyK") { if (player.paused) player.play(); else player.pause(); }
   };
-  document.addEventListener("keydown", watchShortcuts);
+  if (player) document.addEventListener("keydown", watchShortcuts);
   const likeBtn = root.querySelector('#watch-like');
   if (likeBtn) {
     const key = 'infinity.video.like.' + id;
