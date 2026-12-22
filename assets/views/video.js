@@ -63,13 +63,13 @@ export async function videoPage(root, context) {
         <div class="video-stage">${embed}</div>
         <h1 class="watch-title">${esc(video.title || '未命名视频')}</h1>
         <div class="watch-meta">
-          <div class="watch-author" id="author-link" style="cursor:pointer">
+          ${authorId ? `<a class="watch-author" id="author-link" href="/infinityvideo/author/${encodeURIComponent(authorId)}">` : `<div class="watch-author">`}
             <span class="watch-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
             <div>
               <strong>${esc(video.author || '未知作者')}</strong>
               <div class="small faint">${authorId ? esc(authorId.slice(0, 12)) + '…' : ''}</div>
             </div>
-          </div>
+          ${authorId ? '</a>' : '</div>'}
           <div class="watch-actions">
             <button class="btn sm" id="watch-like">赞 <span id="like-count">0</span></button>
             <button class="btn sm" id="copy-link">分享</button>
@@ -108,7 +108,6 @@ export async function videoPage(root, context) {
     </div>`;
 
   const authorLink = root.querySelector('#author-link');
-  if (authorLink && authorId) authorLink.addEventListener('click', () => navigate(`/infinityvideo/author/${authorId}`));
   const tabHost = root.querySelector('#watch-tabs');
   const intro = root.querySelector('#watch-intro');
   const commentsBox = root.querySelector('#watch-comments');
