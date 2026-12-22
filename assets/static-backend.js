@@ -3127,6 +3127,24 @@ db.video.items.push(video);
     save();
     return ok({ views: video.views });
   }
+  const videoSub = /^\/api\/video\/author\/([0-9a-f]{32})\/sub$/.exec(route);
+  if (videoSub && method === 'GET') {
+    db.video = db.video || { items: [] };
+    db.video.subs = db.video.subs || {};
+    return ok({ subscribed: Boolean(user && (db.video.subs[videoSub[1]] || []).includes(user.username)), count: (db.video.subs[videoSub[1]] || []).length });
+  }
+  if (videoSub && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    db.video = db.video || { items: [] };
+    db.video.subs = db.video.subs || {};
+    const list = db.video.subs[videoSub[1]] || [];
+    const index = list.indexOf(user.username);
+    if (index >= 0) list.splice(index, 1);
+    else list.push(user.username);
+    db.video.subs[videoSub[1]] = list;
+    save();
+    return ok({ subscribed: index < 0, count: list.length });
+  }
   const videoComment = /^\/api\/video\/([A-Za-z0-9_]+)\/comment$/.exec(route);
   if (videoComment && method === 'GET') {
     db.video = db.video || { items: [], comments: {} };

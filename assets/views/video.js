@@ -331,17 +331,21 @@ export async function videoAuthor(root, context) {
       <div class="small faint">${video.views ? video.views + ' 次观看' : ''}</div>
     </a>`).join('') : '<div class="small faint">这个作者还没有视频</div>'}</div>
   </div>`;
+  const subState = { on: localStorage.getItem('infinity.video.sub.' + authorId) === '1' };
   const sub = root.querySelector('#author-sub');
   if (sub) {
     const key = 'infinity.video.sub.' + authorId;
     const on = localStorage.getItem(key) === '1';
-    sub.textContent = on ? '已订阅' : '订阅';
-    sub.classList.toggle('primary', on);
+    sub.textContent = subState.on ? '已订阅' : '订阅';
+    sub.classList.toggle('primary', subState.on);
+    fetch('/api/video/author/' + authorId + '/sub').then((response) => response.json()).then((data) => { if (data && typeof data.subscribed === 'boolean') { subState.on = data.subscribed; sub.textContent = data.subscribed ? '已订阅' : '订阅'; sub.classList.toggle('primary', data.subscribed); } }).catch(() => {});
     sub.addEventListener('click', () => {
-      const next = localStorage.getItem(key) !== '1';
+      const next = !subState.on;
+      subState.on = next;
       localStorage.setItem(key, next ? '1' : '0');
       sub.textContent = next ? '已订阅' : '订阅';
       sub.classList.toggle('primary', next);
+      fetch('/api/video/author/' + authorId + '/sub', { method: 'POST' }).catch(() => {});
       toast(next ? '已订阅' : '已取消订阅', 'ok');
     });
   }
