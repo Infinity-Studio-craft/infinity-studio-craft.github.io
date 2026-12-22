@@ -485,8 +485,8 @@ async function paintVideo(host) {
       title: '发布视频',
       body: `<div class="stack" style="gap:10px">
         <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
-        <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option></select></label>
-        <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 或 BV1xx411c7mD"></label>
+        <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option><option value="youtube">YouTube（链接）</option></select></label>
+        <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 、BV1xx411c7mD 或 youtube.com/watch?v=…"></label>
         <label class="field"><span>合集名称（可选）</span><input name="collection" maxlength="40" placeholder="例如：从零搭建门户"></label>
         <label class="field"><span>多分页（可选）</span><textarea name="pages" rows="3" placeholder="每行一个分页：标题 | 地址或 BV 号"></textarea></label>
       </div>`,
@@ -513,7 +513,9 @@ async function paintVideo(host) {
             const bvMatch = String(pageUrl || '').match(/BV[0-9A-Za-z]{8,12}/);
             return bvMatch ? { title: pageTitle, bvid: bvMatch[0], url: 'https://www.bilibili.com/video/' + bvMatch[0] } : { title: pageTitle, url: pageUrl };
           }).filter(Boolean);
-          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source, bvid, collection, pages } });
+          const youtubeWatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+          const finalSource = youtubeWatch ? 'youtube' : source;
+          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source: finalSource, bvid, collection, pages } });
           if (!result.ok) { toast('发布失败', 'bad'); return false; }
           paint();
           if (typeof syncManifest === "function") syncManifest(true);
