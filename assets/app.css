@@ -3133,3 +3133,10 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .video-rail::-webkit-scrollbar { height: 8px; }
 .video-rail::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
 .video-history .btn { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 窄屏推荐横向滚动 */
+@media (max-width: 900px) {
+  .watch-side { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+  .watch-side > .small.faint { display: none; }
+  .watch-rel { flex: 0 0 220px; }
+}
