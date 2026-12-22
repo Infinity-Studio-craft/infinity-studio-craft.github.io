@@ -168,3 +168,130 @@ export function externalShell(host, options) {
   });
   return { layer };
 }
+
+const YT_API = 'https://www.youtube.com/iframe_api';
+
+function loadYouTubeApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  return new Promise((resolve) => {
+    const prior = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prior === 'function') prior();
+      resolve(window.YT);
+    };
+    if (!document.querySelector('script[data-yt-api]')) {
+      const script = document.createElement('script');
+      script.src = YT_API;
+      script.async = true;
+      script.dataset.ytApi = '1';
+      document.head.appendChild(script);
+    }
+  });
+}
+
+export async function mountYouTube(host, options) {
+  const { videoId, title = '' } = options || {};
+  mountPlayer(host, { src: '', title });
+  const layer = host.querySelector('.ip-layer');
+  const video = host.querySelector('.ip-video');
+  video.remove();
+  const slot = document.createElement('div');
+  slot.className = 'ip-yt-slot';
+  layer.insertBefore(slot, layer.firstChild);
+
+  const api = await loadYouTubeApi();
+  const state = { ready: false, duration: 0, current: 0, playing: false };
+  const toggle = layer.querySelector('[data-act="toggle"]');
+  const big = layer.querySelector('.ip-big');
+  const center = layer.querySelector('[data-center]');
+  const played = layer.querySelector('[data-played]');
+  const knob = layer.querySelector('[data-knob]');
+  const time = layer.querySelector('[data-time]');
+  const progress = layer.querySelector('[data-progress]');
+  const rateBtn = layer.querySelector('[data-act="rate"]');
+
+  const player = new api.Player(slot, {
+    videoId,
+    playerVars: { controls: 0, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
+    events: {
+      onReady: () => {
+        state.ready = true;
+        state.duration = player.getDuration() || 0;
+        paint();
+      },
+      onStateChange: (event) => {
+        state.playing = event.data === 1;
+        state.duration = player.getDuration() || state.duration;
+        paint();
+      },
+    },
+  });
+
+  const paint = () => {
+    toggle.innerHTML = state.playing ? ICON.pause : ICON.play;
+    big.innerHTML = state.playing ? ICON.pause : ICON.play;
+    center.classList.toggle('show', !state.playing);
+    center.classList.toggle('yt-hidden', state.playing);
+  };
+  const togglePlay = () => {
+    if (!state.ready) return;
+    if (state.playing) player.pauseVideo();
+    else player.playVideo();
+  };
+  toggle.addEventListener('click', togglePlay);
+  big.addEventListener('click', togglePlay);
+  const iframe = () => slot.querySelector('iframe');
+  iframe() && iframe().addEventListener('click', togglePlay);
+
+  const tick = window.setInterval(() => {
+    if (!state.ready) return;
+    state.current = player.getCurrentTime() || 0;
+    state.duration = player.getDuration() || state.duration;
+    const ratio = state.duration ? state.current / state.duration : 0;
+    played.style.width = ratio * 100 + '%';
+    knob.style.left = ratio * 100 + '%';
+    time.textContent = `${fmt(state.current)} / ${fmt(state.duration)}`;
+  }, 400);
+  layer.addEventListener('ip:teardown', () => window.clearInterval(tick));
+
+  progress.addEventListener('pointerdown', (event) => {
+    const rect = progress.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    if (state.duration) player.seekTo(ratio * state.duration, true);
+  });
+
+  layer.querySelector('[data-act="mute"]').addEventListener('click', () => {
+    if (!state.ready) return;
+    if (player.isMuted()) player.unMute();
+    else player.mute();
+  });
+  layer.querySelector('[data-volume]').addEventListener('input', (event) => {
+    if (!state.ready) return;
+    player.unMute();
+    player.setVolume(Number(event.target.value) * 100);
+  });
+  rateBtn.addEventListener('click', () => {
+    if (!state.ready) return;
+    const rates = [1, 1.25, 1.5, 2, 0.75];
+    const next = rates[(rates.indexOf(Number(rateBtn.dataset.rate || 1)) + 1) % rates.length];
+    rateBtn.dataset.rate = String(next);
+    rateBtn.textContent = (next === 1 ? '1' : String(next)) + '×';
+    player.setPlaybackRate(next);
+  });
+  layer.querySelector('[data-act="full"]').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else layer.requestFullscreen().catch(() => {});
+  });
+  layer.querySelector('[data-act="pip"]').style.display = 'none';
+  layer.addEventListener('keydown', (event) => {
+    if (!state.ready) return;
+    if (event.key === ' ' || event.key === 'k' || event.key === 'K') { event.preventDefault(); togglePlay(); }
+    else if (event.key === 'ArrowRight') player.seekTo(Math.min(state.duration, state.current + 5), true);
+    else if (event.key === 'ArrowLeft') player.seekTo(Math.max(0, state.current - 5), true);
+    else if (event.key === 'ArrowUp') player.setVolume(Math.min(100, player.getVolume() + 10));
+    else if (event.key === 'ArrowDown') player.setVolume(Math.max(0, player.getVolume() - 10));
+    else if (event.key === 'm' || event.key === 'M') { if (player.isMuted()) player.unMute(); else player.mute(); }
+    else if (event.key === 'f' || event.key === 'F') layer.querySelector('[data-act="full"]').click();
+  });
+  return { player, layer };
+}

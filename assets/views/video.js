@@ -1,7 +1,7 @@
 // InfinityVideo 视频页：/infinityvideo/video/<id>，播放器：/infinityvideo/video/player/<id> → 302 到播放域名。
 
 import { esc, toast, navigate } from '../core.js';
-import { mountPlayer, externalShell } from '../player.js';
+import { mountPlayer, mountYouTube, externalShell } from '../player.js';
 
 const MANIFEST_URL = '/api/video/manifest';
 
@@ -27,7 +27,9 @@ export async function videoPlayer(root, context) {
   </div>`;
   const host = root.querySelector('#player-host');
   if (host) {
+    const ytId = fromYoutubeUrl(video);
     if (video.bvid) externalShell(host, { src: bilibiliEmbed(video.bvid, 0), title: video.title || '', note: 'B 站源' });
+    else if (ytId) mountYouTube(host, { videoId: ytId, title: video.title });
     else if (video.url) mountPlayer(host, { src: video.url, poster: video.cover || '', title: video.title || '' });
   }
 }
@@ -40,6 +42,13 @@ async function loadManifest() {
   } catch {
     return null;
   }
+}
+
+function fromYoutubeUrl(video) {
+  const raw = String((video && (video.url || video.source)) || '');
+  const match = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+  if (match) return match[1];
+  return /^[A-Za-z0-9_-]{6,20}$/.test(String((video && video.youtubeId) || '')) ? video.youtubeId : '';
 }
 
 function bilibiliEmbed(bvid, page) {
@@ -165,7 +174,9 @@ export async function videoPage(root, context) {
   paintComments();
 
   const playerHost = root.querySelector("#watch-player-host");
-  const player = playerHost ? (isBili ? null : mountPlayer(playerHost, { src: video.url, poster: video.cover || '', title: video.title }).video) : null;
+  const ytId = fromYoutubeUrl(video);
+  const player = playerHost && !isBili && !ytId ? mountPlayer(playerHost, { src: video.url, poster: video.cover || '', title: video.title }).video : null;
+  if (playerHost && ytId) mountYouTube(playerHost, { videoId: ytId, title: video.title });
   if (playerHost && isBili) externalShell(playerHost, { src: bilibiliEmbed(video.bvid, video.page), title: video.title || '', note: 'B 站源' });
   let shortcutHelp = null;
   const watchShortcuts = (event) => {
