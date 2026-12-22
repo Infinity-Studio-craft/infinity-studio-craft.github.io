@@ -34,6 +34,23 @@ export async function videoPlayer(root, context) {
   }
 }
 
+const HISTORY_KEY = 'infinity.video.history';
+
+function readHistory() {
+  try {
+    const items = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushHistory(id) {
+  const items = readHistory().filter((item) => item !== id);
+  items.unshift(id);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 30)));
+}
+
 async function loadManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
@@ -207,6 +224,7 @@ export async function videoPage(root, context) {
     });
   }
 
+  pushHistory(id);
   document.title = `${video.title || 'InfinityVideo'} · Infinity.Inc`;
   const copy = root.querySelector('#copy-link');
   if (copy) {
@@ -228,11 +246,18 @@ export async function videoHome(root, context) {
       </div>
       <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/live">直播</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
     </header>
+    <div id="video-history" class="video-history"></div>
     <div id="video-home-grid" class="video-grid"><div class="small faint">正在读取清单…</div></div>
   </div>`;
   document.title = 'InfinityVideo · Infinity.Inc';
   const grid = root.querySelector('#video-home-grid');
+  const historyHost = root.querySelector('#video-history');
   const manifest = await loadManifest();
+  const historyList = (manifest && (manifest.videos || manifest.items)) || [];
+  const recent = readHistory().map((hid) => historyList.find((item) => item && item.id === hid)).filter(Boolean).slice(0, 6);
+  if (historyHost && recent.length) {
+    historyHost.innerHTML = '<div class="small faint" style="margin-bottom:6px">继续观看</div><div class="row" style="gap:8px;overflow-x:auto;padding-bottom:6px">' + recent.map((item) => `<a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(String(item.title || '未命名').slice(0, 24))}</a>`).join('') + '</div>';
+  }
   const list = (manifest && (manifest.videos || manifest.items)) || [];
   if (!list.length) {
     grid.innerHTML = `<div class="card stack vd-empty">
