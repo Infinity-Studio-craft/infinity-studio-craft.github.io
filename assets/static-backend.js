@@ -3113,7 +3113,11 @@ async function handle(method, pathname, search, body, headers = {}) {
     let guard = 0;
     while (!requestedId && used.has(shortId + '-' + authorId) && guard < 20) { shortId = genBase62(16); guard += 1; }
     if (requestedId && used.has(shortId + '-' + authorId)) return bad(409, 'VIDEO_ID_TAKEN', '该视频 ID 已被占用');
+    const collection = String(body.collection || '').trim().slice(0, 40);
+    const pages = Array.isArray(body.pages) ? body.pages.map((page, index) => ({ title: String((page && page.title) || 'P' + (index + 1)).slice(0, 60), url: String((page && page.url) || '').trim(), bvid: String((page && page.bvid) || '').trim() })).filter((page) => page.url || page.bvid) : [];
     const video = { id: shortId + '-' + authorId, shortId, authorId, title, url, source, bvid, author: user.username, at: Date.now(), views: 0 };
+    if (collection) video.collection = collection;
+    if (pages.length) video.pages = pages;
 db.video.items.push(video);
     save();
     return ok({ video });
