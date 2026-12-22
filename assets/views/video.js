@@ -51,6 +51,14 @@ function pushHistory(id) {
   localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 30)));
 }
 
+async function reportView(id) {
+  try {
+    await fetch('/api/video/' + encodeURIComponent(id) + '/view', { method: 'POST' });
+  } catch {
+    return;
+  }
+}
+
 async function loadManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
@@ -225,6 +233,7 @@ export async function videoPage(root, context) {
   }
 
   pushHistory(id);
+  reportView(id);
   document.title = `${video.title || 'InfinityVideo'} · Infinity.Inc`;
   const copy = root.querySelector('#copy-link');
   if (copy) {
