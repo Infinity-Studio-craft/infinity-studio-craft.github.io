@@ -3,17 +3,27 @@
 import { esc, toast, navigate } from '../core.js';
 
 const MANIFEST_URL = '/api/video/manifest';
-const PLAYER_ORIGIN = 'https://infinity-video.pages.dev';
 
-export function videoPlayer(root, context) {
+export async function videoPlayer(root, context) {
   document.body.dataset.shell = 'video';
   const id = String((context.params && context.params.id) || '');
-  const target = `${PLAYER_ORIGIN}/player/${encodeURIComponent(id)}`;
-  root.innerHTML = `<div class="mid stack center" style="padding:60px 0">
-    <div class="small faint">正在打开播放器…</div>
-    <a class="btn sm" href="${esc(target)}">继续</a>
+  root.innerHTML = '<div class="video-player-shell"><div class="mid stack center" style="padding:60px 0"><div class="small faint">正在载入播放器…</div></div></div>';
+  document.title = '播放器 · InfinityVideo';
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const video = list.find((item) => item && item.id === id);
+  if (!video) {
+    root.innerHTML = '<div class="mid stack center" style="padding:60px 0"><strong>找不到这个视频</strong><div class="small faint">清单里没有对应记录。</div><a class="btn sm" href="/infinityvideo">回到视频</a></div>';
+    return;
+  }
+  const embed = video.bvid ? bilibiliEmbed(video.bvid, 0) : (video.url ? `<video id="player-native" controls playsinline src="${esc(video.url)}"></video>` : '');
+  root.innerHTML = `<div class="video-player-shell">
+    <div class="video-stage" id="player-stage">${embed}</div>
+    <div class="row" style="justify-content:space-between;padding:10px 2px">
+      <strong>${esc(video.title || '未命名视频')}</strong>
+      <a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(video.id)}">详情页</a>
+    </div>
   </div>`;
-  location.replace(target);
 }
 
 async function loadManifest() {
@@ -51,7 +61,7 @@ export async function videoPage(root, context) {
     return;
   }
   const isBili = String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid);
-  const playerUrl = `${PLAYER_ORIGIN}/player/${encodeURIComponent(id)}`;
+  const playerUrl = `/infinityvideo/video/player/${encodeURIComponent(id)}`;
   const related = list.filter((item) => item.id !== id).slice(0, 10);
   const embed = isBili
     ? `<iframe src="${esc(bilibiliEmbed(video.bvid, video.page))}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" frameborder="0" scrolling="no"></iframe>`
