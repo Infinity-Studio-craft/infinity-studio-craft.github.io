@@ -11,7 +11,7 @@ import { aiHome, aiModels, aiPlatform, aiConsole, aiDocs, v1Docs, anthropicDocs 
 import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConsoleDocs } from './views/arc.js';
 import { chatView } from './views/chat.js';
 import { servicesView } from './views/services.js';
-import { videoHome, videoPage, videoPlayer } from './views/video.js';
+import { videoHome, videoPage, videoPlayer, videoAuthor } from './views/video.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 import { installContextMenu } from './contextmenu.js';
 import { installCommandPalette } from './palette.js';
@@ -75,6 +75,7 @@ export function registerRoutes() {
   route('/infinityvideo', videoHome);
   route('/infinityvideo/', videoHome);
   route('/infinityvideo/video/player/:id', videoPlayer);
+  route('/infinityvideo/author/:id', videoAuthor);
   route('/infinityvideo/video/:id', videoPage);
   route('/services/:tab', servicesView);
   route('/ai/chat', chatView);

@@ -1,6 +1,6 @@
 // InfinityVideo 视频页：/infinityvideo/video/<id>，播放器：/infinityvideo/video/player/<id> → 302 到播放域名。
 
-import { esc, toast } from '../core.js';
+import { esc, toast, navigate } from '../core.js';
 
 const MANIFEST_URL = '/api/video/manifest';
 const PLAYER_ORIGIN = 'https://infinity-video.pages.dev';
@@ -63,7 +63,7 @@ export async function videoPage(root, context) {
         <div class="video-stage">${embed}</div>
         <h1 class="watch-title">${esc(video.title || '未命名视频')}</h1>
         <div class="watch-meta">
-          <div class="watch-author">
+          <div class="watch-author" id="author-link" style="cursor:pointer">
             <span class="watch-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
             <div>
               <strong>${esc(video.author || '未知作者')}</strong>
@@ -94,6 +94,8 @@ export async function videoPage(root, context) {
       </aside>
     </div>`;
 
+  const authorLink = root.querySelector('#author-link');
+  if (authorLink && authorId) authorLink.addEventListener('click', () => navigate(`/infinityvideo/author/${authorId}`));
   const likeBtn = root.querySelector('#watch-like');
   if (likeBtn) {
     const key = 'infinity.video.like.' + id;
@@ -154,4 +156,44 @@ export async function videoHome(root, context) {
   grid.innerHTML = renderTiles(list);
   const vbQuery = root.querySelector('#vb-query');
   if (vbQuery) vbQuery.addEventListener('input', () => { const q = vbQuery.value.trim().toLowerCase(); grid.innerHTML = q ? renderTiles(list.filter((v) => String(v.title || '').toLowerCase().includes(q))) : renderTiles(list); });
+}
+
+export async function videoAuthor(root, context) {
+  const authorId = String((context.params && context.params.id) || '');
+  root.innerHTML = `<div class="video-home"><div class="small faint">正在读取作者视频…</div></div>`;
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const mine = list.filter((item) => String(item.authorId || (item.id || '').split('-').pop()) === authorId);
+  const name = mine.length ? mine[0].author || authorId.slice(0, 8) : authorId.slice(0, 8);
+  const totalViews = mine.reduce((sum, item) => sum + (Number(item.views) || 0), 0);
+  root.innerHTML = `<div class="video-home">
+    <header class="video-author-head">
+      <span class="watch-avatar big">${esc(name.slice(0, 1).toUpperCase())}</span>
+      <div>
+        <h1>${esc(name)}</h1>
+        <div class="small faint">${mine.length} 个视频 · ${totalViews} 次观看 · ${esc(authorId.slice(0, 12))}…</div>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn sm" id="author-sub">订阅</button>
+    </header>
+    <div class="video-grid">${mine.length ? mine.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+      <div class="video-tile-frame">${video.bvid ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0"></iframe>` : '<span class="video-tile-play">▶</span>'}</div>
+      <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
+      <div class="small faint">${video.views ? video.views + ' 次观看' : ''}</div>
+    </a>`).join('') : '<div class="small faint">这个作者还没有视频</div>'}</div>
+  </div>`;
+  const sub = root.querySelector('#author-sub');
+  if (sub) {
+    const key = 'infinity.video.sub.' + authorId;
+    const on = localStorage.getItem(key) === '1';
+    sub.textContent = on ? '已订阅' : '订阅';
+    sub.classList.toggle('primary', on);
+    sub.addEventListener('click', () => {
+      const next = localStorage.getItem(key) !== '1';
+      localStorage.setItem(key, next ? '1' : '0');
+      sub.textContent = next ? '已订阅' : '订阅';
+      sub.classList.toggle('primary', next);
+      toast(next ? '已订阅' : '已取消订阅', 'ok');
+    });
+  }
 }

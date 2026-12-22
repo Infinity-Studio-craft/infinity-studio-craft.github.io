@@ -3047,3 +3047,8 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .studio-rail button.active { background: var(--accent-soft); color: var(--accent); }
 .studio-rail .rail-link { color: var(--text-3); }
 .ai-console-tabs, .console-nav { background: var(--layer-2); border-color: var(--line); }
+
+/* 视频作者页 */
+.video-author-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+.video-author-head h1 { margin: 0; font-size: 22px; }
+.watch-avatar.big { width: 56px; height: 56px; font-size: 22px; }
