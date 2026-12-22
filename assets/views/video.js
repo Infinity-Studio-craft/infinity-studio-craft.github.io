@@ -96,6 +96,7 @@ export async function videoPage(root, context) {
         <div class="watch-panel" id="watch-intro">
           <div class="small faint">${esc(video.views ? video.views + ' 次观看' : '尚无观看数据')}${video.at ? ' · ' + esc(new Date(video.at).toLocaleString('zh-CN')) : ''}</div>
           <p class="small">${esc(video.description || '这个视频还没有简介。')}</p>
+          ${video.collection ? `<div class="small faint watch-intro-collection">合集：<a href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(video.collection)}">${esc(video.collection)}</a></div>` : ""}
         </div>
         <div class="watch-panel" id="watch-comments" hidden>
           <div class="watch-comment-form">
