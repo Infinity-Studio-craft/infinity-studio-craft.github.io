@@ -77,6 +77,7 @@ export async function videoPage(root, context) {
             ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
           </div>
         </div>
+        ${Array.isArray(video.pages) && video.pages.length > 1 ? `<div class="watch-pages" id="watch-pages">${video.pages.map((page, index) => `<button class="watch-page ${index === 0 ? "active" : ""}" data-page="${index}">P${index + 1} ${esc(page.title || "")}</button>`).join("")}</div>` : ""}
         <div class="watch-tabs" id="watch-tabs">
           <button class="active" data-tab="intro">简介</button>
           <button data-tab="comments">评论 <span id="comment-count">0</span></button>
@@ -148,6 +149,21 @@ export async function videoPage(root, context) {
   }
   paintComments();
 
+  const player = root.querySelector("#video-native");
+  let shortcutHelp = null;
+  const watchShortcuts = (event) => {
+    if (player && document.activeElement && /input|textarea/i.test(document.activeElement.tagName)) return;
+    if (!player) return;
+    if (event.code === "Space") { event.preventDefault(); if (player.paused) player.play(); else player.pause(); }
+    else if (event.code === "ArrowRight") { event.preventDefault(); player.currentTime = Math.min(player.duration || 0, player.currentTime + 5); }
+    else if (event.code === "ArrowLeft") { event.preventDefault(); player.currentTime = Math.max(0, player.currentTime - 5); }
+    else if (event.code === "ArrowUp") { event.preventDefault(); player.volume = Math.min(1, player.volume + 0.1); }
+    else if (event.code === "ArrowDown") { event.preventDefault(); player.volume = Math.max(0, player.volume - 0.1); }
+    else if (event.code === "KeyM") { player.muted = !player.muted; }
+    else if (event.code === "KeyF") { if (document.fullscreenElement) document.exitFullscreen(); else (player.requestFullscreen ? player.requestFullscreen() : null); }
+    else if (event.code === "KeyK") { if (player.paused) player.play(); else player.pause(); }
+  };
+  document.addEventListener("keydown", watchShortcuts);
   const likeBtn = root.querySelector('#watch-like');
   if (likeBtn) {
     const key = 'infinity.video.like.' + id;
