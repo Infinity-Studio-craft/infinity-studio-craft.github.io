@@ -804,7 +804,7 @@ async function paintVideo(host, user) {
         <strong>视频粗剪</strong>
         <span class="small faint">在浏览器内解码，导出选中区间</span>
         <span class="spacer"></span>
-        <span class="small faint" id="video-quota">视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}</span>
+        <a class="btn sm ghost" href="/services/video">网页端视频库</a><a class="btn sm ghost" href="/infinityvideo">视频首页</a><span class="small faint" id="video-quota">视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}</span>
       </div>
       <div class="media-body">
         <div class="media-stage">
