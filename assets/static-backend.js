@@ -3127,6 +3127,25 @@ db.video.items.push(video);
     save();
     return ok({ views: video.views });
   }
+  const videoComment = /^\/api\/video\/([A-Za-z0-9_]+)\/comment$/.exec(route);
+  if (videoComment && method === 'GET') {
+    db.video = db.video || { items: [], comments: {} };
+    db.video.comments = db.video.comments || {};
+    const items = db.video.comments[videoComment[1]] || [];
+    return ok({ items });
+  }
+  if (videoComment && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const text = String(body.text || '').trim().slice(0, 500);
+    if (!text) return bad(422, 'EMPTY_COMMENT', '评论内容不能为空');
+    db.video = db.video || { items: [], comments: {} };
+    db.video.comments = db.video.comments || {};
+    const items = db.video.comments[videoComment[1]] || [];
+    items.unshift({ text, by: user.display_name || user.username, at: Date.now() });
+    db.video.comments[videoComment[1]] = items.slice(0, 200);
+    save();
+    return ok({ items: db.video.comments[videoComment[1]] });
+  }
   const videoDel = /^\/api\/video\/([A-Za-z0-9_]+)$/.exec(route);
   if (videoDel && method === 'DELETE') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');

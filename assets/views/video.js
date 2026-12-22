@@ -164,6 +164,19 @@ export async function videoPage(root, context) {
   const commentCount = root.querySelector('#comment-count');
   const commentKey = 'infinity.video.comments.' + id;
 
+  const fetchComments = async () => {
+    try {
+      const response = await fetch('/api/video/' + encodeURIComponent(id) + '/comment');
+      const data = await response.json();
+      if (data && Array.isArray(data.items)) {
+        localStorage.setItem(commentKey, JSON.stringify(data.items));
+        return data.items;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
   const readComments = () => {
     try { return JSON.parse(localStorage.getItem(commentKey) || '[]'); } catch { return []; }
   };
@@ -191,12 +204,14 @@ export async function videoPage(root, context) {
       const items = readComments();
       items.unshift({ text, by: '我', at: Date.now() });
       localStorage.setItem(commentKey, JSON.stringify(items.slice(0, 100)));
+      fetch('/api/video/' + encodeURIComponent(id) + '/comment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => {});
       commentInput.value = '';
       paintComments();
       toast('评论已发布', 'ok');
     });
   }
   paintComments();
+  fetchComments().then((items) => { if (items) paintComments(); });
 
   const playerHost = root.querySelector("#watch-player-host");
   const ytId = fromYoutubeUrl(video);
