@@ -3109,3 +3109,7 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .watch-collection-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .watch-collection-item { font-size: 12.5px; padding: 4px 9px; border-radius: 999px; background: var(--layer); border: 1px solid var(--line); color: var(--text-2); text-decoration: none; }
 .watch-collection-item.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }
+
+/* 直播标记 */
+.video-live-badge { position: absolute; top: 8px; left: 8px; z-index: 2; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #fff; background: #e5484d; padding: 2px 7px; border-radius: 6px; }
+.video-tile-frame { position: relative; }

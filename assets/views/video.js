@@ -198,7 +198,7 @@ export async function videoHome(root, context) {
         <h1>视频</h1>
         <p class="small muted">发布、播放与统计；支持直链与 B 站来源。</p>
       </div>
-      <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
+      <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/live">直播</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
     </header>
     <div id="video-home-grid" class="video-grid"><div class="small faint">正在读取清单…</div></div>
   </div>`;
@@ -264,4 +264,34 @@ export async function videoAuthor(root, context) {
       toast(next ? '已订阅' : '已取消订阅', 'ok');
     });
   }
+}
+
+
+export async function videoLive(root, context) {
+  document.body.dataset.shell = 'video';
+  root.innerHTML = `<div class="video-home">
+    <header class="video-home-head">
+      <div>
+        <div class="eyebrow">InfinityVideo</div>
+        <h1>直播</h1>
+        <p class="small muted">正在直播与即将开始的场次。</p>
+      </div>
+      <div class="row"><a class="btn sm ghost" href="/infinityvideo">回到视频</a></div>
+    </header>
+    <div id="live-grid" class="video-grid"><div class="small faint">正在读取直播…</div></div>
+  </div>`;
+  document.title = '直播 · InfinityVideo';
+  const grid = root.querySelector('#live-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const lives = list.filter((item) => item && (item.live === true || item.type === 'live'));
+  if (!lives.length) {
+    grid.innerHTML = '<div class="card stack vd-empty"><strong>当前没有直播</strong><div class="small faint">开播后会在清单里以 live 字段标记，并出现在这里。</div></div>';
+    return;
+  }
+  grid.innerHTML = lives.map((item) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(item.id)}">
+    <div class="video-tile-frame"><span class="video-live-badge">LIVE</span><span class="video-tile-play">▶</span></div>
+    <div class="video-tile-title">${esc(item.title || '未命名直播')}</div>
+    <div class="small faint">${esc(item.author || '')}${item.viewers ? ' · ' + item.viewers + ' 人在看' : ''}</div>
+  </a>`).join('');
 }
