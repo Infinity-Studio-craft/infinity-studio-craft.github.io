@@ -804,7 +804,7 @@ async function paintVideo(host, user) {
         <strong>视频粗剪</strong>
         <span class="small faint">在浏览器内解码，导出选中区间</span>
         <span class="spacer"></span>
-        <a class="btn sm ghost" href="/services/video">网页端视频库</a><a class="btn sm ghost" href="/infinityvideo">视频首页</a><span class="small faint" id="video-quota">视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}</span>
+        <a class="btn sm ghost" href="/services/video">网页端视频库</a><a class="btn sm ghost" href="/infinityvideo/live">直播</a><a class="btn sm ghost" href="/infinityvideo">视频首页</a><span class="small faint" id="video-quota">视频 ${studioQuota('video').used}/${limitText(studioQuota('video').limit)}</span>
       </div>
       <div class="media-body">
         <div class="media-stage">
@@ -833,6 +833,17 @@ async function paintVideo(host, user) {
   const outRange = host.querySelector('#video-out');
   const inLabel = host.querySelector('#in-label');
   const outLabel = host.querySelector('#out-label');
+  const libHost = document.createElement('div');
+  libHost.id = 'studio-video-lib';
+  libHost.className = 'studio-video-lib';
+  host.appendChild(libHost);
+  fetch('/api/video/manifest').then((response) => response.json()).then((data) => {
+    const items = (data && (data.videos || data.items)) || [];
+    libHost.innerHTML = items.length
+      ? '<div class="small faint" style="margin:12px 0 6px">网页端视频（' + items.length + '）</div><div class="video-rail">' + items.slice(0, 12).map((item) => '<a class="watch-collection-item" href="/infinityvideo/video/' + encodeURIComponent(item.id) + '">' + String(item.title || '未命名').slice(0, 20) + '</a>').join('') + '</div>'
+      : '<div class="small faint" style="margin:12px 0 6px">网页端还没有视频</div>';
+  }).catch(() => {});
+
   const info = host.querySelector('#video-info');
   const progress = host.querySelector('#video-progress');
   const outLink = host.querySelector('#video-out-link');
