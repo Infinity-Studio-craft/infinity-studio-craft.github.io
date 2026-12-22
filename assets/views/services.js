@@ -487,7 +487,6 @@ async function paintVideo(host) {
         <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
         <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option></select></label>
         <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 或 BV1xx411c7mD"></label>
-        <label class="field"><span>视频 ID（可选，16 位 base62）</span><input name="videoId"></label>
         <label class="field"><span>合集名称（可选）</span><input name="collection" maxlength="40" placeholder="例如：从零搭建门户"></label>
         <label class="field"><span>多分页（可选）</span><textarea name="pages" rows="3" placeholder="每行一个分页：标题 | 地址或 BV 号"></textarea></label>
       </div>`,
@@ -496,7 +495,6 @@ async function paintVideo(host) {
           const title = (document.querySelector('[name=title]') || {}).value || '';
           const raw = ((document.querySelector('[name=url]') || {}).value || '').trim();
           const source = (document.querySelector('[name=source]') || {}).value || 'url';
-          const videoId = ((document.querySelector('[name=videoId]') || {}).value || '').trim();
           let url = raw;
           let bvid = '';
           if (source === 'bilibili') {
@@ -508,7 +506,6 @@ async function paintVideo(host) {
             toast('直链需要以 http(s):// 开头', 'bad');
             return false;
           }
-          if (videoId && !/^[0-9A-Za-z]{16}$/.test(videoId)) { toast('视频 ID 需为 16 位 base62', 'bad'); return false; }
           const collection = ((document.querySelector('[name=collection]') || {}).value || '').trim();
           const pages = ((document.querySelector('[name=pages]') || {}).value || '').split('\n').map((line) => {
             const [pageTitle, pageUrl] = line.split('|').map((part) => (part || '').trim());
@@ -516,7 +513,7 @@ async function paintVideo(host) {
             const bvMatch = String(pageUrl || '').match(/BV[0-9A-Za-z]{8,12}/);
             return bvMatch ? { title: pageTitle, bvid: bvMatch[0], url: 'https://www.bilibili.com/video/' + bvMatch[0] } : { title: pageTitle, url: pageUrl };
           }).filter(Boolean);
-          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source, bvid, videoId, collection, pages } });
+          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source, bvid, collection, pages } });
           if (!result.ok) { toast('发布失败', 'bad'); return false; }
           paint();
           if (typeof syncManifest === "function") syncManifest(true);

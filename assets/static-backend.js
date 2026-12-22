@@ -3106,13 +3106,10 @@ async function handle(method, pathname, search, body, headers = {}) {
     const genHex = (length) => Array.from({ length }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
     const authorId = /^[0-9a-f]{32}$/.test(String(user.videoAuthorId || '')) ? user.videoAuthorId : genHex(32);
     if (!user.videoAuthorId) { user.videoAuthorId = authorId; save(); }
-    const requestedId = String(body.videoId || '').trim();
-    if (requestedId && !/^[0-9A-Za-z]{16}$/.test(requestedId)) return bad(422, 'INVALID_VIDEO_ID', '视频 ID 需为 16 位 base62');
     const used = new Set((db.video.items || []).map((item) => String(item.id || '')));
-    let shortId = requestedId || genBase62(16);
+    let shortId = genBase62(16);
     let guard = 0;
-    while (!requestedId && used.has(shortId + '-' + authorId) && guard < 20) { shortId = genBase62(16); guard += 1; }
-    if (requestedId && used.has(shortId + '-' + authorId)) return bad(409, 'VIDEO_ID_TAKEN', '该视频 ID 已被占用');
+    while (used.has(shortId + '-' + authorId) && guard < 20) { shortId = genBase62(16); guard += 1; }
     const collection = String(body.collection || '').trim().slice(0, 40);
     const pages = Array.isArray(body.pages) ? body.pages.map((page, index) => ({ title: String((page && page.title) || 'P' + (index + 1)).slice(0, 60), url: String((page && page.url) || '').trim(), bvid: String((page && page.bvid) || '').trim() })).filter((page) => page.url || page.bvid) : [];
     const video = { id: shortId + '-' + authorId, shortId, authorId, title, url, source, bvid, author: user.username, at: Date.now(), views: 0 };
