@@ -3103,3 +3103,9 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .watch-pages { display: flex; gap: 8px; overflow-x: auto; margin: 10px 0 0; }
 .watch-page { border: 1px solid var(--line); background: var(--layer-2); color: var(--text-3); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .watch-page.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }
+
+/* 视频合集 */
+.watch-collection { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--layer-2); }
+.watch-collection-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.watch-collection-item { font-size: 12.5px; padding: 4px 9px; border-radius: 999px; background: var(--layer); border: 1px solid var(--line); color: var(--text-2); text-decoration: none; }
+.watch-collection-item.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }

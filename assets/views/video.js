@@ -78,6 +78,7 @@ export async function videoPage(root, context) {
           </div>
         </div>
         ${Array.isArray(video.pages) && video.pages.length > 1 ? `<div class="watch-pages" id="watch-pages">${video.pages.map((page, index) => `<button class="watch-page ${index === 0 ? "active" : ""}" data-page="${index}">P${index + 1} ${esc(page.title || "")}</button>`).join("")}</div>` : ""}
+        ${video.collection ? `<div class="watch-collection"><div class="small faint">合集 · ${esc(video.collection)}</div><div class="watch-collection-list">${list.filter((item) => item.collection === video.collection).map((item) => `<a class="watch-collection-item ${item.id === id ? "active" : ""}" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(item.title || "未命名")}</a>`).join("")}</div></div>` : ""}
         <div class="watch-tabs" id="watch-tabs">
           <button class="active" data-tab="intro">简介</button>
           <button data-tab="comments">评论 <span id="comment-count">0</span></button>
