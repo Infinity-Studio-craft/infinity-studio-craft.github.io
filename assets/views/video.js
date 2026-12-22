@@ -71,7 +71,7 @@ export async function videoPage(root, context) {
     <div class="watch-shell">
       <div class="watch-main">
         <div class="video-stage">${embed}</div>
-        <h1 class="watch-title">${esc(video.title || '未命名视频')}</h1>
+        <h1 class="watch-title">${video.live === true || video.type === 'live' ? '<span class="watch-live-badge">LIVE</span> ' : ''}${esc(video.title || '未命名视频')}</h1>
         <div class="watch-meta">
           ${authorId ? `<a class="watch-author" id="author-link" href="/infinityvideo/author/${encodeURIComponent(authorId)}">` : `<div class="watch-author">`}
             <span class="watch-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
