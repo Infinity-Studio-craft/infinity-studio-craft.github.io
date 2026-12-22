@@ -280,7 +280,7 @@ export async function videoHome(root, context) {
   const historyList = (manifest && (manifest.videos || manifest.items)) || [];
   const recent = readHistory().map((hid) => historyList.find((item) => item && item.id === hid)).filter(Boolean).slice(0, 6);
   if (historyHost && recent.length) {
-    historyHost.innerHTML = '<div class="small faint" style="margin-bottom:6px">继续观看</div><div class="row" style="gap:8px;overflow-x:auto;padding-bottom:6px">' + recent.map((item) => `<a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(String(item.title || '未命名').slice(0, 24))}</a>`).join('') + '</div>';
+    historyHost.innerHTML = '<div class="small faint" style="margin-bottom:6px">继续观看</div><div class="video-rail">' + recent.map((item) => `<a class="btn sm ghost" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(String(item.title || '未命名').slice(0, 24))}</a>`).join('') + '</div>';
   }
   const list = (manifest && (manifest.videos || manifest.items)) || [];
   if (!list.length) {
@@ -323,6 +323,7 @@ export async function videoAuthor(root, context) {
       </div>
       <span class="spacer"></span>
       <button class="btn sm" id="author-sub">订阅</button>
+      <span class="small faint" id="author-sub-count"></span>
     </header>
     ${groups.length ? `<div class="video-collection-block"><div class="small faint">合集</div><div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 12px">${groups.map((g) => `<a class="watch-collection-item${g === selected ? " active" : ""}" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(g)}">${esc(g)} · ${mine.filter((item) => item.collection === g).length}</a>`).join("")}</div></div>` : ""}
     <div class="video-grid">${shown.length ? shown.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
@@ -338,7 +339,7 @@ export async function videoAuthor(root, context) {
     const on = localStorage.getItem(key) === '1';
     sub.textContent = subState.on ? '已订阅' : '订阅';
     sub.classList.toggle('primary', subState.on);
-    fetch('/api/video/author/' + authorId + '/sub').then((response) => response.json()).then((data) => { if (data && typeof data.subscribed === 'boolean') { subState.on = data.subscribed; sub.textContent = data.subscribed ? '已订阅' : '订阅'; sub.classList.toggle('primary', data.subscribed); } }).catch(() => {});
+    fetch('/api/video/author/' + authorId + '/sub').then((response) => response.json()).then((data) => { if (data && typeof data.subscribed === 'boolean') { subState.on = data.subscribed; const countNode = root.querySelector('#author-sub-count'); if (countNode) countNode.textContent = data.count ? data.count + ' 人订阅' : ''; sub.textContent = data.subscribed ? '已订阅' : '订阅'; sub.classList.toggle('primary', data.subscribed); } }).catch(() => {});
     sub.addEventListener('click', () => {
       const next = !subState.on;
       subState.on = next;
