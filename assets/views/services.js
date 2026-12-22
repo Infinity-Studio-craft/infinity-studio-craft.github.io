@@ -237,6 +237,7 @@ async function paintIMessage(host) {
         <div id="im-thread" class="im-thread"></div>
         <div class="row"><input id="im-input" placeholder="发一条消息，Enter 发送" style="flex:1" disabled><button class="btn primary sm" id="im-send" disabled>发送</button></div>
       </div>
+      <aside class="card stack im-members"><div class="row"><strong style="font-size:13px">成员</strong><span class="spacer"></span><span class="small faint" id="im-member-count"></span></div><div id="im-member-list" class="im-member-list"></div></aside>
     </div>`;
   let current = null;
   let channels = [];
@@ -286,6 +287,14 @@ async function paintIMessage(host) {
     thread.innerHTML = messages.length
       ? messages.map((message) => `<div class="im-msg"><div class="im-meta"><strong>${esc(message.author)}</strong><span class="faint">${esc(stamp(message.at))}</span></div><div class="im-text">${esc(message.text)}</div></div>`).join('')
       : '<div class="im-empty small faint">这个频道还没有消息，说点什么吧。</div>';
+    const memberList = host.querySelector('#im-member-list');
+    const memberCount = host.querySelector('#im-member-count');
+    if (memberList) {
+      const authors = Array.from(new Set(messages.map((item) => item.author).filter(Boolean)));
+      if (!authors.length) authors.push('还没有人发言');
+      memberList.innerHTML = authors.map((name) => `<div class="im-member"><span class="im-avatar sm">${esc(String(name).slice(0, 1).toUpperCase())}</span><span class="small">${esc(name)}</span></div>`).join('');
+      if (memberCount) memberCount.textContent = String(authors.length);
+    }
     thread.scrollTop = thread.scrollHeight;
     input.focus();
   };
