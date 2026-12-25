@@ -280,6 +280,14 @@ export async function videoHome(root, context) {
     </header>
     <div id="video-history" class="video-history"></div>
     <div id="video-collections" class="video-collections"></div>
+    <div class="row" id="video-home-tools" style="gap:8px;margin:8px 0">
+      <input id="video-home-search" class="input" placeholder="搜索标题或作者" style="max-width:240px">
+      <select id="video-home-sort" class="input" style="max-width:150px">
+        <option value="new">最新发布</option>
+        <option value="views">最多观看</option>
+        <option value="title">标题排序</option>
+      </select>
+    </div>
     <div id="video-home-grid" class="video-grid"><div class="small faint">正在读取清单…</div></div>
   </div>`;
   document.title = 'InfinityVideo · Infinity.Inc';
@@ -317,7 +325,21 @@ export async function videoHome(root, context) {
     <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
     <div class="small faint">${esc(video.author || '')}${video.views ? ` · ${video.views} 次观看` : ''}</div>
   </a>`).join('');
+  const searchInput = root.querySelector('#video-home-search');
+  const sortSelect = root.querySelector('#video-home-sort');
+  const apply = () => {
+    const keyword = String((searchInput && searchInput.value) || '').trim().toLowerCase();
+    const mode = (sortSelect && sortSelect.value) || 'new';
+    let items = list.filter((item) => !keyword || String(item.title || '').toLowerCase().includes(keyword) || String(item.author || '').toLowerCase().includes(keyword));
+    if (mode === 'views') items = items.slice().sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0));
+    else if (mode === 'title') items = items.slice().sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh'));
+    else items = items.slice().sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+    grid.innerHTML = items.length ? renderTiles(items) : '<div class="small faint">没有匹配的视频</div>';
+  };
+  if (searchInput) searchInput.addEventListener('input', apply);
+  if (sortSelect) sortSelect.addEventListener('change', apply);
   grid.innerHTML = renderTiles(list);
+  apply();
   const vbQuery = root.querySelector('#vb-query');
   if (vbQuery) vbQuery.addEventListener('input', () => { const q = vbQuery.value.trim().toLowerCase(); grid.innerHTML = q ? renderTiles(list.filter((v) => String(v.title || '').toLowerCase().includes(q))) : renderTiles(list); });
 }
