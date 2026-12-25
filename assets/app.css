@@ -3178,3 +3178,9 @@ html[data-perf="hidden"] *, html[data-perf="hidden"] *::before, html[data-perf="
 .watch-meta .watch-author { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
 .watch-meta #watch-sub { flex: 0 0 auto; border-radius: 999px; padding: 6px 16px; }
 .watch-meta .watch-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+/* 视频站顶部标签栏（B 站 / YouTube 式） */
+.video-tabbar { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.video-tab { flex: 0 0 auto; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; color: var(--text-2); text-decoration: none; background: var(--layer-2); border: 1px solid transparent; }
+.video-tab:hover { color: var(--text); background: var(--layer); }
+.video-tab.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border, var(--line)); font-weight: 600; }

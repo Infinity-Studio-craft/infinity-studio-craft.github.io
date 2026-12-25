@@ -59,6 +59,16 @@ async function reportView(id) {
   }
 }
 
+function videoTabbar(active) {
+  const tabs = [
+    ['home', '/infinityvideo', '首页'],
+    ['live', '/infinityvideo/live', '直播'],
+    ['collections', '/infinityvideo/collections', '合集'],
+    ['history', '/infinityvideo/history', '历史'],
+  ];
+  return '<nav class="video-tabbar">' + tabs.map(([key, href, label]) => `<a class="video-tab${active === key ? ' active' : ''}" href="${href}">${label}</a>`).join('') + '</nav>';
+}
+
 function formatDuration(seconds) {
   const value = Math.max(0, Math.floor(Number(seconds) || 0));
   if (!value) return '';
@@ -133,6 +143,7 @@ export async function videoPage(root, context) {
   const embed = `<div class="ip-host" id="watch-player-host"></div>`;
 
   root.innerHTML = `
+    ${videoTabbar('')}
     <div class="watch-shell">
       <div class="watch-main">
         <div class="video-stage">${embed}</div>
@@ -316,6 +327,7 @@ export async function videoHome(root, context) {
       </div>
       <div class="row"><a class="btn sm" href="/services/video">发布与管理</a><a class="btn sm ghost" href="/infinityvideo/live">直播</a><a class="btn sm ghost" href="/infinityvideo/video/player/">播放器</a></div>
     </header>
+    ${videoTabbar('home')}
     <div id="video-history" class="video-history"></div>
     <div id="video-collections" class="video-collections"></div>
     <div class="row" id="video-home-tools" style="gap:8px;margin:8px 0">
@@ -455,6 +467,7 @@ export async function videoLive(root, context) {
       </div>
       <div class="row"><a class="btn sm ghost" href="/infinityvideo">回到视频</a></div>
     </header>
+    ${videoTabbar('live')}
     <div id="live-grid" class="video-grid"><div class="small faint">正在读取直播…</div></div>
   </div>`;
   document.title = '直播 · InfinityVideo';
@@ -472,5 +485,57 @@ export async function videoLive(root, context) {
     <div class="video-tile-frame"><span class="video-live-badge">LIVE</span><span class="video-tile-play">▶</span></div>
     <div class="video-tile-title">${esc(item.title || '未命名直播')}</div>
     <div class="small faint">${esc(item.author || '')}${item.viewers ? ' · ' + item.viewers + ' 人在看' : ''}${item.live === true ? ' · 直播中' : ' · 未开播'}</div>
+  </a>`).join('');
+}
+
+
+export async function videoCollections(root, context) {
+  document.body.dataset.shell = 'video';
+  root.innerHTML = `<div class="video-home">
+    ${videoTabbar('collections')}
+    <header class="video-home-head"><div><div class="eyebrow">InfinityVideo</div><h1>合集</h1><p class="small muted">按合集查看整季视频。</p></div></header>
+    <div id="collections-grid" class="video-grid"><div class="small faint">正在读取合集…</div></div>
+  </div>`;
+  document.title = '合集 · InfinityVideo';
+  const host = root.querySelector('#collections-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const names = Array.from(new Set(list.map((item) => item && item.collection).filter(Boolean)));
+  if (!names.length) {
+    host.innerHTML = '<div class="card stack vd-empty"><strong>还没有合集</strong><div class="small faint">发布视频时填写合集名称即可出现。</div></div>';
+    return;
+  }
+  host.innerHTML = names.map((name) => {
+    const items = list.filter((item) => item && item.collection === name);
+    const first = items[0];
+    const authorId = String(first.authorId || (first.id || '').split('-').pop());
+    return `<a class="video-tile yt-card" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(name)}">
+      <div class="video-tile-frame"><span class="video-tile-play">▶</span><span class="video-tile-duration">${items.length} 个视频</span></div>
+      <div class="video-tile-row"><span class="video-tile-avatar">${esc(String(name).slice(0, 1).toUpperCase())}</span>
+        <div class="video-tile-body"><div class="video-tile-title">${esc(name)}</div><div class="small faint">${esc(first.author || '')}</div></div></div>
+    </a>`;
+  }).join('');
+}
+
+export async function videoHistory(root) {
+  document.body.dataset.shell = 'video';
+  root.innerHTML = `<div class="video-home">
+    ${videoTabbar('history')}
+    <header class="video-home-head"><div><div class="eyebrow">InfinityVideo</div><h1>观看历史</h1><p class="small muted">最近看过的视频，只保存在这台设备上。</p></div></header>
+    <div id="history-grid" class="video-grid"><div class="small faint">正在读取历史…</div></div>
+  </div>`;
+  document.title = '观看历史 · InfinityVideo';
+  const host = root.querySelector('#history-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const recent = readHistory().map((hid) => list.find((item) => item && item.id === hid)).filter(Boolean);
+  if (!recent.length) {
+    host.innerHTML = '<div class="card stack vd-empty"><strong>还没有观看记录</strong><div class="small faint">看过一个视频后这里会出现它。</div></div>';
+    return;
+  }
+  host.innerHTML = recent.map((video) => `<a class="video-tile yt-card" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+    <div class="video-tile-frame"><span class="video-tile-play">▶</span></div>
+    <div class="video-tile-row"><span class="video-tile-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
+      <div class="video-tile-body"><div class="video-tile-title">${esc(video.title || '未命名视频')}</div><div class="small faint">${esc(video.author || '')}</div></div></div>
   </a>`).join('');
 }
