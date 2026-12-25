@@ -1,4 +1,4 @@
-import { esc } from '../core.js';
+import { esc } from './core.js';
 
 const ICON = {
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
