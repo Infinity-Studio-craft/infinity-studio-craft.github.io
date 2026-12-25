@@ -57,6 +57,7 @@
   }
 })();
 </script>
+<script src="../../assets/perf.js"></script>
 <script src="../../assets/boot3d.js"></script>
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/app.css">
@@ -71,7 +72,7 @@
 <body>
 <div class="bg-grid" aria-hidden="true"></div>
 <header id="site-header"></header>
-<main id="app" tabindex="-1"><div class="boot"><span class="boot-dot"></span><span class="boot-dot"></span><span class="boot-dot"></span></div></main>
+<main id="app" tabindex="-1"><div class="boot" role="status" aria-label="正在载入"><svg class="boot-icon" viewBox="0 0 64 40" aria-hidden="true"><path class="boot-icon-track" d="M6 20c0-7 5-12 11-12 9 0 13 24 30 24 5 0 11-5 11-12s-6-12-11-12c-17 0-21 24-30 24C11 32 6 27 6 20z"/><path class="boot-icon-trace" d="M6 20c0-7 5-12 11-12 9 0 13 24 30 24 5 0 11-5 11-12s-6-12-11-12c-17 0-21 24-30 24C11 32 6 27 6 20z"/></svg></div></main>
 <div id="toast-host" aria-live="polite"></div>
 <div id="modal-host"></div>
 <script>window.__INFINITY_STATIC__=true;</script>

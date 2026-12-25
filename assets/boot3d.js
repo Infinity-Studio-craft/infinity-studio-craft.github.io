@@ -62,7 +62,7 @@
     '#boot3d .b3d-stroke{fill:none;stroke:url(#b3dGrad);stroke-width:13;stroke-linecap:round;stroke-dasharray:var(--len);stroke-dashoffset:var(--len);',
       'animation:b3dDraw 1.15s cubic-bezier(.35,.05,.2,1) forwards}',
     '#boot3d .b3d-halo{fill:none;stroke:' + rgba(accent, 0.24) + ';stroke-width:22;stroke-linecap:round;stroke-dasharray:var(--len);stroke-dashoffset:var(--len);',
-      'animation:b3dDraw 1.15s cubic-bezier(.35,.05,.2,1) forwards;filter:blur(9px)}',
+      'animation:b3dDraw 1.15s cubic-bezier(.35,.05,.2,1) forwards;opacity:.5}',
     '#boot3d .b3d-word{display:flex;align-items:flex-start;gap:2px;opacity:0;animation:b3dWord .7s ease .55s forwards}',
     '#boot3d .b3d-name{font-size:15px;letter-spacing:.34em;text-transform:uppercase;font-weight:600;padding-left:.34em}',
     '#boot3d .b3d-reg{font-size:9px;line-height:1;margin-top:2px;opacity:.7}',
