@@ -76,6 +76,12 @@ function fromYoutubeUrl(video) {
   return /^[A-Za-z0-9_-]{6,20}$/.test(String((video && video.youtubeId) || '')) ? video.youtubeId : '';
 }
 
+function biliLiveEmbed(video) {
+  const raw = String((video && (video.url || video.room)) || '');
+  const match = raw.match(/live\.bilibili\.com\/(?:h5\/)?(\d+)/) || raw.match(/^\/?(\d{3,12})$/);
+  return match ? 'https://live.bilibili.com/blanc/' + match[1] + '?liteVersion=true' : '';
+}
+
 function bilibiliEmbed(bvid, page) {
   const p = Number(page) > 1 ? `&page=${Number(page)}` : '';
   return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&autoplay=0&high_quality=1${p}`;
@@ -101,6 +107,7 @@ export async function videoPage(root, context) {
     return;
   }
   const isBili = String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid);
+  const biliLive = video.live === true ? biliLiveEmbed(video) : '';
   const playerUrl = `/infinityvideo/video/player/${encodeURIComponent(id)}`;
   const related = list.filter((item) => item.id !== id).slice(0, 10);
   const embed = `<div class="ip-host" id="watch-player-host"></div>`;
@@ -217,7 +224,8 @@ export async function videoPage(root, context) {
   const ytId = fromYoutubeUrl(video);
   const player = playerHost && !isBili && !ytId ? mountPlayer(playerHost, { src: video.url, poster: video.cover || '', title: video.title }).video : null;
   if (playerHost && ytId) mountYouTube(playerHost, { videoId: ytId, title: video.title });
-  if (playerHost && isBili) externalShell(playerHost, { src: bilibiliEmbed(video.bvid, video.page), title: video.title || '', note: 'B 站源' });
+  if (playerHost && biliLive) externalShell(playerHost, { src: biliLive, title: video.title || '', note: 'B 站直播' });
+  if (playerHost && !biliLive && isBili) externalShell(playerHost, { src: bilibiliEmbed(video.bvid, video.page), title: video.title || '', note: 'B 站源' });
   let shortcutHelp = null;
   const watchShortcuts = (event) => {
     if (player && document.activeElement && /input|textarea/i.test(document.activeElement.tagName)) return;
