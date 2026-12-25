@@ -487,6 +487,7 @@ async function paintVideo(host) {
         <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
         <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option><option value="youtube">YouTube（链接）</option></select></label>
         <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 、BV1xx411c7mD 或 youtube.com/watch?v=…"></label>
+        <label class="field"><span>类型</span><select name="live"><option value="0">普通视频</option><option value="1">正在直播</option></select></label>
         <label class="field"><span>合集名称（可选）</span><input name="collection" maxlength="40" placeholder="例如：从零搭建门户"></label>
         <label class="field"><span>多分页（可选）</span><textarea name="pages" rows="3" placeholder="每行一个分页：标题 | 地址或 BV 号"></textarea></label>
       </div>`,
@@ -506,6 +507,7 @@ async function paintVideo(host) {
             toast('直链需要以 http(s):// 开头', 'bad');
             return false;
           }
+          const live = ((document.querySelector('[name=live]') || {}).value || '0') === '1';
           const collection = ((document.querySelector('[name=collection]') || {}).value || '').trim();
           const pages = ((document.querySelector('[name=pages]') || {}).value || '').split('\n').map((line) => {
             const [pageTitle, pageUrl] = line.split('|').map((part) => (part || '').trim());
@@ -515,7 +517,7 @@ async function paintVideo(host) {
           }).filter(Boolean);
           const youtubeWatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
           const finalSource = youtubeWatch ? 'youtube' : source;
-          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source: finalSource, bvid, collection, pages } });
+          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source: finalSource, bvid, collection, pages, live } });
           if (!result.ok) { toast('发布失败', 'bad'); return false; }
           paint();
           if (typeof syncManifest === "function") syncManifest(true);

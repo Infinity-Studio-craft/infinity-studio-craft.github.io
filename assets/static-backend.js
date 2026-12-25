@@ -3113,6 +3113,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const collection = String(body.collection || '').trim().slice(0, 40);
     const pages = Array.isArray(body.pages) ? body.pages.map((page, index) => ({ title: String((page && page.title) || 'P' + (index + 1)).slice(0, 60), url: String((page && page.url) || '').trim(), bvid: String((page && page.bvid) || '').trim() })).filter((page) => page.url || page.bvid) : [];
     const video = { id: shortId + '-' + authorId, shortId, authorId, title, url, source, bvid, author: user.username, at: Date.now(), views: 0 };
+    if (body.live === true || String(body.live) === 'true') video.live = true;
     if (collection) video.collection = collection;
     if (pages.length) video.pages = pages;
 db.video.items.push(video);
