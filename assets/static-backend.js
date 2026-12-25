@@ -3120,6 +3120,40 @@ db.video.items.push(video);
     save();
     return ok({ video });
   }
+  if (route === '/api/social/posts' && method === 'GET') {
+    db.social = db.social || { posts: [] };
+    return ok({ items: db.social.posts });
+  }
+  if (route === '/api/social/posts' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const text = String(body.text || '').trim().slice(0, 280);
+    if (!text) return bad(422, 'EMPTY_POST', '内容不能为空');
+    db.social = db.social || { posts: [] };
+    db.social.posts.unshift({
+      id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      by: user.display_name || user.username,
+      handle: user.username,
+      text,
+      at: Date.now(),
+      likes: [],
+    });
+    db.social.posts = db.social.posts.slice(0, 200);
+    save();
+    return ok({ items: db.social.posts });
+  }
+  const postLike = /^\/api\/social\/posts\/([a-z0-9]+)\/like$/.exec(route);
+  if (postLike && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    db.social = db.social || { posts: [] };
+    const post = (db.social.posts || []).find((item) => item.id === postLike[1]);
+    if (!post) return bad(404, 'POST_NOT_FOUND', '动态不存在');
+    post.likes = post.likes || [];
+    const index = post.likes.indexOf(user.username);
+    if (index >= 0) post.likes.splice(index, 1);
+    else post.likes.push(user.username);
+    save();
+    return ok({ items: db.social.posts });
+  }
   const videoView = /^\/api\/video\/([A-Za-z0-9_]+)\/view$/.exec(route);
   if (videoView && method === 'POST') {
     const video = (db.video && db.video.items || []).find((item) => item.id === videoView[1]);
