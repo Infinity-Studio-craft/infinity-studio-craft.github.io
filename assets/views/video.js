@@ -145,6 +145,7 @@ export async function videoPage(root, context) {
               <div class="small faint">${authorId ? esc(authorId.slice(0, 12)) + '…' : ''}</div>
             </div>
           ${authorId ? '</a>' : '</div>'}
+          <button class="btn sm primary" id="watch-sub">订阅</button>
           <div class="watch-actions">
             <div class="pill-group">
               <button class="pill-btn" id="watch-like" aria-label="赞">👍 <span id="like-count">0</span></button>
@@ -187,6 +188,20 @@ export async function videoPage(root, context) {
     </div>`;
 
   const authorLink = root.querySelector('#author-link');
+  const watchSub = root.querySelector('#watch-sub');
+  if (watchSub && authorId) {
+    const applySub = (on) => { watchSub.textContent = on ? '已订阅' : '订阅'; watchSub.classList.toggle('primary', !on); };
+    fetch('/api/video/author/' + authorId + '/sub').then((response) => response.json()).then((data) => { if (data && typeof data.subscribed === 'boolean') applySub(data.subscribed); }).catch(() => {});
+    watchSub.addEventListener('click', () => {
+      const next = watchSub.textContent !== '已订阅';
+      applySub(next);
+      localStorage.setItem('infinity.video.sub.' + authorId, next ? '1' : '0');
+      fetch('/api/video/author/' + authorId + '/sub', { method: 'POST' }).catch(() => {});
+      toast(next ? '已订阅' : '已取消订阅', 'ok');
+    });
+  } else if (watchSub) {
+    watchSub.hidden = true;
+  }
   const tabHost = root.querySelector('#watch-tabs');
   const intro = root.querySelector('#watch-intro');
   const commentsBox = root.querySelector('#watch-comments');

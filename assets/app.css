@@ -3172,3 +3172,9 @@ html[data-perf="low"] .skeleton,
 html[data-perf="low"] .chunk-skeleton span { animation-duration: 2.4s; }
 
 html[data-perf="hidden"] *, html[data-perf="hidden"] *::before, html[data-perf="hidden"] *::after { animation-play-state: paused !important; }
+
+/* 观看页频道行与订阅按钮 */
+.watch-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.watch-meta .watch-author { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+.watch-meta #watch-sub { flex: 0 0 auto; border-radius: 999px; padding: 6px 16px; }
+.watch-meta .watch-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
