@@ -3220,3 +3220,11 @@ html[data-perf="hidden"] *, html[data-perf="hidden"] *::before, html[data-perf="
 .social-empty { padding: 28px 16px; text-align: center; color: var(--text-2); font-size: 13px; }
 @media (max-width: 1100px) { .social-shell { grid-template-columns: 200px minmax(0, 1fr); } .social-side { display: none; } }
 @media (max-width: 760px) { .social-shell { grid-template-columns: 1fr; } .social-nav { position: static; flex-direction: row; overflow-x: auto; } .social-nav nav { flex-direction: row; } }
+
+/* 排行榜 */
+.rank-list { display: grid; gap: 8px; }
+.rank-item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--layer-2); border: 1px solid var(--line); text-decoration: none; color: inherit; }
+.rank-item:hover { background: var(--layer); }
+.rank-no { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--layer); color: var(--text-2); }
+.rank-no.top { background: var(--accent-soft); color: var(--accent); }
+.rank-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }

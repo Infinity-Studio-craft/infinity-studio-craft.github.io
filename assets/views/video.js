@@ -62,9 +62,11 @@ async function reportView(id) {
 function videoTabbar(active) {
   const tabs = [
     ['home', '/infinityvideo', '首页'],
+    ['ranking', '/infinityvideo/ranking', '热门'],
     ['live', '/infinityvideo/live', '直播'],
     ['collections', '/infinityvideo/collections', '合集'],
     ['history', '/infinityvideo/history', '历史'],
+    ['search', '/infinityvideo/search', '搜索'],
   ];
   return '<nav class="video-tabbar">' + tabs.map(([key, href, label]) => `<a class="video-tab${active === key ? ' active' : ''}" href="${href}">${label}</a>`).join('') + '</nav>';
 }

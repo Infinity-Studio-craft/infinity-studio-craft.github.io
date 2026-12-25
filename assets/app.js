@@ -13,6 +13,7 @@ import { chatView } from './views/chat.js';
 import { servicesView } from './views/services.js';
 import { socialHome } from './views/social.js';
 import { videoHome, videoPage, videoPlayer, videoAuthor, videoLive, videoCollections, videoHistory } from './views/video.js';
+import { videoRanking, videoSearch } from './views/video-more.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 import { installContextMenu } from './contextmenu.js';
 import { installCommandPalette } from './palette.js';
@@ -80,6 +81,8 @@ export function registerRoutes() {
   route('/infinityvideo/video/player/:id', videoPlayer);
   route('/infinityvideo/live', videoLive);
   route('/infinityvideo/collections', videoCollections);
+  route('/infinityvideo/ranking', videoRanking);
+  route('/infinityvideo/search', videoSearch);
   route('/infinityvideo/history', videoHistory);
   route('/infinityvideo/author/:id', videoAuthor);
   route('/infinityvideo/video/:id', videoPage);
