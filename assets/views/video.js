@@ -59,6 +59,26 @@ async function reportView(id) {
   }
 }
 
+function formatDuration(seconds) {
+  const value = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (!value) return '';
+  const h = Math.floor(value / 3600);
+  const m = Math.floor((value % 3600) / 60);
+  const sec = value % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
+}
+
+function timeAgo(ms) {
+  const diff = Date.now() - Number(ms || 0);
+  if (!ms || diff < 0) return '';
+  const day = 86400000;
+  if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + ' 分钟前';
+  if (diff < day) return Math.round(diff / 3600000) + ' 小时前';
+  if (diff < day * 30) return Math.round(diff / day) + ' 天前';
+  if (diff < day * 365) return Math.round(diff / (day * 30)) + ' 个月前';
+  return Math.round(diff / (day * 365)) + ' 年前';
+}
+
 async function loadManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
@@ -126,7 +146,10 @@ export async function videoPage(root, context) {
             </div>
           ${authorId ? '</a>' : '</div>'}
           <div class="watch-actions">
-            <button class="btn sm" id="watch-like">赞 <span id="like-count">0</span></button>
+            <div class="pill-group">
+              <button class="pill-btn" id="watch-like" aria-label="赞">👍 <span id="like-count">0</span></button>
+              <button class="pill-btn" id="watch-dislike" aria-label="踩">👎</button>
+            </div>
             <button class="btn sm" id="copy-link">分享</button>
             <a class="btn sm ghost" href="${esc(playerUrl)}" target="_blank" rel="noreferrer">独立播放器</a>
             ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
@@ -318,13 +341,25 @@ export async function videoHome(root, context) {
     </div>`;
     return;
   }
-  const renderTiles = (items) => items.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
-    <div class="video-tile-frame">${video.bvid
-      ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0" allowfullscreen></iframe>`
-      : '<span class="video-tile-play">▶</span>'}</div>
-    <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
-    <div class="small faint">${esc(video.author || '')}${video.views ? ` · ${video.views} 次观看` : ''}</div>
-  </a>`).join('');
+  const renderTiles = (items) => items.map((video) => {
+    const duration = formatDuration(video.duration || (video.pages && video.pages[0] && video.pages[0].duration));
+    const cover = video.cover ? (String(video.cover).startsWith('http') ? video.cover : 'https://i0.hdslb.com/bfs/archive/' + video.cover) : '';
+    return `<a class="video-tile yt-card" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+      <div class="video-tile-frame">
+        ${cover ? `<img class="video-tile-cover" alt="" src="${esc(cover)}" onerror="this.style.display='none'">` : '<span class="video-tile-play">▶</span>'}
+        ${duration ? `<span class="video-tile-duration">${esc(duration)}</span>` : ''}
+        ${video.live === true ? '<span class="video-live-badge">LIVE</span>' : ''}
+      </div>
+      <div class="video-tile-row">
+        <span class="video-tile-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
+        <div class="video-tile-body">
+          <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
+          <div class="small faint">${esc(video.author || '未知作者')}</div>
+          <div class="small faint">${video.views ? video.views + ' 次观看' : '尚无观看'}${video.at ? ' · ' + esc(timeAgo(video.at)) : ''}</div>
+        </div>
+      </div>
+    </a>`;
+  }).join('');
   const searchInput = root.querySelector('#video-home-search');
   const sortSelect = root.querySelector('#video-home-sort');
   const apply = () => {
