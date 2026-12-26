@@ -3228,3 +3228,15 @@ html[data-perf="hidden"] *, html[data-perf="hidden"] *::before, html[data-perf="
 .rank-no { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--layer); color: var(--text-2); }
 .rank-no.top { background: var(--accent-soft); color: var(--accent); }
 .rank-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+
+/* 顶栏账号切换面板 */
+.account-pop { position: absolute; top: calc(100% + 8px); right: 0; min-width: 220px; background: var(--layer-2); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); z-index: 60; overflow: hidden; }
+.account-pop-head { padding: 8px 12px 6px; font-size: 11.5px; letter-spacing: .06em; color: var(--text-3, var(--text-2)); }
+.account-pop-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.account-pop-row .small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-pop-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 12px 10px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.account-pop-foot a { color: var(--text-2); text-decoration: none; }
+.account-pop-foot a:hover { color: var(--accent); }
+.avatar.small { width: 24px; height: 24px; font-size: 11px; }
+.nav-right { position: relative; }
+button.user-chip { border: 0; background: transparent; cursor: pointer; font: inherit; }

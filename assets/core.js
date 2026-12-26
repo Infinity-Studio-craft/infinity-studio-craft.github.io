@@ -1031,8 +1031,9 @@ function paintHeader(path) {
       </button>
       ${user && user.role === 'developer' ? '<a class="dev-chip" href="/ai/platform/console" title="开发者控制台">DEV</a>' : ''}
       ${user
-        ? `<a class="row user-chip" href="/account" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></a>`
+        ? `<button class="row user-chip" id="account-chip" type="button" style="gap:8px"><span class="avatar">${esc(initials(user.display_name || user.username))}</span><span class="small muted">${esc(user.username)}</span></button>`
         : `<a class="btn sm" href="${loginPathOf(state.product)}">登录</a><a class="btn sm primary" href="${signupPathOf(state.product)}">注册</a>`}
+      <div class="account-pop" id="account-pop" hidden></div>
       <div class="msg-panel" id="msg-panel" hidden>
         <div class="msg-panel-head">
           <strong>消息</strong><span class="spacer"></span>
@@ -1049,6 +1050,43 @@ function paintHeader(path) {
       const dark = ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme);
       saveAppearance({ theme: dark ? 'default' : 'black' });
       paintHeader(path);
+    });
+  }
+  const accountChip = document.getElementById('account-chip');
+  const accountPop = document.getElementById('account-pop');
+  if (accountChip && accountPop) {
+    const listOf = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem('infinity.accounts') || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch {
+        return [];
+      }
+    };
+    const paintPop = () => {
+      const names = listOf();
+      const current = user ? user.username : '';
+      accountPop.innerHTML = '<div class="account-pop-head">账号</div>'
+        + (names.length ? names.map((name) => '<div class="account-pop-row"><span class="avatar small">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span><span class="small">' + esc(name) + '</span>'
+          + (name === current ? '<span class="badge accent">当前</span>' : '<button type="button" class="btn sm" data-account-switch="' + esc(name) + '">切换</button>') + '</div>').join('')
+          : '<div class="small faint" style="padding:8px 12px">还没有其他账户</div>')
+        + '<div class="account-pop-foot"><a href="' + loginPathOf(state.product) + '">添加账户</a><a href="/account/suspend">停用账户</a><a href="/signout">退出登录</a></div>';
+      accountPop.querySelectorAll('[data-account-switch]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const target = button.dataset.accountSwitch;
+          const response = await api('/api/account/switch', { method: 'POST', body: { username: target } }).catch(() => null);
+          if (!response || !response.ok) { toast((response && response.data && response.data.message) || '切换失败', 'bad'); return; }
+          location.reload();
+        });
+      });
+    };
+    accountChip.addEventListener('click', (event) => {
+      event.stopPropagation();
+      paintPop();
+      accountPop.hidden = !accountPop.hidden;
+    });
+    document.addEventListener('click', (event) => {
+      if (!accountPop.hidden && !accountPop.contains(event.target) && event.target !== accountChip) accountPop.hidden = true;
     });
   }
   const messageButton = document.getElementById('msg-btn');
