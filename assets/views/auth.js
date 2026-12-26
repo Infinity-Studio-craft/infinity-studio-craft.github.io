@@ -376,6 +376,36 @@ function renderLoginForm(root, context, flow, { token, base }) {
         result.innerHTML = `<div class="notice warn">${esc((response.data && response.data.message) || '需要两步验证码')}</div>`;
         return;
       }
+      if (response.status === 423 && response.data && response.data.error_code === 'ACCOUNT_SUSPENDED') {
+        const suspendedName = esc(response.data.username || '');
+        result.innerHTML = `<div class="notice warn">该账号已停用。恢复登录需要：密码 + 完整用户名 + 两步验证码（如已开启）。</div>
+          <div class="stack" style="gap:8px;margin-top:10px">
+            <label class="field"><span>确认完整用户名</span><input id="resume-confirm" placeholder="${suspendedName}"></label>
+            <label class="field"><span>两步验证码 / 恢复码</span><input id="resume-code" inputmode="numeric" autocomplete="one-time-code"></label>
+            <button class="btn sm primary" type="button" id="resume-btn">验证并恢复登录</button>
+          </div>`;
+        result.querySelector('#resume-btn').addEventListener('click', async () => {
+          const restore = await api('/api/account/restore', {
+            method: 'POST',
+            body: {
+              username: response.data.username,
+              password: data.get('password'),
+              confirm: result.querySelector('#resume-confirm').value,
+              code: result.querySelector('#resume-code').value,
+            },
+          }).catch((error) => ({ status: error.status || 0, data: error.data }));
+          if (!restore.ok) {
+            result.insertAdjacentHTML('beforeend', `<div class="notice bad">${esc((restore.data && restore.data.message) || '恢复失败')}</div>`);
+            return;
+          }
+          await refreshSession();
+          rememberAccountName(String(data.get('username') || '').trim().toLowerCase());
+          clearFlowTimers(base);
+          const redirect = context.query.get('redirect');
+          navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
+        });
+        return;
+      }
       if (response.status === 513) {
         result.innerHTML = '<div class="notice bad">用户名或密码不正确。</div>';
         return;
@@ -390,6 +420,7 @@ function renderLoginForm(root, context, flow, { token, base }) {
         return;
       }
       await refreshSession();
+      rememberAccountName(String(data.get('username') || '').trim().toLowerCase());
       clearFlowTimers(base);
       const redirect = context.query.get('redirect');
       navigate(`${base}/finish?redirect=${encodeURIComponent(redirect || flow.config.entry)}`);
@@ -508,6 +539,7 @@ function renderSignupForm(root, context, flow, { token, base }) {
         return;
       }
       await refreshSession();
+      rememberAccountName(String(data.get('username') || '').trim().toLowerCase());
       clearFlowTimers(base);
       navigate(`${base}/finish?redirect=${encodeURIComponent(flow.config.entry)}`);
     });

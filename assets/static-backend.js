@@ -1987,6 +1987,38 @@ async function handle(method, pathname, search, body, headers = {}) {
     save();
     return ok({ user: publicUser(user) });
   }
+  if (route === '/api/account/suspend' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    if (String(body.confirm || '').trim().toLowerCase() !== String(user.username).toLowerCase()) return bad(400, 'CONFIRM_MISMATCH', '需要输入完整用户名');
+    user.suspended = { at: Date.now(), reason: String(body.reason || '').slice(0, 200) };
+    for (const key of Object.keys(db.sessions || {})) db.sessions[key] = null;
+    save();
+    return ok({ suspended: true, suspended_at: user.suspended.at });
+  }
+  if (route === '/api/account/restore' && method === 'POST') {
+    const wanted = String(body.username || '').trim();
+    const target = wanted.indexOf('@') > 0 ? findUserByEmail(ns, wanted) : findUser(ns, wanted);
+    if (!target) return bad(404, 'ACCOUNT_NOT_FOUND', '账号不存在');
+    if (!target.suspended) return bad(409, 'NOT_SUSPENDED', '该账号未停用');
+    if (!passwordOk(target, body.password)) return bad(401, 'BAD_PASSWORD', '密码不正确');
+    if (String(body.confirm || '').trim().toLowerCase() !== String(target.username).toLowerCase()) return bad(400, 'CONFIRM_MISMATCH', '需要输入完整用户名');
+    const gate = await secondFactor(target, body.code);
+    if (gate) return gate;
+    target.suspended = null;
+    for (const key of NAMESPACES) db.sessions[key] = target.username;
+    save();
+    return ok(sessionPayload(target));
+  }
+  if (route === '/api/account/switch' && method === 'POST') {
+    const wanted = String(body.username || '').trim();
+    const target = findUser(ns, wanted);
+    if (!target) return bad(404, 'ACCOUNT_NOT_FOUND', '账号不存在');
+    if (target.suspended) return bad(423, 'ACCOUNT_SUSPENDED', '该账号已停用');
+    if (target.closure) return bad(410, 'ACCOUNT_CLOSED', '该账号已注销');
+    for (const key of NAMESPACES) db.sessions[key] = target.username;
+    save();
+    return ok(sessionPayload(target));
+  }
   if (route === '/api/account/close' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (String(body.confirm || '').toLowerCase() !== user.username) return bad(400, 'CONFIRM_MISMATCH', '需要输入完整用户名');

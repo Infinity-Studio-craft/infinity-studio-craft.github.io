@@ -29,7 +29,8 @@ function sideNav(active) {
     ${item('/studio/subscribe', 'Studio 规格', 'substudio')}
     ${item('/ai/subscribe', 'AI 规格', 'subai')}
     <div class="group">其他</div>
-    ${item('/account/close', '关闭账户', 'close')}
+    ${item('/account/suspend', '停用账户', 'suspend')}
+    ${item('/account/close', '删除账户（注销）', 'close')}
     ${item('/signout', '退出登录', 'signout')}
   </aside>`;
 }
@@ -51,6 +52,8 @@ function planBadge(plan) {
 export function accountHome(root, context) {
   const user = requireUser(context);
   if (!user) return;
+  rememberAccount(user.username);
+  setTimeout(() => paintAccountSwitch(root, user.username), 0);
   const usage = user.usage || {};
   const ai = usage.ai || {};
   const mailUsage = usage.mail || {};
@@ -94,6 +97,11 @@ export function accountHome(root, context) {
       </div>
     </div>
 
+
+    <div class="card stack" id="account-switch-card">
+      <div class="row"><strong>账号切换</strong><span class="spacer"></span><a class="btn sm" href="/signin?redirect=%2Faccount">添加账户</a></div>
+      <div id="account-switch-list" class="stack" style="gap:6px"></div>
+    </div>
     ${user.role === 'developer' ? `<div class="card dev-panel stack">
       <div class="row"><strong>开发者</strong><span class="badge accent">DEV</span><span class="spacer"></span><span class="small faint">不受规格与额度限制</span></div>
       <div class="row wrap">
@@ -1339,4 +1347,79 @@ async function paintTotp(root) {
   const status = await api('/api/auth/totp').catch(() => null);
   const left = host.querySelector('#totp-left');
   if (left && status && status.data) left.textContent = String(status.data.recovery_remaining ?? 0);
+}
+
+export function suspendAccount(root, context) {
+  const user = requireUser(context);
+  if (!user) return;
+  root.innerHTML = layout('suspend', `
+    <div class="stack">
+      ${sectionHead('停用账户', '停用后该账号无法登录任何产品，账号数据保留。要重新登录必须通过严格验证：密码 + 完整用户名 + 两步验证码。')}
+      <div class="card stack" style="gap:10px">
+        <label class="field"><span>输入完整用户名以确认停用</span><input id="suspend-confirm" placeholder="${esc(user.username)}"></label>
+        <label class="field"><span>停用原因（可选）</span><input id="suspend-reason" maxlength="200"></label>
+        <div class="row"><button class="btn primary" id="suspend-btn">停用账户</button><a class="btn ghost" href="/account">取消</a></div>
+      </div>
+    </div>`);
+  document.title = '停用账户 · Infinity.Inc';
+  const button = root.querySelector('#suspend-btn');
+  if (button) {
+    button.addEventListener('click', async () => {
+      const confirmValue = (root.querySelector('#suspend-confirm') || {}).value || '';
+      const reason = (root.querySelector('#suspend-reason') || {}).value || '';
+      const response = await api('/api/account/suspend', { method: 'POST', body: { confirm: confirmValue, reason } });
+      if (!response.ok) {
+        toast((response.data && response.data.message) || '停用失败', 'bad');
+        return;
+      }
+      toast('账户已停用', 'ok');
+      navigate('/signin');
+    });
+  }
+}
+
+export function accountSwitchList() {
+  try {
+    const list = JSON.parse(localStorage.getItem('infinity.accounts') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberAccount(username) {
+  if (!username) return;
+  const list = accountSwitchList().filter((item) => item !== username);
+  list.unshift(username);
+  localStorage.setItem('infinity.accounts', JSON.stringify(list.slice(0, 8)));
+}
+
+export function paintAccountSwitch(root, currentUsername) {
+  const host = root.querySelector('#account-switch-list');
+  if (!host) return;
+  const list = accountSwitchList();
+  if (!list.length) {
+    host.innerHTML = '<div class="small faint">还没有添加其他账户。点击「添加账户」登录另一个账号即可加入切换列表。</div>';
+    return;
+  }
+  host.innerHTML = list.map((name) => {
+    const isCurrent = name === currentUsername;
+    const action = isCurrent
+      ? '<span class="badge accent">当前</span>'
+      : '<span class="spacer"></span><button class="btn sm" data-switch="' + esc(name) + '">切换</button>';
+    return '<div class="row" style="gap:8px"><span class="avatar" style="width:28px;height:28px;font-size:12px">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span><span class="mono small">' + esc(name) + '</span>' + action + '</div>';
+  }).join('');
+  host.querySelectorAll('[data-switch]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const target = button.dataset.switch;
+      const response = await api('/api/account/switch', { method: 'POST', body: { username: target } });
+      if (!response.ok) {
+        toast((response.data && response.data.message) || '切换失败', 'bad');
+        return;
+      }
+      await refreshSession();
+      toast('已切换到 ' + target, 'ok');
+      navigate('/account');
+    });
+  });
 }

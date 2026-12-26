@@ -3,7 +3,7 @@
 import { boot, render, route } from './core.js';
 import { home, productPage, docsPage, archivePage, versionsPage, releasePage, downloadPage, thankPage, subscribePage, payPage, subscribeFinishPage, signoutPage } from './views/public.js';
 import { authEntry } from './views/auth.js';
-import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings } from './views/account.js';
+import { accountHome, myData, myDataEdit, settings, closeAccount, mySpace, projectList, projectNew, projectDetail, mySpaceSettings, suspendAccount, paintAccountSwitch, rememberAccount } from './views/account.js';
 import { pageSettings } from './views/appearance.js';
 import { mailApp, mailSettings, outlookCallback } from './views/mail.js';
 import { studioApp } from './views/studio.js';
@@ -114,6 +114,7 @@ export function registerRoutes() {
   route('/account/mydata/edit', myDataEdit);
   route('/account/settings', settings);
   route('/account/settings/page', pageSettings);
+  route('/account/suspend', suspendAccount);
   route('/account/close', closeAccount);
   route('/account/close/:sub', closeAccount);
   route('/account/close/:sub/:leaf', closeAccount);
