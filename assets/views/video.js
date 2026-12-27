@@ -28,7 +28,8 @@ export async function videoPlayer(root, context) {
   const host = root.querySelector('#player-host');
   if (host) {
     const ytId = fromYoutubeUrl(video);
-    if (video.bvid) externalShell(host, { src: bilibiliEmbed(video.bvid, 0), title: video.title || '', note: 'B 站源' });
+    if (video.url && String(video.source || '').toLowerCase() !== 'bilibili') mountPlayer(host, { src: video.url, poster: video.cover || '', title: video.title || '' });
+    else if (video.bvid) externalShell(host, { src: bilibiliEmbed(video.bvid, 0), title: video.title || '', note: 'B 站源' });
     else if (ytId) mountYouTube(host, { videoId: ytId, title: video.title });
     else if (video.url) mountPlayer(host, { src: video.url, poster: video.cover || '', title: video.title || '' });
   }
@@ -138,7 +139,8 @@ export async function videoPage(root, context) {
     </div>`;
     return;
   }
-  const isBili = String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid);
+  const hasDirect = Boolean(video.url) && String(video.source || '').toLowerCase() !== 'bilibili';
+  const isBili = !hasDirect && (String(video.source || '').toLowerCase() === 'bilibili' || Boolean(video.bvid));
   const biliLive = video.live === true ? biliLiveEmbed(video) : '';
   const playerUrl = `/infinityvideo/video/player/${encodeURIComponent(id)}`;
   const related = list.filter((item) => item.id !== id).slice(0, 10);
