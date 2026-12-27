@@ -1,4 +1,4 @@
-import { esc } from './core.js';
+import { esc } from '../core.js';
 
 const MANIFEST_URL = '/api/video/manifest';
 
