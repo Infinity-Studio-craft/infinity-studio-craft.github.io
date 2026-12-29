@@ -433,12 +433,41 @@ export async function videoAuthor(root, context) {
       <span class="small faint" id="author-sub-count"></span>
     </header>
     ${groups.length ? `<div class="video-collection-block"><div class="small faint">合集</div><div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 12px">${groups.map((g) => `<a class="watch-collection-item${g === selected ? " active" : ""}" href="/infinityvideo/author/${encodeURIComponent(authorId)}?c=${encodeURIComponent(g)}">${esc(g)} · ${mine.filter((item) => item.collection === g).length}</a>`).join("")}</div></div>` : ""}
-    <div class="video-grid">${shown.length ? shown.map((video) => `<a class="video-tile" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
-      <div class="video-tile-frame">${video.bvid ? `<iframe src="https://player.bilibili.com/player.html?bvid=${encodeURIComponent(video.bvid)}&autoplay=0&danmaku=0" scrolling="no" frameborder="0"></iframe>` : '<span class="video-tile-play">▶</span>'}</div>
-      <div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
-      <div class="small faint">${video.views ? video.views + ' 次观看' : ''}</div>
-    </a>`).join('') : '<div class="small faint">这个作者还没有视频</div>'}</div>
+    <div class="row" style="gap:8px;margin:6px 0 10px">
+      <button class="video-tab active" data-author-order="new">最新投稿</button>
+      <button class="video-tab" data-author-order="views">最多播放</button>
+      ${groups.length ? `<span class="small faint" style="align-self:center">合集 ${groups.length} 个 · 视屏 ${mine.length} 个</span>` : ""}
+    </div>
+    <div id="author-grid" class="video-grid"></div>
   </div>`;
+  const authorGrid = root.querySelector('#author-grid');
+  const paintAuthorGrid = (order) => {
+    const items = shown.slice().sort((a, b) => (order === 'views'
+      ? (Number(b.views) || 0) - (Number(a.views) || 0)
+      : (Number(b.at) || 0) - (Number(a.at) || 0)));
+    if (!items.length) { authorGrid.innerHTML = '<div class="small faint">这个作者还没有视频</div>'; return; }
+    authorGrid.innerHTML = items.map((video) => {
+      const cover = video.cover ? (String(video.cover).startsWith('http') ? video.cover : 'https://i0.hdslb.com/bfs/archive/' + video.cover) : '';
+      const duration = formatDuration(video.duration);
+      return `<a class="video-tile yt-card" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+        <div class="video-tile-frame">${cover ? `<img class="video-tile-cover" alt="" src="${esc(cover)}" onerror="this.style.display='none'">` : '<span class="video-tile-play">▶</span>'}
+          ${duration ? `<span class="video-tile-duration">${esc(duration)}</span>` : ''}
+          ${video.live === true ? '<span class="video-live-badge">LIVE</span>' : ''}</div>
+        <div class="video-tile-row"><span class="video-tile-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
+          <div class="video-tile-body"><div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
+            <div class="small faint">${video.views ? video.views + ' 次观看' : '尚无观看'}${video.at ? ' · ' + esc(timeAgo(video.at)) : ''}</div>
+            ${video.collection ? `<div class="small faint">合集 · ${esc(video.collection)}</div>` : ''}</div></div>
+      </a>`;
+    }).join('');
+  };
+  paintAuthorGrid('new');
+  root.querySelectorAll('[data-author-order]').forEach((button) => {
+    button.addEventListener('click', () => {
+      root.querySelectorAll('[data-author-order]').forEach((item) => item.classList.remove('active'));
+      button.classList.add('active');
+      paintAuthorGrid(button.dataset.authorOrder);
+    });
+  });
   const subState = { on: localStorage.getItem('infinity.video.sub.' + authorId) === '1' };
   const sub = root.querySelector('#author-sub');
   if (sub) {
