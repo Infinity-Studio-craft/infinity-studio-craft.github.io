@@ -1,6 +1,6 @@
 // 站内右键菜单：默认接管右键，Shift 保留浏览器菜单，Alt/Ctrl 直接翻到第二/第三页。
 
-import { getAppearance, saveAppearance, toast, navigate } from './core.js';
+import { getAppearance, saveAppearance, toast, navigate, modal } from './core.js';
 
 const PAGES = [
   [
@@ -187,7 +187,26 @@ function regionMenu(event) {
       title: `对话 · ${title.slice(0, 16)}`,
       items: [
         { label: '打开这个对话', act: () => chatItem.click() },
-        { label: '重命名', act: async () => { const next = window.prompt('新的对话名称', title); if (!next) return; chatItem.querySelector('.title').textContent = next.slice(0, 60); const store = JSON.parse(localStorage.getItem('infinity.chat.titles') || '{}'); store[id] = next.slice(0, 60); localStorage.setItem('infinity.chat.titles', JSON.stringify(store)); toast('已重命名', 'ok'); } },
+        { label: '重命名', act: async () => {
+          modal({
+            title: '重命名对话',
+            body: '<label class="field"><span>新的对话名称</span><input id="chat-rename-input" maxlength="60" value="' + String(title).replace(/"/g, '&quot;') + '"></label>',
+            actions: [
+              { label: '保存', kind: 'primary', onClick: async () => {
+                const input = document.getElementById('chat-rename-input');
+                const next = input ? input.value.trim() : '';
+                if (!next) return false;
+                chatItem.querySelector('.title').textContent = next.slice(0, 60);
+                const store = JSON.parse(localStorage.getItem('infinity.chat.titles') || '{}');
+                store[id] = next.slice(0, 60);
+                localStorage.setItem('infinity.chat.titles', JSON.stringify(store));
+                toast('已重命名', 'ok');
+                return true;
+              } },
+              { label: '取消', kind: 'ghost' },
+            ],
+          });
+        } },
         { label: pinned ? '取消置顶' : '置顶', act: () => { const list = JSON.parse(localStorage.getItem('infinity.chat.pins') || '[]'); const next = pinned ? list.filter((item) => item !== id) : [...list, id]; localStorage.setItem('infinity.chat.pins', JSON.stringify(next)); chatItem.dataset.pinned = pinned ? '0' : '1'; chatItem.style.order = pinned ? '' : '-1'; toast(pinned ? '已取消置顶' : '已置顶', 'ok'); } },
         { label: '复制分享链接', act: () => copy(`${location.origin}/ai/chat?id=${id}`) },
         { label: '导出对话为 Markdown', act: async () => { const result = await fetch(`/api/chat/export?id=${id}`).then((r) => r.text()).catch(() => ''); const blob = new Blob([result || '导出失败'], { type: 'text/markdown' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${title.slice(0, 20)}.md`; a.click(); } },

@@ -386,6 +386,18 @@ async function paintIMessage(host) {
 async function paintVideo(host) {
   host.innerHTML = `<div class="console-head"><div><h2>InfinityVideo</h2><p>发布、播放与统计。视频地址可以是任意可直链的 https 地址。</p></div>
     <div class="row"><input id="vd-search" placeholder="搜索标题" style="max-width:180px"><button class="btn sm" id="vd-sync">同步清单</button><button class="btn primary sm" id="vd-new">发布视频</button></div></div>
+    <div class="card stack vd-publish" id="vd-publish" hidden>
+      <div class="row"><strong>发布视频</strong><span class="spacer"></span><button class="btn sm ghost" id="vd-publish-close">收起</button></div>
+      <div class="grid cols-2" style="gap:10px">
+        <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
+        <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option><option value="youtube">YouTube（链接）</option></select></label>
+        <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 、BV1xx411c7mD 或 youtube.com/watch?v=…"></label>
+        <label class="field"><span>类型</span><select name="live"><option value="0">普通视频</option><option value="1">正在直播</option></select></label>
+        <label class="field"><span>合集名称（可选）</span><input name="collection" maxlength="40" placeholder="例如：从零搭建门户"></label>
+        <label class="field"><span>多分页（可选）</span><textarea name="pages" rows="3" placeholder="每行一个分页：标题 | 地址或 BV 号"></textarea></label>
+      </div>
+      <div class="row"><button class="btn primary" id="vd-publish-submit">发布</button><button class="btn ghost" id="vd-publish-cancel">取消</button><span class="small faint" id="vd-publish-msg"></span></div>
+    </div>
     <div class="chunk-grid wide" id="vd-grid"></div>`;
   const grid = host.querySelector('#vd-grid');
   let query = '';
@@ -480,52 +492,61 @@ async function paintVideo(host) {
   const syncBtn = host.querySelector('#vd-sync');
   if (syncBtn) syncBtn.addEventListener('click', async () => { await busy(syncBtn, () => syncManifest(false)); });
 
-  host.querySelector('#vd-new').addEventListener('click', () => {
-    modal({
-      title: '发布视频',
-      body: `<div class="stack" style="gap:10px">
-        <label class="field"><span>标题</span><input name="title" maxlength="80"></label>
-        <label class="field"><span>来源</span><select name="source"><option value="url">直链地址</option><option value="bilibili">B 站（BV 号）</option><option value="youtube">YouTube（链接）</option></select></label>
-        <label class="field"><span>视频地址</span><input name="url" placeholder="https://… 、BV1xx411c7mD 或 youtube.com/watch?v=…"></label>
-        <label class="field"><span>类型</span><select name="live"><option value="0">普通视频</option><option value="1">正在直播</option></select></label>
-        <label class="field"><span>合集名称（可选）</span><input name="collection" maxlength="40" placeholder="例如：从零搭建门户"></label>
-        <label class="field"><span>多分页（可选）</span><textarea name="pages" rows="3" placeholder="每行一个分页：标题 | 地址或 BV 号"></textarea></label>
-      </div>`,
-      actions: [
-        { label: '发布', kind: 'primary', onClick: async () => {
-          const title = (document.querySelector('[name=title]') || {}).value || '';
-          const raw = ((document.querySelector('[name=url]') || {}).value || '').trim();
-          const source = (document.querySelector('[name=source]') || {}).value || 'url';
-          let url = raw;
-          let bvid = '';
-          if (source === 'bilibili') {
-            const match = raw.match(/BV[0-9A-Za-z]{8,12}/);
-            if (!match) { toast('请填写 BV 号，例如 BV1xx411c7mD', 'bad'); return false; }
-            bvid = match[0];
-            url = 'https://www.bilibili.com/video/' + bvid;
-          } else if (!/^https?:\/\//i.test(raw)) {
-            toast('直链需要以 http(s):// 开头', 'bad');
-            return false;
-          }
-          const live = ((document.querySelector('[name=live]') || {}).value || '0') === '1';
-          const collection = ((document.querySelector('[name=collection]') || {}).value || '').trim();
-          const pages = ((document.querySelector('[name=pages]') || {}).value || '').split('\n').map((line) => {
-            const [pageTitle, pageUrl] = line.split('|').map((part) => (part || '').trim());
-            if (!pageTitle && !pageUrl) return null;
-            const bvMatch = String(pageUrl || '').match(/BV[0-9A-Za-z]{8,12}/);
-            return bvMatch ? { title: pageTitle, bvid: bvMatch[0], url: 'https://www.bilibili.com/video/' + bvMatch[0] } : { title: pageTitle, url: pageUrl };
-          }).filter(Boolean);
-          const youtubeWatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
-          const finalSource = youtubeWatch ? 'youtube' : source;
-          const result = await api('/api/video/create', { method: 'POST', body: { title, url, source: finalSource, bvid, collection, pages, live } });
-          if (!result.ok) { toast('发布失败', 'bad'); return false; }
-          paint();
-          if (typeof syncManifest === "function") syncManifest(true);
-          return true;
-        } },
-        { label: '取消', kind: 'ghost' },
-      ],
+  const publishPanel = host.querySelector('#vd-publish');
+  const publishMsg = host.querySelector('#vd-publish-msg');
+  const openPublish = (open) => {
+    publishPanel.hidden = !open;
+    if (open) {
+      publishPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const titleInput = publishPanel.querySelector('[name=title]');
+      if (titleInput) titleInput.focus();
+    }
+  };
+  host.querySelector('#vd-new').addEventListener('click', () => openPublish(true));
+  host.querySelector('#vd-publish-close').addEventListener('click', () => openPublish(false));
+  host.querySelector('#vd-publish-cancel').addEventListener('click', () => openPublish(false));
+
+  host.querySelector('#vd-publish-submit').addEventListener('click', async () => {
+    const field = (name) => (publishPanel.querySelector('[name=' + name + ']') || {}).value || '';
+    const title = field('title').trim();
+    const raw = field('url').trim();
+    const source = field('source') || 'url';
+    let url = raw;
+    let bvid = '';
+    if (source === 'bilibili') {
+      const match = raw.match(/BV[0-9A-Za-z]{8,12}/);
+      if (!match) { publishMsg.textContent = '请填写 BV 号，例如 BV1xx411c7mD'; return; }
+      bvid = match[0];
+      url = 'https://www.bilibili.com/video/' + bvid;
+    } else if (!/^https?:\/\//i.test(raw)) {
+      publishMsg.textContent = '直链需要以 http(s):// 开头';
+      return;
+    }
+    if (!title) { publishMsg.textContent = '请填写标题'; return; }
+    const live = field('live') === '1';
+    const collection = field('collection').trim();
+    const pages = field('pages').split('\n').map((line) => {
+      const [pageTitle, pageUrl] = line.split('|').map((part) => (part || '').trim());
+      if (!pageTitle && !pageUrl) return null;
+      const bvMatch = String(pageUrl || '').match(/BV[0-9A-Za-z]{8,12}/);
+      return bvMatch ? { title: pageTitle, bvid: bvMatch[0], url: 'https://www.bilibili.com/video/' + bvMatch[0] } : { title: pageTitle, url: pageUrl };
+    }).filter(Boolean);
+    const youtubeWatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+    const finalSource = youtubeWatch ? 'youtube' : source;
+    publishMsg.textContent = '正在发布…';
+    const result = await api('/api/video/create', { method: 'POST', body: { title, url, source: finalSource, bvid, collection, pages, live } });
+    if (!result || !result.ok) {
+      publishMsg.textContent = (result && result.data && result.data.message) || '发布失败';
+      return;
+    }
+    publishMsg.textContent = '已发布';
+    ['title', 'url', 'collection', 'pages'].forEach((name) => {
+      const node = publishPanel.querySelector('[name=' + name + ']');
+      if (node) node.value = '';
     });
+    openPublish(false);
+    paint();
+    if (typeof syncManifest === "function") syncManifest(true);
   });
 
   paint();
