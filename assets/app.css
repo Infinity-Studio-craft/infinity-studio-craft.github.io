@@ -3240,3 +3240,8 @@ html[data-perf="hidden"] *, html[data-perf="hidden"] *::before, html[data-perf="
 .avatar.small { width: 24px; height: 24px; font-size: 11px; }
 .nav-right { position: relative; }
 button.user-chip { border: 0; background: transparent; cursor: pointer; font: inherit; }
+
+/* 稍后再看 / 收藏 独立胶囊按钮 */
+.pill-standalone { background: var(--layer-2); border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; padding: 5px 12px; }
+.pill-standalone.active { color: var(--accent); border-color: var(--accent-border, var(--line)); background: var(--accent-soft); font-weight: 600; }
+.watch-actions { flex-wrap: wrap; }

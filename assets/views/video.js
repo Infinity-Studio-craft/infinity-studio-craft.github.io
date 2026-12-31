@@ -68,8 +68,29 @@ function videoTabbar(active) {
     ['collections', '/infinityvideo/collections', '合集'],
     ['history', '/infinityvideo/history', '历史'],
     ['search', '/infinityvideo/search', '搜索'],
+    ['later', '/infinityvideo/watchlater', '稍后再看'],
+    ['fav', '/infinityvideo/favorites', '收藏'],
+    ['channel', '/infinityvideo/channel', '分区'],
   ];
   return '<nav class="video-tabbar">' + tabs.map(([key, href, label]) => `<a class="video-tab${active === key ? ' active' : ''}" href="${href}">${label}</a>`).join('') + '</nav>';
+}
+
+function readLocalList(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function toggleLocalList(key, id) {
+  const list = readLocalList(key);
+  const index = list.indexOf(id);
+  if (index >= 0) list.splice(index, 1);
+  else list.unshift(id);
+  localStorage.setItem(key, JSON.stringify(list.slice(0, 100)));
+  return index < 0;
 }
 
 function formatDuration(seconds) {
@@ -166,6 +187,8 @@ export async function videoPage(root, context) {
               <button class="pill-btn" id="watch-like" aria-label="赞">👍 <span id="like-count">0</span></button>
               <button class="pill-btn" id="watch-dislike" aria-label="踩">👎</button>
             </div>
+            <button class="pill-btn pill-standalone" id="watch-later" aria-label="稍后再看">⏱ 稍后再看</button>
+            <button class="pill-btn pill-standalone" id="watch-fav" aria-label="收藏">★ 收藏</button>
             <button class="btn sm" id="copy-link">分享</button>
             <a class="btn sm ghost" href="${esc(playerUrl)}" target="_blank" rel="noreferrer">独立播放器</a>
             ${isBili ? `<a class="btn sm ghost" href="https://www.bilibili.com/video/${esc(video.bvid)}" target="_blank" rel="noreferrer">在 B 站打开</a>` : ''}
@@ -311,6 +334,22 @@ export async function videoPage(root, context) {
   pushHistory(id);
   reportView(id);
   document.title = `${video.title || 'InfinityVideo'} · Infinity.Inc`;
+  const bindList = (key, buttonId, label) => {
+    const button = root.querySelector(buttonId);
+    if (!button) return;
+    const apply = (on) => {
+      button.classList.toggle('active', on);
+      button.textContent = (label === '稍后再看' ? '⏱ ' : '★ ') + label + (on ? ' · 已加入' : '');
+    };
+    apply(readLocalList(key).includes(id));
+    button.addEventListener('click', () => {
+      const on = toggleLocalList(key, id);
+      apply(on);
+      toast(on ? '已加入' + label : '已从' + label + '移除', 'ok');
+    });
+  };
+  bindList('infinity.video.later', '#watch-later', '稍后再看');
+  bindList('infinity.video.fav', '#watch-fav', '收藏');
   const copy = root.querySelector('#copy-link');
   if (copy) {
     copy.addEventListener('click', () => {
@@ -571,4 +610,81 @@ export async function videoHistory(root) {
     <div class="video-tile-row"><span class="video-tile-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
       <div class="video-tile-body"><div class="video-tile-title">${esc(video.title || '未命名视频')}</div><div class="small faint">${esc(video.author || '')}</div></div></div>
   </a>`).join('');
+}
+
+
+function listPageShell(tab, title, lead) {
+  return `<div class="video-home">
+    ${videoTabbar(tab)}
+    <header class="video-home-head"><div><div class="eyebrow">InfinityVideo</div><h1>${esc(title)}</h1><p class="small muted">${esc(lead)}</p></div></header>
+    <div id="list-grid" class="video-grid"><div class="small faint">正在读取…</div></div>
+  </div>`;
+}
+
+function paintCards(items) {
+  return items.map((video) => {
+    const cover = video.cover ? (String(video.cover).startsWith('http') ? video.cover : 'https://i0.hdslb.com/bfs/archive/' + video.cover) : '';
+    const duration = formatDuration(video.duration);
+    return `<a class="video-tile yt-card" href="/infinityvideo/video/${encodeURIComponent(video.id)}">
+      <div class="video-tile-frame">${cover ? `<img class="video-tile-cover" alt="" src="${esc(cover)}" onerror="this.style.display='none'">` : '<span class="video-tile-play">▶</span>'}
+        ${duration ? `<span class="video-tile-duration">${esc(duration)}</span>` : ''}</div>
+      <div class="video-tile-row"><span class="video-tile-avatar">${esc((video.author || 'I').slice(0, 1).toUpperCase())}</span>
+        <div class="video-tile-body"><div class="video-tile-title">${esc(video.title || '未命名视频')}</div>
+          <div class="small faint">${esc(video.author || '')}</div></div></div>
+    </a>`;
+  }).join('');
+}
+
+async function renderListPage(root, tab, title, lead, storageKey) {
+  root.innerHTML = listPageShell(tab, title, lead);
+  document.title = title + ' · InfinityVideo';
+  const host = root.querySelector('#list-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  const ids = readLocalList(storageKey);
+  const items = ids.map((id) => list.find((item) => item && item.id === id)).filter(Boolean);
+  if (!items.length) {
+    host.innerHTML = '<div class="card stack vd-empty"><strong>列表是空的</strong><div class="small faint">在观看页点「' + esc(title) + '」即可把视频收进来。</div></div>';
+    return;
+  }
+  host.innerHTML = paintCards(items);
+}
+
+export async function videoWatchLater(root) {
+  document.body.dataset.shell = 'video';
+  await renderListPage(root, 'later', '稍后再看', '点观看页的「稍后再看」加入，最多保存 100 条。', 'infinity.video.later');
+}
+
+export async function videoFavorites(root) {
+  document.body.dataset.shell = 'video';
+  await renderListPage(root, 'fav', '收藏', '点观看页的「收藏」加入，最多保存 100 条。', 'infinity.video.fav');
+}
+
+export async function videoChannels(root) {
+  document.body.dataset.shell = 'video';
+  root.innerHTML = `<div class="video-home">
+    ${videoTabbar('channel')}
+    <header class="video-home-head"><div><div class="eyebrow">InfinityVideo</div><h1>分区</h1><p class="small muted">按分区查看视频。</p></div></header>
+    <div id="channel-tabs" class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
+    <div id="channel-grid" class="video-grid"><div class="small faint">正在读取分区…</div></div>
+  </div>`;
+  document.title = '分区 · InfinityVideo';
+  const tabsHost = root.querySelector('#channel-tabs');
+  const grid = root.querySelector('#channel-grid');
+  const manifest = await loadManifest();
+  const list = (manifest && (manifest.videos || manifest.items)) || [];
+  if (!list.length) {
+    grid.innerHTML = '<div class="card stack vd-empty"><strong>还没有视频</strong><div class="small faint">有视频后这里会按分区归类。</div></div>';
+    return;
+  }
+  const categoryOf = (item) => String(item.category || (item.source === 'bilibili' || item.bvid ? 'B 站' : item.source === 'youtube' ? 'YouTube' : '直链'));
+  const names = Array.from(new Set(list.map(categoryOf)));
+  const render = (name) => {
+    tabsHost.innerHTML = names.map((item) => `<button class="video-tab${item === name ? ' active' : ''}" data-channel="${esc(item)}">${esc(item)} · ${list.filter((video) => categoryOf(video) === item).length}</button>`).join('');
+    grid.innerHTML = paintCards(list.filter((video) => categoryOf(video) === name));
+    tabsHost.querySelectorAll('[data-channel]').forEach((button) => {
+      button.addEventListener('click', () => render(button.dataset.channel));
+    });
+  };
+  render(names[0]);
 }

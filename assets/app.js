@@ -12,7 +12,7 @@ import { arcHome, arcDocs, arcSubscribe, arcPay, arcFinish, arcConsole, arcConso
 import { chatView } from './views/chat.js';
 import { servicesView } from './views/services.js';
 import { socialHome } from './views/social.js';
-import { videoHome, videoPage, videoPlayer, videoAuthor, videoLive, videoCollections, videoHistory } from './views/video.js';
+import { videoHome, videoPage, videoPlayer, videoAuthor, videoLive, videoCollections, videoHistory, videoWatchLater, videoFavorites, videoChannels } from './views/video.js';
 import { videoRanking, videoSearch } from './views/video-more.js';
 import { oauthConsent, oauthDemo } from './views/oauthapp.js';
 import { installContextMenu } from './contextmenu.js';
@@ -84,6 +84,9 @@ export function registerRoutes() {
   route('/infinityvideo/ranking', videoRanking);
   route('/infinityvideo/search', videoSearch);
   route('/infinityvideo/history', videoHistory);
+  route('/infinityvideo/watchlater', videoWatchLater);
+  route('/infinityvideo/favorites', videoFavorites);
+  route('/infinityvideo/channel', videoChannels);
   route('/infinityvideo/author/:id', videoAuthor);
   route('/infinityvideo/video/:id', videoPage);
   route('/services/:tab', servicesView);
