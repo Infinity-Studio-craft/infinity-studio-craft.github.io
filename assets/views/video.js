@@ -191,7 +191,7 @@ export async function videoPage(root, context) {
     ${videoTabbar('')}
     <div class="watch-shell">
       <div class="watch-main">
-        <div class="video-stage">${embed}</div>
+        <div class="video-stage">${embed}<div class="danmaku-layer" id="danmaku-layer" aria-hidden="true"></div></div>
         <h1 class="watch-title">${video.live === true || video.type === 'live' ? '<span class="watch-live-badge">LIVE</span> ' : ''}${esc(video.title || '未命名视频')}</h1>
         <div class="watch-meta">
           ${authorId ? `<a class="watch-author" id="author-link" href="/infinityvideo/author/${encodeURIComponent(authorId)}">` : `<div class="watch-author">`}
@@ -216,6 +216,11 @@ export async function videoPage(root, context) {
         </div>
         ${Array.isArray(video.pages) && video.pages.length > 1 ? `<div class="watch-pages" id="watch-pages">${video.pages.map((page, index) => `<button class="watch-page ${index === 0 ? "active" : ""}" data-page="${index}">P${index + 1} ${esc(page.title || "")}</button>`).join("")}</div>` : ""}
         ${video.collection ? `<div class="watch-collection"><div class="small faint">合集 · ${esc(video.collection)}</div><div class="watch-collection-list">${list.filter((item) => item.collection === video.collection).map((item) => `<a class="watch-collection-item ${item.id === id ? "active" : ""}" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(item.title || "未命名")}</a>`).join("")}</div></div>` : ""}
+        <div class="danmaku-bar">
+          <label class="row" style="gap:6px"><input type="checkbox" id="danmaku-toggle" checked><span class="small">弹幕</span></label>
+          <input id="danmaku-input" maxlength="40" placeholder="发一条弹幕（对本设备可见）">
+          <button class="btn sm" id="danmaku-send">发送</button>
+        </div>
         <div class="watch-tabs" id="watch-tabs">
           <button class="active" data-tab="intro">简介</button>
           <button data-tab="comments">评论 <span id="comment-count">0</span></button>
@@ -259,6 +264,49 @@ export async function videoPage(root, context) {
     });
   } else if (watchSub) {
     watchSub.hidden = true;
+  }
+  const danmakuLayer = root.querySelector('#danmaku-layer');
+  const danmakuInput = root.querySelector('#danmaku-input');
+  const danmakuSend = root.querySelector('#danmaku-send');
+  const danmakuToggle = root.querySelector('#danmaku-toggle');
+  const danmakuKey = 'infinity.video.danmaku.' + id;
+  const readDanmaku = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(danmakuKey) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  };
+  const flyDanmaku = (text) => {
+    if (!danmakuLayer || !text) return;
+    const node = document.createElement('span');
+    node.className = 'danmaku-item';
+    node.textContent = String(text).slice(0, 40);
+    node.style.top = (8 + Math.random() * 68) + '%';
+    node.style.animationDuration = (7 + Math.random() * 4) + 's';
+    danmakuLayer.appendChild(node);
+    node.addEventListener('animationend', () => node.remove());
+  };
+  const pool = readDanmaku();
+  let danmakuTimer = window.setInterval(() => {
+    if (!danmakuToggle || !danmakuToggle.checked) return;
+    if (!pool.length) return;
+    flyDanmaku(pool[Math.floor(Math.random() * pool.length)].text);
+  }, 2600);
+  if (danmakuSend && danmakuInput) {
+    const send = () => {
+      const text = danmakuInput.value.trim();
+      if (!text) return;
+      pool.push({ text, at: Date.now() });
+      localStorage.setItem(danmakuKey, JSON.stringify(pool.slice(-200)));
+      flyDanmaku(text);
+      danmakuInput.value = '';
+    };
+    danmakuSend.addEventListener('click', send);
+    danmakuInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') send();
+    });
   }
   const tabHost = root.querySelector('#watch-tabs');
   const intro = root.querySelector('#watch-intro');
