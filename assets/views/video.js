@@ -93,6 +93,26 @@ function toggleLocalList(key, id) {
   return index < 0;
 }
 
+function readQueue() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('infinity.video.queue') || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(ids) {
+  localStorage.setItem('infinity.video.queue', JSON.stringify(ids.slice(0, 200)));
+}
+
+function nextInQueue(id) {
+  const queue = readQueue();
+  const index = queue.indexOf(id);
+  if (index < 0) return '';
+  return queue[index + 1] || '';
+}
+
 function formatDuration(seconds) {
   const value = Math.max(0, Math.floor(Number(seconds) || 0));
   if (!value) return '';
@@ -316,6 +336,27 @@ export async function videoPage(root, context) {
     else if (event.code === "KeyK") { if (player.paused) player.play(); else player.pause(); }
   };
   if (player) document.addEventListener("keydown", watchShortcuts);
+  if (player) {
+    const posKey = 'infinity.video.pos.' + id;
+    let lastSave = 0;
+    player.addEventListener('loadedmetadata', () => {
+      const saved = Number(localStorage.getItem(posKey) || 0);
+      if (saved > 5 && player.duration && saved < player.duration - 5) {
+        player.currentTime = saved;
+        toast('已从上次的 ' + formatDuration(saved) + ' 继续播放', 'ok');
+      }
+    });
+    player.addEventListener('timeupdate', () => {
+      if (Date.now() - lastSave < 4000) return;
+      lastSave = Date.now();
+      if (player.currentTime > 3) localStorage.setItem(posKey, String(Math.floor(player.currentTime)));
+    });
+    player.addEventListener('ended', () => {
+      localStorage.removeItem(posKey);
+      const nextId = nextInQueue(id);
+      if (nextId) navigate('/infinityvideo/video/' + encodeURIComponent(nextId));
+    });
+  }
   const likeBtn = root.querySelector('#watch-like');
   if (likeBtn) {
     const key = 'infinity.video.like.' + id;
@@ -507,6 +548,7 @@ export async function videoAuthor(root, context) {
       paintAuthorGrid(button.dataset.authorOrder);
     });
   });
+  document.title = name + ' · InfinityVideo';
   const subState = { on: localStorage.getItem('infinity.video.sub.' + authorId) === '1' };
   const sub = root.querySelector('#author-sub');
   if (sub) {
@@ -669,6 +711,12 @@ async function renderListPage(root, tab, title, lead, storageKey) {
       });
       const row = node.querySelector('.video-tile-row');
       (row || node).appendChild(remove);
+    });
+    const playAll = host.querySelector('#list-play');
+    if (playAll) playAll.addEventListener('click', () => {
+      const ids = items.map((item) => item.id);
+      writeQueue(ids);
+      if (ids[0]) navigate('/infinityvideo/video/' + encodeURIComponent(ids[0]));
     });
     const clear = host.querySelector('#list-clear');
     if (clear) clear.addEventListener('click', () => {
