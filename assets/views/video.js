@@ -641,13 +641,43 @@ async function renderListPage(root, tab, title, lead, storageKey) {
   const host = root.querySelector('#list-grid');
   const manifest = await loadManifest();
   const list = (manifest && (manifest.videos || manifest.items)) || [];
-  const ids = readLocalList(storageKey);
-  const items = ids.map((id) => list.find((item) => item && item.id === id)).filter(Boolean);
-  if (!items.length) {
-    host.innerHTML = '<div class="card stack vd-empty"><strong>列表是空的</strong><div class="small faint">在观看页点「' + esc(title) + '」即可把视频收进来。</div></div>';
-    return;
-  }
-  host.innerHTML = paintCards(items);
+  const paint = () => {
+    const ids = readLocalList(storageKey);
+    const items = ids.map((id) => list.find((item) => item && item.id === id)).filter(Boolean);
+    if (!items.length) {
+      host.innerHTML = '<div class="card stack vd-empty"><strong>列表是空的</strong><div class="small faint">在观看页点「' + esc(title) + '」即可把视频收进来。</div></div>';
+      return;
+    }
+    host.innerHTML = '<div class="row wrap list-actions" style="gap:8px;margin-bottom:10px">'
+      + '<span class="small faint" style="align-self:center">共 ' + items.length + ' 条</span>'
+      + '<span class="spacer"></span>'
+      + '<button class="btn sm ghost" id="list-clear">清空' + esc(title) + '</button>'
+      + '<button class="btn sm ghost" id="list-play">按顺序播放</button>'
+      + '</div><div class="video-grid" id="list-cards">' + paintCards(items) + '</div>';
+    const cardsHost = host.querySelector('#list-cards');
+    items.forEach((item) => {
+      const node = cardsHost.querySelector('[href="/infinityvideo/video/' + encodeURIComponent(item.id) + '"]');
+      if (!node || !node.parentElement) return;
+      const remove = document.createElement('button');
+      remove.className = 'btn sm ghost list-remove';
+      remove.textContent = '移除';
+      remove.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        localStorage.setItem(storageKey, JSON.stringify(readLocalList(storageKey).filter((id) => id !== item.id)));
+        paint();
+      });
+      const row = node.querySelector('.video-tile-row');
+      (row || node).appendChild(remove);
+    });
+    const clear = host.querySelector('#list-clear');
+    if (clear) clear.addEventListener('click', () => {
+      localStorage.setItem(storageKey, '[]');
+      paint();
+      toast('已清空', 'ok');
+    });
+  };
+  paint();
 }
 
 export async function videoWatchLater(root) {

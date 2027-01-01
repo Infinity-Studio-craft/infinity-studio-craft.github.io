@@ -3251,3 +3251,8 @@ button.user-chip { border: 0; background: transparent; cursor: pointer; font: in
 .mail-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .unread-divider { color: var(--accent); font-weight: 600; }
 .mail-tag { margin-left: 8px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--layer-2); color: var(--text-2); border: 1px solid var(--line); vertical-align: 1px; }
+
+/* 列表页批量操作 */
+.list-actions { align-items: center; }
+.list-remove { margin-left: auto; flex: 0 0 auto; align-self: center; }
+.video-tile-row { align-items: flex-start; }
