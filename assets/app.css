@@ -3245,3 +3245,9 @@ button.user-chip { border: 0; background: transparent; cursor: pointer; font: in
 .pill-standalone { background: var(--layer-2); border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; padding: 5px 12px; }
 .pill-standalone.active { color: var(--accent); border-color: var(--accent-border, var(--line)); background: var(--accent-soft); font-weight: 600; }
 .watch-actions { flex-wrap: wrap; }
+
+/* 邮件：未读分隔线与自动分类标签 */
+.mail-divider { display: flex; align-items: center; gap: 8px; padding: 6px 2px; font-size: 11.5px; letter-spacing: .04em; color: var(--text-2); }
+.mail-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.unread-divider { color: var(--accent); font-weight: 600; }
+.mail-tag { margin-left: 8px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--layer-2); color: var(--text-2); border: 1px solid var(--line); vertical-align: 1px; }

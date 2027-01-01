@@ -161,11 +161,19 @@ export async function mailApp(root, context) {
       if (writeBtn) writeBtn.addEventListener('click', () => root.querySelector('#compose')?.click());
       return;
     }
-    listHost.innerHTML = items.map((item) => `<div class="mail-item ${state.selected === item.id ? 'active' : ''} ${item.unread ? 'unread' : ''}" data-id="${esc(item.id)}">
+    const unreadItems = items.filter((item) => item.unread);
+    const readItems = items.filter((item) => !item.unread);
+    const card = (item) => `<div class="mail-item ${state.selected === item.id ? 'active' : ''} ${item.unread ? 'unread' : ''}" data-id="${esc(item.id)}">
       <div class="top"><span class="from">${item.starred ? '★ ' : ''}${esc(item.from.name)}</span><span class="date">${esc(fmtDate(item.date))}</span></div>
-      <div class="subject">${item.unread ? '<span class="dot"></span> ' : ''}${esc(item.subject)}</div>
+      <div class="subject">${item.unread ? '<span class="dot"></span> ' : ''}${esc(item.subject)}${mailCategory(item) ? `<span class="mail-tag">${esc(mailCategory(item))}</span>` : ''}</div>
       <div class="preview">${item.attachments && item.attachments.length ? '📎 ' : ''}${esc(item.preview)}</div>
-    </div>`).join('');
+    </div>`;
+    listHost.innerHTML = [
+      unreadItems.length ? `<div class="mail-divider unread-divider">未读 · ${unreadItems.length}</div>` : '',
+      unreadItems.map(card).join(''),
+      unreadItems.length && readItems.length ? `<div class="mail-divider read-divider">以下为已读 · ${readItems.length}</div>` : '',
+      readItems.map(card).join(''),
+    ].join('');
     listHost.querySelectorAll('.mail-item').forEach((node) => {
       node.addEventListener('click', () => openThread(node.dataset.id));
     });
@@ -540,6 +548,19 @@ export async function mailApp(root, context) {
 }
 
 /* -------------------------------------------------------------- 发信设置 */
+
+function mailCategory(item) {
+  if (!item) return '';
+  if (Array.isArray(item.labels) && item.labels.length) return String(item.labels[0]).slice(0, 8);
+  const address = String((item.from && item.from.email) || '').toLowerCase();
+  const domain = address.split('@')[1] || '';
+  if (!domain) return '';
+  if (/(noreply|no-reply|notification|notify|newsletter|mailer)/.test(address)) return '通知';
+  if (/(github|gitlab|gitee|atlassian|jira)/.test(domain)) return '开发';
+  if (/(bilibili|youtube|twitter|x\.com|facebook|instagram|weibo|douyin)/.test(domain)) return '社交';
+  if (/(bank|alipay|paypal|stripe|tenpay)/.test(domain)) return '账单';
+  return '外部';
+}
 
 async function paintOutlookCard(root) {
   const stateHost = root.querySelector('#outlook-state');
