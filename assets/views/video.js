@@ -289,6 +289,20 @@ export async function videoPage(root, context) {
     node.addEventListener('animationend', () => node.remove());
   };
   const pool = readDanmaku();
+  const fetchDanmaku = () => {
+    fetch('/api/video/' + encodeURIComponent(id) + '/danmaku').then((response) => response.json()).then((data) => {
+      const items = (data && data.items) || [];
+      const seen = new Set(pool.map((item) => item.text + item.at));
+      for (const item of items) {
+        const key = item.text + item.at;
+        if (seen.has(key)) continue;
+        pool.push(item);
+        seen.add(key);
+      }
+      if (items.length) localStorage.setItem(danmakuKey, JSON.stringify(pool.slice(-200)));
+    }).catch(() => {});
+  };
+  fetchDanmaku();
   let danmakuTimer = window.setInterval(() => {
     if (!danmakuToggle || !danmakuToggle.checked) return;
     if (!pool.length) return;
@@ -300,6 +314,7 @@ export async function videoPage(root, context) {
       if (!text) return;
       pool.push({ text, at: Date.now() });
       localStorage.setItem(danmakuKey, JSON.stringify(pool.slice(-200)));
+      fetch('/api/video/' + encodeURIComponent(id) + '/danmaku', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => {});
       flyDanmaku(text);
       danmakuInput.value = '';
     };
@@ -331,13 +346,40 @@ export async function videoPage(root, context) {
   const readComments = () => {
     try { return JSON.parse(localStorage.getItem(commentKey) || '[]'); } catch { return []; }
   };
+  const likeKey = 'infinity.video.commentLikes.' + id;
+  const readLikes = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(likeKey) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  };
   const paintComments = () => {
     const items = readComments();
+    const likes = readLikes();
     if (commentCount) commentCount.textContent = String(items.length);
     if (!commentList) return;
     commentList.innerHTML = items.length
-      ? items.map((item) => `<div class="watch-comment"><span class="im-avatar sm">${esc(String(item.by || '我').slice(0, 1).toUpperCase())}</span><div><div class="small faint">${esc(item.by || '我')} · ${esc(new Date(item.at).toLocaleString('zh-CN'))}</div><div class="small">${esc(item.text)}</div></div></div>`).join('')
+      ? items.map((item, index) => `<div class="watch-comment" data-index="${index}">
+        <span class="im-avatar sm">${esc(String(item.by || '我').slice(0, 1).toUpperCase())}</span>
+        <div style="flex:1;min-width:0">
+          <div class="small faint">${esc(item.by || '我')} · ${esc(new Date(item.at).toLocaleString('zh-CN'))}</div>
+          <div class="small">${esc(item.text)}</div>
+          <div class="comment-actions"><button class="comment-like${likes[index] ? ' active' : ''}" data-like="${index}">♥ ${likes[index] ? 1 : 0}</button></div>
+        </div>
+      </div>`).join('')
       : '<div class="small faint">还没有评论，来说两句。</div>';
+    commentList.querySelectorAll('[data-like]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.like;
+        const next = !readLikes()[key];
+        const store = readLikes();
+        if (next) store[key] = 1; else delete store[key];
+        localStorage.setItem(likeKey, JSON.stringify(store));
+        paintComments();
+      });
+    });
   };
   if (tabHost) {
     tabHost.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => {

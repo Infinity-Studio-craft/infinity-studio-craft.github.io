@@ -3264,3 +3264,9 @@ button.user-chip { border: 0; background: transparent; cursor: pointer; font: in
 .danmaku-bar { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
 .danmaku-bar input[type=text], .danmaku-bar #danmaku-input { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--layer-2); color: var(--text); font-size: 13px; }
 .video-stage { position: relative; }
+
+/* 评论点赞 */
+.comment-actions { margin-top: 4px; }
+.comment-like { border: 0; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; padding: 0; }
+.comment-like:hover { color: var(--accent); }
+.comment-like.active { color: var(--accent); font-weight: 600; }

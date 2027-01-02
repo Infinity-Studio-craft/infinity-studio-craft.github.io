@@ -3212,6 +3212,24 @@ db.video.items.push(video);
     save();
     return ok({ subscribed: index < 0, count: list.length });
   }
+  const videoDanmaku = /^\/api\/video\/([A-Za-z0-9_]+)\/danmaku$/.exec(route);
+  if (videoDanmaku && method === 'GET') {
+    db.video = db.video || { items: [] };
+    db.video.danmaku = db.video.danmaku || {};
+    return ok({ items: db.video.danmaku[videoDanmaku[1]] || [] });
+  }
+  if (videoDanmaku && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const text = String(body.text || '').trim().slice(0, 40);
+    if (!text) return bad(422, 'EMPTY_DANMAKU', '弹幕不能为空');
+    db.video = db.video || { items: [] };
+    db.video.danmaku = db.video.danmaku || {};
+    const list = db.video.danmaku[videoDanmaku[1]] || [];
+    list.push({ text, by: user.display_name || user.username, at: Date.now() });
+    db.video.danmaku[videoDanmaku[1]] = list.slice(-200);
+    save();
+    return ok({ items: db.video.danmaku[videoDanmaku[1]] });
+  }
   const videoComment = /^\/api\/video\/([A-Za-z0-9_]+)\/comment$/.exec(route);
   if (videoComment && method === 'GET') {
     db.video = db.video || { items: [], comments: {} };
