@@ -383,18 +383,47 @@ export async function videoPage(root, context) {
     }).catch(() => {});
   };
   fetchDanmaku();
-  let danmakuTimer = window.setInterval(() => {
+  let dmTime = null;
+  const dmTimed = () => pool.some((item) => Number.isFinite(Number(item.t)));
+  let dmFlown = new Set();
+  let dmLastT = -1;
+  const flyDue = () => {
     if (!danmakuToggle || !danmakuToggle.checked) return;
-    if (!pool.length) return;
-    flyDanmaku(pool[Math.floor(Math.random() * pool.length)].text);
+    const t = Math.max(0, Number(dmTime()) || 0);
+    if (t < dmLastT - 1.2) dmFlown = new Set();
+    dmLastT = t;
+    pool.forEach((item, index) => {
+      const at = Number(item.t);
+      if (!Number.isFinite(at) || dmFlown.has(index)) return;
+      if (at <= t && t - at <= 1.5) {
+        dmFlown.add(index);
+        flyDanmaku(item.text);
+      }
+    });
+  };
+  const dmAligned = window.setInterval(() => {
+    if (!danmakuLayer.isConnected) { window.clearInterval(dmAligned); return; }
+    if (!dmTime || !dmTimed()) return;
+    flyDue();
+  }, 500);
+  let danmakuTimer = window.setInterval(() => {
+    if (!danmakuLayer.isConnected) { window.clearInterval(danmakuTimer); return; }
+    if (dmTime && dmTimed()) return;
+    if (!danmakuToggle || !danmakuToggle.checked) return;
+    const legacy = pool.filter((item) => !Number.isFinite(Number(item.t)));
+    if (!legacy.length) return;
+    flyDanmaku(legacy[Math.floor(Math.random() * legacy.length)].text);
   }, 2600);
   if (danmakuSend && danmakuInput) {
     const send = () => {
       const text = danmakuInput.value.trim();
       if (!text) return;
-      pool.push({ text, at: Date.now() });
+      const item = { text, at: Date.now() };
+      if (dmTime) item.t = Math.max(0, Math.round(Number(dmTime()) || 0));
+      pool.push(item);
       localStorage.setItem(danmakuKey, JSON.stringify(pool.slice(-200)));
-      fetch('/api/video/' + encodeURIComponent(id) + '/danmaku', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => {});
+      fetch('/api/video/' + encodeURIComponent(id) + '/danmaku', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, t: item.t }) }).catch(() => {});
+      dmFlown.add(pool.length - 1);
       flyDanmaku(text);
       danmakuInput.value = '';
     };
@@ -514,7 +543,14 @@ export async function videoPage(root, context) {
   const playerHost = root.querySelector("#watch-player-host");
   const ytId = fromYoutubeUrl(video);
   const player = playerHost && !isBili && !ytId ? mountPlayer(playerHost, { src: video.url, poster: video.cover || '', title: video.title }).video : null;
-  if (playerHost && ytId) mountYouTube(playerHost, { videoId: ytId, title: video.title });
+  if (player) dmTime = () => (Number(player.currentTime) || 0);
+  if (playerHost && ytId) {
+    mountYouTube(playerHost, { videoId: ytId, title: video.title }).then((mount) => {
+      dmTime = () => {
+        try { return Number(mount.player.getCurrentTime()) || 0; } catch { return 0; }
+      };
+    }).catch(() => {});
+  }
   if (playerHost && biliLive) externalShell(playerHost, { src: biliLive, title: video.title || '', note: 'B 站直播' });
   if (playerHost && !biliLive && isBili) externalShell(playerHost, { src: bilibiliEmbed(video.bvid, video.page), title: video.title || '', note: 'B 站源' });
   let shortcutHelp = null;
