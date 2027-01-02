@@ -3059,6 +3059,14 @@ main .field, main .form-row, main .setting-row { min-width: 0; }
 .watch-comment-form input { flex: 1; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--layer-2); color: var(--text); }
 .watch-comments { display: flex; flex-direction: column; gap: 10px; }
 .watch-comment { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; }
+.watch-comment .im-avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 11px; }
+.watch-replies { margin: 6px 0 0 32px; display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--line); padding-left: 10px; }
+.watch-comment-nested { grid-template-columns: 18px minmax(0, 1fr); }
+.watch-comment-nested .im-avatar { width: 18px; height: 18px; font-size: 9px; }
+.comment-reply-btn { border: 0; background: transparent; color: var(--text-3); font-size: 12px; cursor: pointer; padding: 0; }
+.comment-reply-btn:hover { color: var(--accent); }
+.comment-reply-row { display: flex; gap: 8px; margin-top: 6px; }
+.comment-reply-row input { flex: 1; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; background: var(--layer-2); color: var(--text); font-size: 12.5px; min-width: 0; }
 
 /* 全站响应式：手机 / 平板 / 桌面统一收敛 */
 @media (max-width: 1024px) {
@@ -3266,7 +3274,7 @@ button.user-chip { border: 0; background: transparent; cursor: pointer; font: in
 .video-stage { position: relative; }
 
 /* 评论点赞 */
-.comment-actions { margin-top: 4px; }
+.comment-actions { margin-top: 4px; display: flex; gap: 12px; align-items: center; }
 .comment-like { border: 0; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; padding: 0; }
 .comment-like:hover { color: var(--accent); }
 .comment-like.active { color: var(--accent); font-weight: 600; }

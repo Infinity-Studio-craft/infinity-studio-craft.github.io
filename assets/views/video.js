@@ -494,26 +494,87 @@ export async function videoPage(root, context) {
     const likes = readLikes();
     if (commentCount) commentCount.textContent = String(items.length);
     if (!commentList) return;
-    commentList.innerHTML = items.length
-      ? items.map((item, index) => `<div class="watch-comment" data-index="${index}">
-        <span class="im-avatar sm">${esc(String(item.by || '我').slice(0, 1).toUpperCase())}</span>
+    if (!items.length) {
+      commentList.innerHTML = '<div class="small faint">还没有评论，来说两句。</div>';
+      return;
+    }
+    const repliesBy = {};
+    const parents = [];
+    items.forEach((item, index) => {
+      if (item.replyTo != null) {
+        const key = String(item.replyTo);
+        (repliesBy[key] = repliesBy[key] || []).push({ item, index });
+      } else {
+        parents.push({ item, index });
+      }
+    });
+    const replyBox = (parentAt) => `
+      <div class="comment-reply-row" hidden data-reply-row="${parentAt}">
+        <input maxlength="200" placeholder="回复 @${esc(String((items.find((entry) => entry.at === parentAt) || {}).by || '楼主'))}">
+        <button class="btn sm" data-reply-send="${parentAt}">回复</button>
+      </div>`;
+    const commentNode = (entry, nested) => {
+      const { item, index } = entry;
+      return `<div class="watch-comment${nested ? ' watch-comment-nested' : ''}" data-index="${index}">
+        <span class="im-avatar ${nested ? 'xs' : 'sm'}">${esc(String(item.by || '我').slice(0, 1).toUpperCase())}</span>
         <div style="flex:1;min-width:0">
           <div class="small faint">${esc(item.by || '我')} · ${esc(new Date(item.at).toLocaleString('zh-CN'))}</div>
           <div class="small">${esc(item.text)}</div>
-          <div class="comment-actions"><button class="comment-like${likes[index] ? ' active' : ''}" data-like="${index}">♥ ${likes[index] ? 1 : 0}</button></div>
+          <div class="comment-actions">
+            <button class="comment-like${likes[index] ? ' active' : ''}" data-like="${index}">♥ ${likes[index] ? 1 : 0}</button>
+            ${nested ? '' : `<button class="comment-reply-btn" data-reply="${Number(item.at) || 0}">回复</button>`}
+          </div>
+          ${nested ? '' : replyBox(Number(item.at) || 0)}
         </div>
-      </div>`).join('')
-      : '<div class="small faint">还没有评论，来说两句。</div>';
-    commentList.querySelectorAll('[data-like]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const key = button.dataset.like;
-        const next = !readLikes()[key];
-        const store = readLikes();
-        if (next) store[key] = 1; else delete store[key];
-        localStorage.setItem(likeKey, JSON.stringify(store));
-        paintComments();
-      });
+      </div>`;
+    };
+    const matchedKeys = new Set(parents.map((parent) => String(Number(parent.item.at) || 0)));
+    const orphanReplies = [];
+    items.forEach((item, index) => {
+      if (item.replyTo != null && !matchedKeys.has(String(item.replyTo))) orphanReplies.push({ item, index });
     });
+    commentList.innerHTML = parents.map((parent) => {
+      const replies = (repliesBy[String(Number(parent.item.at) || 0)] || []);
+      return commentNode(parent, false) + (replies.length
+        ? `<div class="watch-replies">${replies.map((entry) => commentNode(entry, true)).join('')}</div>`
+        : '');
+    }).join('') + orphanReplies.map((entry) => commentNode(entry, false)).join('');
+    const bindReplyUi = () => {
+      commentList.querySelectorAll('[data-like]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const key = button.dataset.like;
+          const next = !readLikes()[key];
+          const store = readLikes();
+          if (next) store[key] = 1; else delete store[key];
+          localStorage.setItem(likeKey, JSON.stringify(store));
+          paintComments();
+        });
+      });
+      commentList.querySelectorAll('[data-reply]').forEach((button) => {
+        button.addEventListener('click', () => {
+          commentList.querySelectorAll('[data-reply-row]').forEach((row) => { row.hidden = row.dataset.replyRow !== button.dataset.reply; });
+          const row = commentList.querySelector('[data-reply-row="' + button.dataset.reply + '"]');
+          if (row) row.querySelector('input').focus();
+        });
+      });
+      commentList.querySelectorAll('[data-reply-send]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const parentAt = Number(button.dataset.replySend) || 0;
+          const row = commentList.querySelector('[data-reply-row="' + parentAt + '"]');
+          const input = row && row.querySelector('input');
+          const text = input ? input.value.trim() : '';
+          if (!text) return;
+          const store = readComments();
+          store.unshift({ text, by: '我', at: Date.now(), replyTo: parentAt });
+          localStorage.setItem(commentKey, JSON.stringify(store.slice(0, 100)));
+          fetch('/api/video/' + encodeURIComponent(id) + '/comment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, replyTo: parentAt }) }).catch(() => {});
+          if (input) input.value = '';
+          paintComments();
+          toast('回复已发布', 'ok');
+        });
+      });
+    };
+    bindReplyUi();
   };
   if (tabHost) {
     tabHost.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => {
