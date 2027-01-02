@@ -1347,6 +1347,13 @@ function readCard(body) {
   };
 }
 
+function relayText(payload) {
+  if (!payload) return '';
+  if (typeof payload.text === 'string' && payload.text) return payload.text;
+  const choice = payload.choices && payload.choices[0];
+  return (choice && choice.message && choice.message.content) || '';
+}
+
 function publicUser(user) {
   if (!user) return null;
   ensureBilling(user);
@@ -2934,7 +2941,8 @@ async function handle(method, pathname, search, body, headers = {}) {
           body: JSON.stringify({ model: model.id, messages: [{ role: 'user', content: prompt }], stream: false }),
         });
         const payload = await relayed.json().catch(() => null);
-        if (payload && payload.ok && payload.text) content = payload.text;
+        const relayedText = relayText(payload);
+        if (relayedText) content = relayedText;
       } catch { /* 中转不可用时回退本地引擎 */ }
       if (!content) {
         const reply = buildReply({ model, thinking: body.thinking || 'high', messages: [{ role: 'user', content: prompt }], user });

@@ -54,7 +54,7 @@ function paintSharedView(root, shared) {
       <header class="shared-head">
         <div>
           <h1>${esc(shared.title || '分享的对话')}</h1>
-          <p class="small faint">${esc(stamp.toLocaleString('zh-CN'))}${shared.model ? ` · ${esc(shared.model)}` : ''} · ${messages.length} 条消息 · 只读</p>
+          <p class="small faint">${esc(stamp.toLocaleString('zh-CN'))} · ${messages.length} 条消息 · 只读</p>
         </div>
         <div class="row">
           <button class="btn sm" id="shared-copy">复制全文</button>
@@ -258,7 +258,7 @@ export function chatView(root, context) {
           <textarea id="prompt" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
           <div class="composer-bar">
             <div class="composer-left">
-              <label class="composer-chip" title="模型"><span class="chip-dot"></span><select id="model"></select></label>
+              <label class="composer-chip" title="模型" hidden><span class="chip-dot"></span><select id="model"></select></label>
               <label class="composer-chip" title="思考强度"><select id="thinking"></select></label>
               <button type="button" class="composer-btn" id="params-toggle" title="参数">参数</button>
               <button type="button" class="composer-btn" id="follow-toggle" title="自动跟随输出">跟随</button>
@@ -421,7 +421,6 @@ export function chatView(root, context) {
     if (!usage) { dockUsage.innerHTML = '<div class="small faint">本轮暂无数据</div>'; return; }
     const rows = [
       ['credits', usage.credits],
-      ['模型', usage.model],
       ['推理强度', usage.thinking],
       ['输入 token', usage.prompt_tokens],
       ['输出 token', usage.completion_tokens],
@@ -540,7 +539,7 @@ export function chatView(root, context) {
         || 'InfinityAI 对话';
       const link = shareUrl(state.messages, {
         title: String(title).slice(0, 60),
-        model: root.querySelector('#model') ? root.querySelector('#model').value : '',
+        model: 'G1',
       });
       navigator.clipboard.writeText(link)
         .then(() => toast('分享链接已复制（含完整对话，任何设备可打开）', 'ok'))
@@ -652,7 +651,7 @@ export function chatView(root, context) {
       return Boolean(bubble.content);
     };
 
-    const model = String(root.querySelector('#model').value || '').trim() || 'Think-1';
+    const model = String('G1' || '').trim() || 'G1';
     const params = readParams();
     const history = state.messages
       .filter((item) => item !== bubble && item.content)
@@ -705,7 +704,7 @@ export function chatView(root, context) {
       api('/api/ai/record', {
         method: 'POST',
         body: {
-          model: (root.querySelector('#model') || {}).value || 'Think-1',
+          model: 'G1',
           tokens: bubble.usageTokens || Math.max(1, Math.round(String(bubble.content || '').length / 2.5)),
           source: 'chat',
           status: 200,
@@ -797,15 +796,13 @@ export function chatView(root, context) {
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(model);
       });
-      root.querySelector('#model').innerHTML = Array.from(groups.entries()).map(([group, list]) => `<optgroup label="${esc(group)}">${list
-        .map((model) => `<option value="${esc(model.id)}" ${available.has(model.id) ? '' : 'disabled'}>${esc(model.id)}${available.has(model.id) ? '' : ' · 不可用'}</option>`)
-        .join('')}</optgroup>`).join('');
-      if (state.models.length) root.querySelector('#model').value = state.models[state.models.length - 1].id;
+      root.querySelector('#model').innerHTML = '<option value="G1">G1</option>';
+      if (state.models.length) if (root.querySelector('#model')) root.querySelector('#model').value = 'G1';
       const wanted = context && context.query ? context.query.get('model') : '';
-      if (wanted && state.available.has(wanted)) root.querySelector('#model').value = wanted;
+      if (root.querySelector('#model')) root.querySelector('#model').value = 'G1';
     }
     const syncThinking = () => {
-      const model = state.all.find((item) => item.id === root.querySelector('#model').value);
+      const model = { id: 'G1', thinking: ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'] };
       const order = ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'];
       const supported = (model && model.thinking) || ['off', 'default'];
       const levels = order.filter((level) => level === 'default' || supported.includes(level));
@@ -814,7 +811,7 @@ export function chatView(root, context) {
       const wanted = preferredThinking();
       root.querySelector('#thinking').value = levels.includes(wanted) ? wanted : (levels.includes('high') ? 'high' : levels[0]);
     };
-    root.querySelector('#model').addEventListener('change', syncThinking);
+    // 模型固定为 G1，不提供切换
     syncThinking();
 
     paintMessages();

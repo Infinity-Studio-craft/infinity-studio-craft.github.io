@@ -415,10 +415,11 @@ export async function videoPage(root, context) {
         const response = await fetch('https://infinity-relay.pages.dev/api/ai/relay', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'Genius1-Flash', messages: [{ role: 'user', content: prompt }], stream: false }),
+          body: JSON.stringify({ model: 'G1', messages: [{ role: 'user', content: prompt }], stream: false }),
         });
         const data = await response.json();
-        const text = (data && (data.text || data.content)) || '';
+        const choice = data && data.choices && data.choices[0];
+        const text = (data && (data.text || data.content)) || (choice && choice.message && choice.message.content) || '';
         if (!text) { aiSubtitleBox.textContent = 'AI 字幕生成失败：' + ((data && data.error_code) || '无返回'); return; }
         aiSubtitleBox.innerHTML = '<div class="small faint" style="margin-bottom:6px">AI 字幕（由模型根据标题生成的章节，非语音识别）</div>'
           + text.split('\n').filter(Boolean).slice(0, 12).map((line) => '<div class="small">' + esc(line) + '</div>').join('');
