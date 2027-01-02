@@ -3212,6 +3212,20 @@ db.video.items.push(video);
     save();
     return ok({ subscribed: index < 0, count: list.length });
   }
+  const videoDanmakuReport = /^\/api\/video\/([A-Za-z0-9_]+)\/danmaku\/report$/.exec(route);
+  if (videoDanmakuReport && method === 'POST') {
+    db.video = db.video || { items: [] };
+    db.video.danmakuReports = db.video.danmakuReports || [];
+    db.video.danmakuReports.unshift({
+      videoId: videoDanmakuReport[1],
+      text: String(body.text || '').trim().slice(0, 250),
+      reason: String(body.reason || '').slice(0, 120),
+      at: Date.now(),
+    });
+    db.video.danmakuReports = db.video.danmakuReports.slice(0, 200);
+    save();
+    return ok({ reported: true });
+  }
   const videoDanmaku = /^\/api\/video\/([A-Za-z0-9_]+)\/danmaku$/.exec(route);
   if (videoDanmaku && method === 'GET') {
     db.video = db.video || { items: [] };
@@ -3220,7 +3234,7 @@ db.video.items.push(video);
   }
   if (videoDanmaku && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
-    const text = String(body.text || '').trim().slice(0, 40);
+    const text = String(body.text || '').trim().slice(0, 250);
     if (!text) return bad(422, 'EMPTY_DANMAKU', '弹幕不能为空');
     db.video = db.video || { items: [] };
     db.video.danmaku = db.video.danmaku || {};

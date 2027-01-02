@@ -218,9 +218,21 @@ export async function videoPage(root, context) {
         ${video.collection ? `<div class="watch-collection"><div class="small faint">合集 · ${esc(video.collection)}</div><div class="watch-collection-list">${list.filter((item) => item.collection === video.collection).map((item) => `<a class="watch-collection-item ${item.id === id ? "active" : ""}" href="/infinityvideo/video/${encodeURIComponent(item.id)}">${esc(item.title || "未命名")}</a>`).join("")}</div></div>` : ""}
         <div class="danmaku-bar">
           <label class="row" style="gap:6px"><input type="checkbox" id="danmaku-toggle" checked><span class="small">弹幕</span></label>
-          <input id="danmaku-input" maxlength="40" placeholder="发一条弹幕（对本设备可见）">
+          <input id="danmaku-input" maxlength="250" placeholder="发一条弹幕（最长 250 字）">
           <button class="btn sm" id="danmaku-send">发送</button>
         </div>
+        <div class="danmaku-settings" id="danmaku-settings">
+          <label class="small">最多显示
+            <select id="dm-max"><option value="20">20 条</option><option value="50">50 条</option><option value="100" selected>100 条</option><option value="200">200 条</option></select>
+          </label>
+          <label class="small">显示区域
+            <select id="dm-area"><option value="full" selected>全屏</option><option value="top">上半屏</option><option value="top25">顶部 25%</option><option value="bottom25">底部 25%</option></select>
+          </label>
+          <label class="small"><input type="checkbox" id="dm-avoid" checked> 防遮挡</label>
+          <span class="spacer"></span>
+          <button class="btn sm" id="dm-ai">AI 字幕</button>
+        </div>
+        <div class="ai-subtitle card" id="ai-subtitle" hidden></div>
         <div class="watch-tabs" id="watch-tabs">
           <button class="active" data-tab="intro">简介</button>
           <button data-tab="comments">评论 <span id="comment-count">0</span></button>
@@ -270,6 +282,35 @@ export async function videoPage(root, context) {
   const danmakuSend = root.querySelector('#danmaku-send');
   const danmakuToggle = root.querySelector('#danmaku-toggle');
   const danmakuKey = 'infinity.video.danmaku.' + id;
+  const dmSettingsKey = 'infinity.video.danmakuSettings';
+  const readDmSettings = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(dmSettingsKey) || '{}');
+      return { max: Number(raw.max) || 100, area: raw.area || 'full', avoid: raw.avoid !== false };
+    } catch {
+      return { max: 100, area: 'full', avoid: true };
+    }
+  };
+  let dmSettings = readDmSettings();
+  const dmMax = root.querySelector('#dm-max');
+  const dmArea = root.querySelector('#dm-area');
+  const dmAvoid = root.querySelector('#dm-avoid');
+  if (dmMax) dmMax.value = String(dmSettings.max);
+  if (dmArea) dmArea.value = dmSettings.area;
+  if (dmAvoid) dmAvoid.checked = dmSettings.avoid;
+  const saveDmSettings = () => {
+    dmSettings = {
+      max: Number((dmMax || {}).value) || 100,
+      area: (dmArea || {}).value || 'full',
+      avoid: dmAvoid ? Boolean(dmAvoid.checked) : true,
+    };
+    localStorage.setItem(dmSettingsKey, JSON.stringify(dmSettings));
+    danmakuLayer.style.setProperty('--dm-area', dmSettings.area);
+    danmakuLayer.dataset.area = dmSettings.area;
+  };
+  [dmMax, dmArea, dmAvoid].forEach((node) => node && node.addEventListener('change', saveDmSettings));
+  saveDmSettings();
+
   const readDanmaku = () => {
     try {
       const raw = JSON.parse(localStorage.getItem(danmakuKey) || '[]');
@@ -278,15 +319,54 @@ export async function videoPage(root, context) {
       return [];
     }
   };
+  const dmTracks = [];
+  const pickTrack = () => {
+    if (!dmSettings.avoid) return 8 + Math.random() * 72;
+    const free = [];
+    for (let i = 0; i < 10; i += 1) if (!dmTracks.includes(i)) free.push(i);
+    const track = free.length ? free[Math.floor(Math.random() * free.length)] : Math.floor(Math.random() * 10);
+    dmTracks.push(track);
+    window.setTimeout(() => {
+      const index = dmTracks.indexOf(track);
+      if (index >= 0) dmTracks.splice(index, 1);
+    }, 3600);
+    return 6 + track * 8.6;
+  };
   const flyDanmaku = (text) => {
     if (!danmakuLayer || !text) return;
+    if (danmakuLayer.children.length >= dmSettings.max) return;
     const node = document.createElement('span');
     node.className = 'danmaku-item';
-    node.textContent = String(text).slice(0, 40);
-    node.style.top = (8 + Math.random() * 68) + '%';
+    node.textContent = String(text).slice(0, 250);
+    node.style.top = pickTrack() + '%';
     node.style.animationDuration = (7 + Math.random() * 4) + 's';
+    node.dataset.text = String(text).slice(0, 250);
     danmakuLayer.appendChild(node);
     node.addEventListener('animationend', () => node.remove());
+    node.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openDanmakuMenu(node);
+    });
+  };
+  const openDanmakuMenu = (node) => {
+    const old = danmakuLayer.querySelector('.danmaku-menu');
+    if (old) old.remove();
+    const menu = document.createElement('div');
+    menu.className = 'danmaku-menu';
+    menu.style.left = String(Math.min(70, Math.max(2, (node.offsetLeft / Math.max(1, danmakuLayer.clientWidth)) * 100))) + '%';
+    menu.style.top = '8px';
+    menu.innerHTML = '<button type="button" data-dm="copy">复制</button><button type="button" data-dm="report">举报</button>';
+    danmakuLayer.appendChild(menu);
+    menu.querySelector('[data-dm="copy"]').addEventListener('click', () => {
+      navigator.clipboard.writeText(node.dataset.text || '').then(() => toast('已复制弹幕', 'ok')).catch(() => toast('复制失败', 'bad'));
+      menu.remove();
+    });
+    menu.querySelector('[data-dm="report"]').addEventListener('click', () => {
+      fetch('/api/video/' + encodeURIComponent(id) + '/danmaku/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: node.dataset.text || '', reason: '用户举报' }) }).catch(() => {});
+      toast('已举报', 'ok');
+      menu.remove();
+    });
+    window.setTimeout(() => menu.remove(), 6000);
   };
   const pool = readDanmaku();
   const fetchDanmaku = () => {
@@ -321,6 +401,30 @@ export async function videoPage(root, context) {
     danmakuSend.addEventListener('click', send);
     danmakuInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') send();
+    });
+  }
+  const aiSubtitleBtn = root.querySelector('#dm-ai');
+  const aiSubtitleBox = root.querySelector('#ai-subtitle');
+  if (aiSubtitleBtn && aiSubtitleBox) {
+    aiSubtitleBtn.addEventListener('click', async () => {
+      aiSubtitleBox.hidden = false;
+      aiSubtitleBox.textContent = '正在生成 AI 字幕…';
+      const prompt = '为这个视频生成中文章节字幕：标题《' + (video.title || '未命名') + '》，时长 ' + Math.round(Number(video.duration) || 0) + ' 秒。'
+        + '请输出 5 到 8 行，每行格式 "mm:ss 文本"，时间均匀分布，不要额外解释。';
+      try {
+        const response = await fetch('https://infinity-relay.pages.dev/api/ai/relay', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'Genius1-Flash', messages: [{ role: 'user', content: prompt }], stream: false }),
+        });
+        const data = await response.json();
+        const text = (data && (data.text || data.content)) || '';
+        if (!text) { aiSubtitleBox.textContent = 'AI 字幕生成失败：' + ((data && data.error_code) || '无返回'); return; }
+        aiSubtitleBox.innerHTML = '<div class="small faint" style="margin-bottom:6px">AI 字幕（由模型根据标题生成的章节，非语音识别）</div>'
+          + text.split('\n').filter(Boolean).slice(0, 12).map((line) => '<div class="small">' + esc(line) + '</div>').join('');
+      } catch {
+        aiSubtitleBox.textContent = 'AI 字幕生成失败：网络不可达';
+      }
     });
   }
   const tabHost = root.querySelector('#watch-tabs');

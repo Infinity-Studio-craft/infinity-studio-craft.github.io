@@ -3270,3 +3270,20 @@ button.user-chip { border: 0; background: transparent; cursor: pointer; font: in
 .comment-like { border: 0; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; padding: 0; }
 .comment-like:hover { color: var(--accent); }
 .comment-like.active { color: var(--accent); font-weight: 600; }
+
+/* 弹幕设置与弹幕操作 */
+.danmaku-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 8px; padding: 6px 10px; border-radius: 10px; background: var(--layer-2); border: 1px solid var(--line); }
+.danmaku-settings select { margin-left: 4px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--layer); color: var(--text); font-size: 12px; }
+.danmaku-layer[data-area="top"] .danmaku-item { top: auto !important; }
+.danmaku-layer[data-area="top"] { --dm-band: 0 50%; }
+.danmaku-layer[data-area="top25"] .danmaku-item { top: auto !important; }
+.danmaku-layer[data-area="top"] .danmaku-item { margin-top: 0; }
+.danmaku-item { pointer-events: auto; cursor: pointer; }
+.danmaku-layer[data-area="top"] .danmaku-item { animation-name: danmaku-fly; }
+.danmaku-layer[data-area="top"] .danmaku-item { top: 6% !important; }
+.danmaku-layer[data-area="top25"] .danmaku-item { top: 6% !important; }
+.danmaku-layer[data-area="bottom25"] .danmaku-item { top: 70% !important; }
+.danmaku-menu { position: absolute; z-index: 5; display: inline-flex; gap: 6px; padding: 4px 6px; border-radius: 8px; background: rgba(12, 14, 20, .86); box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
+.danmaku-menu button { border: 0; background: rgba(255, 255, 255, .14); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.danmaku-menu button:hover { background: rgba(255, 255, 255, .26); }
+.ai-subtitle { margin: 6px 0 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--layer-2); }
